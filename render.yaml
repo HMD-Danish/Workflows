@@ -1,0 +1,33 @@
+# Render Blueprint for FlowTeams.
+# Creates one always-on Node web service with a persistent disk for the SQLite database.
+# Cost on Render (Starter plan): about $7/month for the web service + $0.25/month for the 1 GB disk.
+services:
+  - type: web
+    name: flowteams
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: WEBHOOK_RATE_LIMIT
+        value: "120"
+      - key: API_RATE_LIMIT
+        value: "1500"
+      # Optional: set PUBLIC_URL to a custom domain. When empty, FlowTeams uses
+      # RENDER_EXTERNAL_URL (set by Render) or the incoming request host.
+      - key: PUBLIC_URL
+        sync: false
+    disk:
+      name: flowteams-data
+      mountPath: /var/data
+      sizeGB: 1
