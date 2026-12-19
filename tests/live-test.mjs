@@ -464,13 +464,15 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- pages / refresh on every route
-  for (const route of ['/login', '/app/alerts', `/app/channels/${channelId}`, '/app/workflows', '/app/settings', inviteUrl.replace(BASE, '')]) {
+  let invitePath = '/join/example-token';
+  try { invitePath = new URL(inviteUrl).pathname; } catch { /* keep the placeholder */ }
+  for (const route of ['/login', '/app/alerts', `/app/channels/${channelId}`, '/app/workflows', '/app/settings', invitePath]) {
     // Browsers ask for HTML when the page is refreshed.
     const response = await fetch(`${BASE}${route}`, { headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' } });
     const text = await response.text();
     const contentType = response.headers.get('content-type') || '';
     const isShell = response.status === 200 && contentType.includes('text/html') && text.includes('<div id="root">');
-    const label = route.replace(inviteUrl.replace(BASE, ''), '/join/:token');
+    const label = route === invitePath ? '/join/:token' : route;
     check(`Refresh on ${label} returns the app shell`, 'HTTP 200 + HTML with #root', `HTTP ${response.status} ${contentType.split(';')[0]}`, isShell);
   }
   {

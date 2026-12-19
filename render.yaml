@@ -23,10 +23,8 @@ services:
         value: "120"
       - key: API_RATE_LIMIT
         value: "1500"
-      # Optional: set PUBLIC_URL to a custom domain. When empty, FlowTeams uses
-      # RENDER_EXTERNAL_URL (set by Render) or the incoming request host.
-      - key: PUBLIC_URL
-        sync: false
+      # Optional: add PUBLIC_URL in the Render dashboard if you use a custom domain.
+      # Without it, FlowTeams uses RENDER_EXTERNAL_URL (set by Render) or the request host.
     disk:
       name: flowteams-data
       mountPath: /var/data
