@@ -426,10 +426,12 @@ async function main() {
     const limit = Number(first.headers.get('x-ratelimit-limit')) || 120;
     let limited = first.status === 429 ? first : null;
     let sent = 1;
-    for (let i = 0; i < limit + 3 && !limited; i += 1) {
-      const res = await webhook(anon, temp.url, { text: `rate ${i}` });
-      sent += 1;
-      if (res.status === 429) limited = res;
+    // Send in parallel batches so the burst fits inside one rate-limit minute.
+    for (let i = 0; i < limit + 20 && !limited; i += 8) {
+      const batch = await Promise.all(Array.from({ length: 8 }, (_, j) => webhook(anon, temp.url, { text: `rate ${i + j}` })));
+      sent += batch.length;
+      const hit = batch.find((res) => res.status === 429);
+      if (hit) limited = hit;
     }
     check('Webhook rate limit returns 429', `HTTP 429 within ${limit} requests/minute`, `limit=${limit} sent=${sent} status=${limited?.status} retryAfter=${limited?.headers.get('retry-after')}`, limited?.status === 429 && !!limited.headers.get('retry-after'));
     if (temp?.id) await owner.delete(`/api/workflows/${temp.id}`);

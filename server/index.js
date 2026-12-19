@@ -297,6 +297,17 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: userOut(req.user) });
 });
 
+// The browser client asks for a realtime ticket on every deployment. On this Node
+// server the ticket just points back at the same-origin /ws socket, which checks
+// the session cookie on upgrade. Freebuff Sites uses its managed realtime rooms.
+app.post('/api/realtime/ticket', requireAuth, (req, res) => {
+  const room = typeof req.body?.room === 'string' ? req.body.room : '';
+  if (room && room !== `user:${req.user.id}`) return res.status(403).json({ error: 'You cannot subscribe to that room.' });
+  const proto = req.protocol === 'https' ? 'wss' : 'ws';
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ ticket: newToken(16), expiresAt: Date.now() + 30000, websocketUrl: `${proto}://${req.get('host')}/ws` });
+});
+
 function bootstrapFor(req) {
   const teams = db.prepare(`
     SELECT t.id, t.name, t.created_at AS createdAt, tm.role,

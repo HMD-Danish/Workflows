@@ -5,6 +5,7 @@ import {
   Settings, UserPlus, Users, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { connectRealtime } from '../../freebuff-realtime/browser.js';
 import { on, emit } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
@@ -352,76 +353,71 @@ export default function Workspace() {
     setHiddenOpen(false);
   }, [activeTeam?.id]);
 
-  // WebSocket live connection.
+  // Live connection through Freebuff Sites realtime rooms (one private room per user).
   useEffect(() => {
+    if (!user?.id) return undefined;
     let closed = false;
-    let socket = null;
-    let retryTimer = null;
-    let attempt = 0;
     let everOpened = false;
 
-    const connect = () => {
-      if (closed) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      try {
-        socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
-      } catch {
-        retryTimer = setTimeout(connect, 1500);
-        return;
-      }
-      socket.onopen = () => {
-        const reconnected = everOpened;
-        everOpened = true;
-        attempt = 0;
-        emit('ws.open', { reconnected });
-        emit('ws.status', 'open');
-      };
-      socket.onmessage = (event) => {
-        let message;
-        try { message = JSON.parse(event.data); } catch { return; }
-        if (!message || typeof message !== 'object' || !message.type) return;
-        if (message.type === 'hello') return;
-        if (message.type === 'alert.created') {
-          emit('alert.created', message);
-          if (message.channelId !== channelIdRef.current) {
-            const channel = channelsRef.current.find((item) => item.id === message.channelId);
-            if (channel && !channel.muted && !channel.hidden) {
-              setUnread((previous) => ({ ...previous, [channel.id]: (previous[channel.id] || 0) + 1 }));
-            }
-          }
-        } else if (message.type === 'workflow.changed') {
-          emit('workflow.changed', message);
-        } else if (message.type === 'workflow.run') {
-          emit('workflow.changed', { ...message, action: 'ran' });
-        } else if (message.type === 'channel.changed' || message.type === 'team.changed') {
-          emit(message.type, message);
-          refreshBoot({ silent: true }).catch(() => {});
+    const handlePayload = async (raw) => {
+      let message = raw;
+      if (!message || typeof message !== 'object' || !message.type) return;
+      if (message.type === 'alert.created') {
+        if (message.alert?.cardOmitted && message.alert?.id) {
+          try {
+            const full = await api(`/alerts/${message.alert.id}`);
+            message = { ...message, alert: full.alert };
+          } catch { /* keep the compact alert */ }
         }
-      };
-      socket.onclose = () => {
-        emit('ws.status', 'closed');
         if (closed) return;
-        attempt += 1;
-        retryTimer = setTimeout(connect, Math.min(10000, 700 * (2 ** Math.min(attempt, 4))));
-      };
-      socket.onerror = () => {
-        try { socket.close(); } catch { /* ignore */ }
-      };
+        emit('alert.created', message);
+        if (message.channelId !== channelIdRef.current) {
+          const channel = channelsRef.current.find((item) => item.id === message.channelId);
+          if (channel && !channel.muted && !channel.hidden) {
+            setUnread((previous) => ({ ...previous, [channel.id]: (previous[channel.id] || 0) + 1 }));
+          }
+        }
+      } else if (message.type === 'workflow.changed') {
+        emit('workflow.changed', message);
+      } else if (message.type === 'workflow.run') {
+        emit('workflow.changed', { ...message, action: 'ran' });
+      } else if (message.type === 'channel.changed' || message.type === 'team.changed') {
+        emit(message.type, message);
+        refreshBoot({ silent: true }).catch(() => {});
+      }
     };
 
-    connect();
+    const connection = connectRealtime({
+      room: `user:${user.id}`,
+      onStatus(status) {
+        if (status === 'connected') {
+          const reconnected = everOpened;
+          everOpened = true;
+          emit('ws.open', { reconnected });
+          emit('ws.status', 'open');
+          if (reconnected) refreshBoot({ silent: true }).catch(() => {});
+        } else {
+          emit('ws.status', 'closed');
+        }
+      },
+      onMessage(message) {
+        if (closed || !message?.type) return;
+        if (message.type === 'ready') return;
+        if (message.type === 'broadcast') handlePayload(message.data);
+        else handlePayload(message);
+      },
+    });
+
     const offLogout = on('auth.logout', () => {
       closed = true;
-      clearTimeout(retryTimer);
-      try { socket?.close(); } catch { /* ignore */ }
+      connection.close();
     });
     return () => {
       closed = true;
-      clearTimeout(retryTimer);
       offLogout();
-      try { socket?.close(); } catch { /* ignore */ }
+      connection.close();
     };
-  }, [refreshBoot]);
+  }, [user?.id, refreshBoot]);
 
   const clearUnread = useCallback((channelId) => {
     setUnread((previous) => {

@@ -6,7 +6,7 @@ No mock data: everything is stored in a SQLite database on the server and pushed
 
 ## Features
 
-- **Accounts**: sign up, sign in, sign out, 30-day sessions, scrypt-hashed passwords, teams with Owner and Member roles, 7-day invite links.
+- **Accounts**: sign up, sign in, sign out, 30-day sessions, hashed passwords (scrypt on Node, PBKDF2 on Cloudflare Workers), teams with Owner and Member roles, 7-day invite links.
 - **Channels**: public or private, create, rename, delete, manage members. Channel menu: Workflows, Manage channel, Copy link, Mute, Hide.
 - **Workflows**: one template (“Send webhook alerts to a channel”), type-to-search Team and Channel selectors, public webhook URL with a long random signature, turn on/off, edit, delete, regenerate link (Owners only), Run now, run history with payload, rendered card, error and Resubmit.
 - **Webhook endpoint**: `POST /api/hooks/:workflowId/:secret`, no login. Accepts Teams Adaptive Card wrappers, MessageCards, `{"text":"..."}` and any other JSON (shown as a fact list). Works with Splunk On-Call payloads, including empty routing keys and unresolved `${{...}}` placeholders. Returns 202, 400, 401, 403, 413, 429 or 405.
@@ -21,17 +21,18 @@ The left rail has only **Alerts**, **Workflows** and **Settings**. There is no c
 
 ## Tech stack
 
-- Node.js 20+ (tested on Node 24), Express 5
-- SQLite with `better-sqlite3` (WAL mode)
-- `ws` for live WebSocket updates
 - React 19 + Vite 7, `lucide-react` icons, `adaptivecards` v3 + `markdown-it`
-- One service: Express serves both the API and the built React app
+- Two interchangeable back ends with the same API:
+  - **Node**: Express 5 + SQLite (`better-sqlite3`, WAL) + `ws` WebSockets. Used for local work and Render.
+  - **Cloudflare Worker**: `worker/` (D1 database, Freebuff Sites realtime rooms). Used for the Freebuff Sites deployment.
+- One service in both cases: the server or Worker serves both the API and the built React app
 
 ## Run locally
 
 ```bash
 npm install
 npm run build          # build the React app into dist/
+npm run build:sites    # also bundle the Cloudflare Worker (worker-dist/worker.js)
 cp .env.example .env   # optional for local work; defaults work as-is
 
 # Option A: run the production build on one port
@@ -54,6 +55,7 @@ Local data is stored in `./data/flowteams.db` (created automatically). Delete th
 | `PUBLIC_URL` | no | request host or `RENDER_EXTERNAL_URL` | Public base URL used in webhook and invite links, for example `https://flowteams.example.com`. |
 | `WEBHOOK_RATE_LIMIT` | no | `120` | Max webhook requests per minute per workflow. Extra requests get HTTP 429. |
 | `API_RATE_LIMIT` | no | `1500` | Max API requests per 15 minutes per IP. |
+| `APP_ORIGIN` | no | request origin | Optional fixed origin used when requesting a realtime ticket on Freebuff Sites. |
 
 No secret values are stored in the repository; `.env` is git-ignored and `.env.example` lists the variables.
 
@@ -107,7 +109,7 @@ All other `/api` write requests require either the browser's `X-Requested-With: 
 
 ## Security notes
 
-- Passwords are hashed with Node's `scrypt` (`scrypt$16384$8$1$salt$hash`). Session tokens are random 256-bit values stored only as SHA-256 hashes.
+- Passwords are hashed with Node's `scrypt` (`scrypt$16384$8$1$salt$hash`) on the Node server, or PBKDF2-SHA256 (100,000 iterations) in the Worker because Workers has no `scrypt`. Session tokens are random 256-bit values stored only as SHA-256 hashes.
 - The session cookie `ft_session` is `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS.
 - Webhook URLs include a 36-byte random secret and are returned only to team Owners. Regenerating the link invalidates the old one immediately.
 - Adaptive Card JSON is sanitised before storage: `javascript:` and other non-HTTP(S) URLs are removed from text, images and actions; rendered DOM is sanitised again in the browser; all links open with `rel="noopener noreferrer nofollow"`.
@@ -136,6 +138,25 @@ It prints expected result, actual result and PASS/FAIL for each check and exits 
 - webhook: Adaptive Card wrapper, unsafe link sanitising, `{"text":...}`, MessageCard, generic JSON facts, Splunk On-Call trigger/acknowledge/resolve with empty routing key and placeholders, invalid JSON, empty body, wrong signature, unknown workflow, oversized payload, rate limit 429
 - alerts pagination, status coverage, test alert, run history, Resubmit, Adaptive Card Submit responses
 - audit log, refresh on every SPA route, unknown API 404
+
+## Deploy on Freebuff Sites (current live host)
+
+The deployed site runs on Freebuff Sites with D1 storage and managed realtime rooms. Cost: **$0** within the Freebuff Sites quota (200,000 requests/month, 20,000 requests/day, D1 and realtime allowances). No server sleeps and data stays in D1.
+
+- Preview URL: `https://workflows-sl8yp6-preview.freebuff.site`
+- Production URL (after publishing): `https://workflows-sl8yp6.freebuff.site`
+- Site ID and manifest: `site.json`, `sites.manifest.json`
+
+Build and deploy:
+
+```bash
+npm ci
+npm run build:sites        # vite build + esbuild bundle of worker/index.js into worker-dist/worker.js
+```
+
+Then deploy the manifest with the Sites tools in Freebuff (`sites` action `deploy`, `manifestPath: sites.manifest.json`). The manifest sets `realtime: true`; the Worker uses the `DB` (D1) and `REALTIME` bindings and creates the schema on the first request. `PUBLIC_URL` is optional there because the request origin is used.
+
+The Node server (`server/`) is unchanged and still passes the same test suite; it is the option to use on a host such as Render.
 
 ## Deploy on Render (always on, persistent disk)
 
@@ -199,6 +220,25 @@ src/
   components/    ui, StoryPlayer, AdaptiveCardView, WorkflowDialogs, ChannelDialogs
   styles/        base.css, auth.css, app.css, cards.css
   lib/           api client, auth context, theme/toast context, event bus, utilities
+worker/
+  index.js       Worker fetch handler: API routes, security headers, static assets
+  api.js         Same API and webhook routes as server/index.js, backed by D1
+  db.js          D1 schema, indexes, query helpers
+  cards.js       Webhook format detection, Splunk metadata, card conversion and sanitising
+  ingest.js      runWebhook, deliverAlert, test payloads, run records, webhook and auth rate limits
+  access.js      Membership and ownership checks, webhook URL builder, audit log
+  session.js     Session cookie and lookup
+  security.js    PBKDF2 password hashing, tokens, timing-safe compare, input cleaning
+  realtime.js    Realtime room broadcasts per user and channel
+freebuff-realtime/
+  browser.js     Browser client for Sites realtime rooms (tickets, reconnect)
+  server.js      Server helpers: create ticket, publish to a room
+  worker.js      Local test helper Worker (not deployed as the site Worker)
+  wrangler.jsonc Local test config
+  README.md      Platform notes for realtime rooms
+worker-dist/     Bundled Worker output (git-ignored)
+site.json        Freebuff Sites site and environment IDs
+sites.manifest.json  Deploy manifest for Freebuff Sites
 tests/
   live-test.mjs  API and webhook test suite
 public/          favicon.svg
