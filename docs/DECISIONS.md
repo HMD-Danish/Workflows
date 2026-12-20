@@ -1,0 +1,120 @@
+# Decisions
+
+Major decisions for FlowTeams, what was chosen, and why.
+
+## 1. Hosting: Freebuff Sites (Worker + D1 + realtime rooms) as the primary host
+
+**Decision:** Run production on Freebuff Sites as a Cloudflare Worker with a D1 database and managed realtime rooms. Keep the Node Express + SQLite server as a second, interchangeable back end for local work and for hosts such as Render.
+
+**Why:**
+
+- The build brief asked for hosting that stays responsive, with no sleeping back end and no expiring database.
+- Freebuff Sites gives one origin for the static app, the API, webhooks and live updates.
+- D1 keeps data separate from the code, so deploys do not reset the database.
+- Realtime rooms remove the need to run and monitor a WebSocket server in production.
+- Cost is $0 inside the Freebuff Sites quota (200,000 requests/month, 20,000 requests/day, plus D1 and realtime allowances).
+
+**Trade-offs accepted:**
+
+- Platform realtime limits: 16 KiB per message, 32 connections per room, 128 connections per environment, 32 rooms. Large alerts are sent without the card and fetched by the browser.
+- Two back ends to keep in sync. The shared contract is the HTTP API; the worker suite and Node suite are the same `tests/live-test.mjs`.
+- The Node server has a general API rate limit; the Worker has auth and webhook rate limits only.
+
+**Alternative:** Render Web Service Starter + 1 GB persistent disk at about $7.25/month, always on. Kept as `render.yaml` and documented in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## 2. Database: SQLite locally and on Render, D1 on Freebuff Sites
+
+**Decision:** Relational schema with foreign keys and indexes, in SQLite (`better-sqlite3`, WAL) on Node and D1 (SQLite-compatible) on the Worker. The Worker creates the schema once per isolate with `CREATE TABLE IF NOT EXISTS`.
+
+**Why:** No external database account or secret is needed, the schema is easy to audit, and the same SQL works on both engines. Team-scoped data and per-user prefs map naturally to tables with cascading deletes.
+
+**Trade-offs:** Alerts, runs and audit rows grow without automatic pruning. The database is not shared between Node and D1, so moving hosts does not move data. A migration step is manual (additive `CREATE TABLE IF NOT EXISTS` statements).
+
+## 3. Alert storage and cleanup
+
+**Decision:** Each accepted webhook stores a row in `alerts` with the raw payload and the sanitised card as JSON text, plus one row in `runs` for every attempt (success or error). Alerts belong to a channel and are deleted with it. When a workflow is deleted, `alerts.workflow_id` is set to `NULL` and the stored `workflow_name` keeps the history readable.
+
+**Why:**
+
+- Storing the payload and the card makes run history complete and lets Resubmit resend the exact original payload.
+- The sanitised card is stored, not only raw input, so the feed never needs to trust or reprocess old payloads.
+- Snapshotting `workflow_name` keeps old posts stable if the workflow is renamed or deleted.
+
+**Cleanup:** There is **no automatic cleanup or retention limit yet**. This was chosen for simplicity and full history: one alert is a few kilobytes and test volume is small. The known risk is unbounded growth; pruning by age or count is listed in [ROADMAP.md](ROADMAP.md).
+
+**Per-alert status model:** Each event creates a new post. Acknowledge and resolve events appear as their own posts with amber and green badges. They do not edit the original triggered post.
+
+## 4. Password hashing and sessions
+
+**Decision:**
+
+- Node: `scrypt` (`N=16384, r=8, p=1`, 16-byte salt) stored as `scrypt$16384$8$1$salt$hash`.
+- Worker: PBKDF2-SHA256 with 100,000 iterations and a 16-byte salt, stored as `pbkdf2$100000$salt$hash`. The Worker runtime has no `scrypt` in WebCrypto.
+- Passwords must be 8–200 characters. E-mails are normalised to lower-case.
+- Sessions: 256-bit random tokens. Only the SHA-256 hash is stored in `sessions.token_hash`. Cookie `ft_session` is `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, with a 30-day lifetime and matching `expires_at`.
+- Failures return the same message ("Email or password is incorrect.") for unknown e-mails and wrong passwords.
+- Successful login rotates in a new session token; sign-out deletes the session row and clears the cookie.
+
+**Why:** Slow salted hashes protect passwords if the database leaks. Hashing session tokens means a database read does not give working sessions. `SameSite=Lax` plus the CSRF header/origin guard blocks cross-site form posts.
+
+**Trade-off:** PBKDF2 is weaker than scrypt against GPU cracking. 100,000 iterations is the WebCrypto limit on Workers. Moving both back ends to a shared KDF is an idea for the future.
+
+## 5. Webhook URL design
+
+**Decision:** One URL per workflow: `/api/hooks/:workflowId/:secret`, where the secret is 36 random bytes (URL-safe base64). No login and no CSRF header. Constant-time comparison. URL returned only to team Owners. Regenerating replaces the secret, so old URLs fail with 401 immediately. Turning a workflow off returns 403.
+
+**Why:** External tools such as Splunk On-Call cannot sign in. A long unguessable path is simple to paste into any tool. Keeping the URL Owner-only limits who can post into a channel. The secret is separate from the session and can be rotated without recreating the workflow.
+
+**Trade-off:** Anyone with the URL can post until it is regenerated. Rate limiting (120/min per workflow) limits abuse.
+
+## 6. Alert payload handling and card rendering
+
+**Decision:** Detect the format from the body (Adaptive Card wrapper, MessageCard, plain text, generic JSON). Convert MessageCard to Adaptive Card. Render with the official `adaptivecards` library. Sanitise on the server before storage and again in the browser DOM. Allow only `http` and `https` links.
+
+**Why:** Most Teams-style senders already produce Adaptive Cards or MessageCards, and Splunk On-Call sends flat JSON. Accepting plain JSON too means any script can post an alert. Using the official library gives real support for inputs, actions and layouts without rebuilding a card engine. Double sanitising protects against stored active content.
+
+**Details:**
+
+- Splunk On-Call keys (`monitorName`, `monitorID`, `alert_id`, `alert_severity`, `state_message`, `message_type`, ...) are preferred when present.
+- Unresolved `${{...}}` placeholders are hidden (whole field) or replaced with `—` (part of a value).
+- A MessageCard is converted before storage, so the feed always renders one card format.
+
+## 7. Alert feed behaviour and compact posts
+
+**Decision:** One alert is one full post. Nothing collapses. Every field, details, buttons and time are visible at once, in a compact card that fits its content (max 480 px). React and Reply sit under the card at small size. Live alerts auto-scroll only when the reader is at the bottom; otherwise a "New alerts" pill counts them. Older alerts load in pages of 25 when scrolled to the top.
+
+**Why:** Many alerts must fit on one screen (a Splunk alert must be much smaller than half a screen), while no content is hidden. Auto-scroll must not interrupt reading older alerts. The pill keeps awareness without jumping.
+
+**React and Reply:** Stored in `localStorage` per alert (`ft:react:<id>`, `ft:reply:<id>`). This was done to add the reference-style controls without a new server table or realtime schema. It is browser-local and not shared across users or devices. Server-side reactions and replies are on the roadmap.
+
+**CSS structure:** Compact post styles are in `src/styles/app.css`; compact card rules are at the end of `src/styles/cards.css`. `cards.css` loads after `app.css`, and older fact-grid rules there use `!important`. Placing the compact overrides last in `cards.css` (scoped to `.alert-card`) avoids editing the older grid rules and makes the cascade predictable.
+
+## 8. Live update transport
+
+**Decision:** Use server-to-browser events only. Browsers never publish. On Node, a same-origin WebSocket at `/ws` authenticated by the session cookie. On Freebuff Sites, one private room per user (`user:<id>`) with a single-use ticket from `POST /api/realtime/ticket` that allows no publish and no presence.
+
+**Why:** Users should only receive events for teams and channels they can access. Filtering on the server (channel access or team membership) keeps private channels private. One room per user avoids needing channel-level room authorization and fits the platform room limits. `publish: false` prevents browsers from spoofing events.
+
+**Events:** `alert.created`, `workflow.run`, `workflow.changed`, `channel.changed`, `team.changed`. On reconnect, the client refetches the bootstrap and the newest alerts to fill gaps. Large realtime events lose the card and are flagged with `cardOmitted: true`; the client fetches the full alert.
+
+## 9. Login story video
+
+**Decision:** Build the story inside the app with a canvas and React controls, not an external video file or third-party embed.
+
+**Why:** No external requests, no autoplay-with-sound problems (muted by design), no video hosting or codec concerns, full control of the Apple typography and colour, and a deterministic still poster for reduced motion. The story is 15 seconds, loops, shows captions at all times, and has Play/Pause and Replay controls.
+
+**Trade-off:** The animation is code in `StoryPlayer.jsx`, so changing the story means editing drawing code.
+
+## 10. Testing approach
+
+**Decision:** One dependency-free live test suite (`tests/live-test.mjs`) that runs against any base URL, plus manual/scripted browser checks with screenshots.
+
+**Why:** The suite tests the real deployed API and webhook exactly as a sender would, needs no test framework or browser install, and works for both back ends. It found real issues (for example, the Splunk lowercase `acknowledge` case) before release.
+
+**Trade-offs:** Browser checks are not yet automated in the repository. The rate-limit test uses a burst of 145 requests and can fail if the minute window rolls over mid-burst; rerun it. The suite creates test accounts and data on the target host.
+
+## 11. Documentation and secrets handling
+
+**Decision:** Use placeholders (`<WEBHOOK_URL>`, `example.com`) in all docs. Never commit `.env`, database files, logs, build output or screenshots with real credentials or personal data. Blur test account e-mail and test fixture values in screenshots.
+
+**Why:** The repository is private, but documentation is often copied or shared. Real webhook URLs grant posting rights, so they must stay out of Git. The secret scan covers both the working tree and full history.

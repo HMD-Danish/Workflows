@@ -1,0 +1,169 @@
+# Design system: Apple Liquid Glass ("Aurora Frost")
+
+FlowTeams uses an Apple-style design system. The look is calm, light, translucent and precise, with iOS and macOS colours, an Apple system font stack, spring motion and compact alert cards. All tokens live in `src/styles/base.css`; the login page and story player styles are in `src/styles/auth.css`; layout and the alert feed are in `src/styles/app.css`; Adaptive Card overrides are in `src/styles/cards.css`.
+
+## Fonts
+
+```css
+--font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+--font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+```
+
+- No other fonts are loaded or used. There are no web font requests.
+- Body text: 15–17 px (base body is 16 px, line-height 1.47, letter-spacing -0.006em).
+- Large titles: 34–48 px, semibold, tight tracking.
+- Captions and metadata: 12–13 px.
+- Compact alert text: 13 px with 18–20 px line height.
+- Tabular numbers are used for counters and times where needed.
+- The story player draws its type on a canvas with the same Apple font stack.
+
+## Colours
+
+CSS custom properties switch on `[data-theme="dark"]` on `<html>`.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#f5f5f7` | `#000000` | Page background |
+| `--surface` | `#ffffff` | `#1c1c1e` | Cards, dialogs |
+| `--text` | `#1d1d1f` | `#f5f5f7` | Primary label |
+| `--text-2` | `#6e6e73` | `#98989d` | Secondary label |
+| `--text-3` | `#86868b` | `#8e8e93` | Tertiary label, timestamps |
+| `--teal` (accent) | `#007aff` | `#0a84ff` | System blue: focus rings, active states, primary buttons |
+| `--teal-strong` | `#0071e3` | `#007aff` | Button gradient end |
+| `--red` | `#ff3b30` | `#ff453a` | Triggered |
+| `--amber` | `#ff9500` | `#ff9f0a` | Acknowledged |
+| `--green` | `#34c759` | `#30d158` | Resolved |
+| `--glass` | `rgba(255,255,255,0.68)` | `rgba(28,28,30,0.68)` | Frosted panels |
+| `--glass-strong` | `rgba(255,255,255,0.86)` | `rgba(28,28,30,0.86)` | Stronger frosted panels |
+| `--glass-inset` | `rgba(118,118,128,0.08)` | `rgba(120,120,128,0.2)` | Inputs and pressed controls |
+| `--stroke` | `rgba(255,255,255,0.85)` | `rgba(255,255,255,0.14)` | Glass border |
+| `--stroke-2` | `rgba(60,60,67,0.12)` | `rgba(255,255,255,0.1)` | Hairline separators and outlines |
+
+Status colours always pair a tinted background (`--red-bg`, `--amber-bg`, `--green-bg`) and a readable text tone (`--red-text`, `--amber-text`, `--green-text`) with a text label and a symbol.
+
+Shadows: layered and soft (`--shadow-sm`, `--shadow`, `--shadow-lift`); lift on hover. The alert card in dark mode uses `rgba(28, 28, 30, 0.92)`.
+
+## Glass material and specular edge
+
+```css
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+```
+
+- `.glass::before` paints a 1.5 px inner border with a radial highlight at `--mx` / `--my`. JavaScript updates these custom properties on pointer move. On hover the edge shines (white in light mode, soft cyan in dark mode).
+- Menus, dialogs, toasts, tooltips, the rail, channel header, alert posts, the login card and the story player use the same glass language.
+- Dialogs rise from the tapped control with `--rise-x` / `--rise-y` offsets.
+- Pointer-triggered ripple spans are added by `Button` on press.
+
+## Spacing and shape
+
+- Corner radii: 12–20 px for panels, cards and inputs; 999 px for pills, badges and avatars.
+- Compact alert post: 10 px 12 px 7 px padding, 8 px gap between posts, 12 px radius; on mobile (≤ 640 px) 9 px 10 px 6 px.
+- Alert card: 7 px 10 px 6 px 12 px padding, 10 px radius.
+- Dialogs and cards use generous padding with hairline separators instead of heavy borders.
+- The layout is responsive. On small screens the left rail becomes a floating glass tab bar with three items: Alerts, Workflows, Settings. The Teams and channels sheet opens from the top bar.
+
+## Motion
+
+All motion uses Apple-style springs and easing curves:
+
+```css
+--spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+--spring-soft: cubic-bezier(0.32, 1.24, 0.4, 1);
+--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+```
+
+| Element | Behaviour | Keyframes / technique |
+| --- | --- | --- |
+| Buttons | Squish to 0.96 on press with a soft expanding ripple | `ripple` animation, spring transforms |
+| Toggles and segmented controls | Thumb stretches and slides like a droplet | Spring transition on the thumb |
+| Rail and tab indicators | A gliding indicator follows the active item | Measured with `ResizeObserver`, animated with spring easing |
+| Menus | Bloom from the trigger point | `menu-bloom` |
+| Dialogs | Rise from the tapped button as sheets over a blurred backdrop | `dialog-rise` |
+| Tooltips and toasts | Soft pop and drop | `tooltip-pop`, `toast-in` |
+| Cards and rows | Lift on hover | Transform and shadow transitions |
+| New alerts | Drop in with a glass shimmer | `alert-drop`, `alert-shimmer` |
+| "New alerts" pill | Drops in | `pill-drop` |
+| Copy button | Morphs into a check mark | Icon and colour transition |
+| Deleted rows | Melt away | `row-melt` |
+| Page changes | Cross-fade with depth | `route-depth`, `sheet-up` |
+| Skeleton loaders | Shimmer sweep | `skeleton-sweep` |
+| Login background | Four blurred colour blobs drift slowly | `blob-drift`, 24–34 s loops |
+
+Reduced motion: `prefers-reduced-motion: reduce` makes animations and transitions almost instant, disables ripple spans and blob drift, and turns the story player into a still poster. Scroll behaviour becomes `auto`.
+
+## Login page and story video
+
+The login page (`src/pages/LoginPage.jsx`) has:
+
+- A full-screen soft gradient with four blurred drifting blobs (teal, violet, peach, blue).
+- A frosted glass card with the FlowTeams logo, the eyebrow "Channels + workflow alerts", the title **"Welcome to FlowTeams"**, a Sign in / Create account segmented toggle with a sliding thumb, and a form that morphs smoothly when the mode changes.
+- A frosted story player beside the card on desktop and above it on mobile.
+
+The story player (`src/components/StoryPlayer.jsx`) is built in the app with a canvas (no video file, no external requests):
+
+- Canvas: 960 × 600, rendered behind a 16:10 frame, **15 seconds** long, autoplays muted and loops. The still poster for reduced motion is taken at 12,000 ms (`POSTER_MS`).
+- Header: "15-SECOND STORY", title **"From webhook to channel"**, and a "Muted" badge.
+- Story stages and captions (always visible):
+  1. 0 s — "Don't have Microsoft 365?"
+  2. 2.5 s — "Don't worry."
+  3. 4.8 s — "Meet FlowTeams."
+  4. 7.0 s — "An alert glides from an app, through a glowing link, into a glass channel." An alert card travels from an app icon through a glowing webhook path into a glass channel window.
+  5. 11.0 s — "Every alert. One place." with feature pills.
+  6. 13.4 s — "FlowTeams. Sign in below." with the logo.
+- Visual style: black or soft white background, minimal centred kinetic typography in the Apple font, slow easing, a gentle glow, and blue gradient on "Microsoft 365?".
+- Controls: Play/Pause, Replay from the start, a progress line, and elapsed time (`0:02 / 0:15`).
+- Only the text "Microsoft 365" is used. There are no Microsoft logos or product icons.
+
+## Compact alert card specification
+
+One alert is one post. Nothing is collapsed. These values come from `src/styles/app.css` (post and actions) and the end of `src/styles/cards.css` (card contents).
+
+### Post
+
+| Part | Spec |
+| --- | --- |
+| Container | full width, flex row, 8 px gap, padding `10px 12px 7px` (`9px 10px 6px` at ≤ 640 px), radius 12 px |
+| Avatar | 28 px round avatar with workflow initials, top aligned |
+| Sender line | **workflow name** in 600 weight + "via Workflows" in tertiary colour, 12.5 px / 18 px line |
+| Time | 11.5 px, 18 px line, relative time, full date in title tooltip |
+| Severity | small text after the time (for example "· High") |
+| Card | starts under the sender line, left aligned, width fits content |
+| Actions row | React and Reply, 24 px high, 12 px text, pill hover background, scale 0.96 on press |
+| Reaction | "React" becomes active and shows a "👍 1" chip (`reaction-chip`, 22 px high) |
+| Reply | opens a 28 px pill input with a small Send button; saved reply shows as "**You** <text>" |
+
+### Card
+
+| Part | Spec |
+| --- | --- |
+| Width | `width: fit-content; max-width: min(480px, 100%); min-width: min(220px, 100%)` (mobile: full available width, no overflow) |
+| Background | `--surface` (light), `rgba(28, 28, 30, 0.92)` (dark), hairline border, soft shadow |
+| Coloured edge | 2 px left edge (`::before`) — red for Triggered, amber for Acknowledged, green for Resolved |
+| Title row | bold title line first (14 px, 600 weight, 19 px line; 13.5 px on mobile) with the tiny status badge beside it |
+| Status badge | 10.5 px text, 14 px line, pill, with an 11 px SF-style symbol: warning triangle (Triggered), half-filled clock (Acknowledged), filled check circle (Resolved) |
+| Duplicate title | hidden inside the rendered card when the post heading already shows it (`dedupeTitle`) |
+| Details | optional one-line summary shown only when the card does not already contain the same words, 13 px / 19 px |
+| Field rows | one row per field: `Label : value`; label in secondary colour, value in primary colour; 13 px with 19 px line height (18–20 px spec), weight 500; no table borders or grid lines; empty fields hidden |
+| Long text | wraps onto the next line only when too long; nothing is cut with ellipsis or hidden |
+| Long IDs | the footer incident chip truncates in the middle (20 chars) and copies the full value on tap; copy icon changes to a check mark for 1.7 s |
+| Footer | thin divider line, small grey incident chip on the left and "Alerts via Workflows" on the right |
+| Action buttons | small outlined pill buttons (OpenUrl), 30 px high, 12.5 px text; still visible inside the card |
+| Inputs and forms | compact inputs, labels and Submit buttons from Adaptive Cards work in place |
+| Card height (measured on the live site) | 3 fields 124 px; 6 fields 181 px (target about 140–180 px); 12 fields 295 px; long text 431 px; empty fields 124 px; with OpenUrl button 187 px; Splunk On-Call alert 223 px |
+| Mobile | 390 px wide: no horizontal overflow; the card fills the post width |
+
+The compact card rules in `cards.css` are scoped to `.alert-card` and override the older two-column fact grid and table rules. Nested `<p>` elements inside fact cells are forced inline so each field stays on one line.
+
+## Accessibility
+
+- Status is shown with a text label and a symbol, not colour alone.
+- Focus rings use a 2 px system-blue outline with offset.
+- All icon-only buttons have `aria-label` or `title`.
+- Menus and dialogs close on Escape and on backdrop click; focus is moved to errors and inputs where useful.
+- `aria-pressed` marks active React buttons; `aria-expanded` marks open Reply buttons; the "New alerts" pill is a normal button.
+- Reduced motion is respected everywhere.

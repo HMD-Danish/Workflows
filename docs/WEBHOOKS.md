@@ -1,0 +1,257 @@
+# Webhooks
+
+Every workflow has one public webhook URL. Any app that can send an HTTP `POST` with JSON can create alerts in the workflow's channel. The sender needs no FlowTeams account.
+
+## How workflows and webhook URLs work
+
+- A workflow belongs to one team and one channel and has a name, an on/off state and a webhook secret.
+- **Create:** open the Workflows rail item, or the channel menu → **Workflows**, then use the template **"Send webhook alerts to a channel"**. Pick the Team and Channel, then save.
+- **URL shape:** `<BASE_URL>/api/hooks/<workflowId>/<secret>`
+  - `<BASE_URL>` is `PUBLIC_URL` when set, otherwise the request host.
+  - `workflowId` looks like `wf_<uuid>`.
+  - `secret` is a 36-byte random token encoded as URL-safe base64.
+- **Who can see it:** only team **Owners**. Members can view workflows and run history but cannot read or copy the URL.
+- **Copy and regenerate:** the workflow detail dialog has **Copy webhook link** (with a "Copied to clipboard" tooltip). Owners can regenerate the link; the old URL stops working immediately.
+- **Turn off:** a disabled workflow returns HTTP 403. Turn it on again to accept alerts.
+- **Delete:** the URL stops working (HTTP 401).
+- Each accepted `POST` creates one new alert post in the channel and one row in the workflow's run history.
+- The alert appears as **"<workflow name> via Workflows"** in the channel.
+
+Treat the webhook URL like a password. Anyone who has it can post alerts to the channel. This repository never stores real webhook URLs; documentation uses `<WEBHOOK_URL>`.
+
+## Accepted payload formats
+
+Send `POST` with `Content-Type: application/json`. The service detects the format from the body:
+
+### 1. Teams Adaptive Card wrapper
+
+```json
+{
+  "type": "message",
+  "attachments": [
+    {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "content": {
+        "type": "AdaptiveCard",
+        "version": "1.5",
+        "body": [
+          { "type": "TextBlock", "text": "Database replication lag", "weight": "Bolder", "size": "Large" },
+          { "type": "TextBlock", "text": "Replication lag is 42 seconds on db-replica-2." },
+          {
+            "type": "FactSet",
+            "facts": [
+              { "title": "Service", "value": "orders-api" },
+              { "title": "Severity", "value": "High" }
+            ]
+          },
+          {
+            "type": "ActionSet",
+            "actions": [
+              { "type": "Action.OpenUrl", "title": "Open dashboard", "url": "https://dashboards.example.com/orders" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+The full card is rendered with the official `adaptivecards` library: text, images, FactSet, columns, containers, tables, inputs, OpenUrl, ShowCard, ToggleVisibility and Submit. Unsafe links (`javascript:` and other non-`http`/`https` schemes) are removed.
+
+### 2. MessageCard
+
+```json
+{
+  "@type": "MessageCard",
+  "@context": "http://schema.org/extensions",
+  "themeColor": "D70015",
+  "summary": "Disk usage above 90%",
+  "title": "Disk usage above 90% on web-01",
+  "sections": [
+    {
+      "facts": [
+        { "name": "Host", "value": "web-01" },
+        { "name": "Mount", "value": "/var" }
+      ],
+      "text": "Disk usage is 93%."
+    }
+  ],
+  "potentialAction": [
+    { "@type": "OpenUri", "name": "Open host", "targets": [{ "os": "default", "uri": "https://dashboards.example.com/hosts/web-01" }] }
+  ]
+}
+```
+
+MessageCards are converted to an Adaptive Card before storage. `themeColor` helps detect the status (`Triggered`, `Acknowledged`, `Resolved`).
+
+### 3. Plain text
+
+```json
+{ "text": "Disk usage above 90% on web-01" }
+```
+
+The first line becomes the title. The text becomes the card body.
+
+Optional `title`, `subject` or `message` fields refine the title and details.
+
+### 4. Generic JSON
+
+Any other JSON object or array becomes a fact list with flattened keys and values (nested objects use dotted keys; arrays are indexed).
+
+```json
+{
+  "title": "Deploy finished",
+  "service": "checkout-api",
+  "version": "v2.14.0",
+  "environment": "production",
+  "message": "The production deploy completed with no errors."
+}
+```
+
+Fields such as `title`, `message`, `incident_number`, `severity` and `status` are also read as alert metadata. Empty fields are hidden in the feed.
+
+## Status detection
+
+Status comes from fields such as `incident_status`, `alert_status`, `message_type`, `monitorStatus`, `status`, `state`, `event_type`, a MessageCard `themeColor`, and finally words in the title or text:
+
+- **Triggered** (red): `trigger`, `triggered`, `firing`, `critical`, `warning`, `alert`, `open`, `page`
+- **Acknowledged** (amber): `acknowledge`, `acknowledged`, `acked`, `ack`
+- **Resolved** (green): `resolved`, `resolve`, `recovered`, `closed`, `cleared`, `ok`
+
+If nothing matches, the alert is stored as `triggered`. Every status is shown as text plus a symbol, never by colour alone.
+
+## Responses
+
+| Status | Meaning | Body |
+| --- | --- | --- |
+| `202` | Alert stored and broadcast | `{ "ok": true, "message": "...", "alertId": 123, "runId": 45, "incidentNumber": "INC-123", "status": "triggered", "alert": { ... } }` |
+| `400` | Empty body, invalid JSON, or the body could not be turned into an alert | `{ "error": "...", "runId": 46 }` |
+| `401` | Unknown workflow, wrong signature, deleted workflow, or wrong method path shape | `{ "error": "Invalid webhook URL or signature." }` |
+| `403` | Workflow is turned off | `{ "error": "...", "runId": 47 }` |
+| `405` | Method other than `POST` on a hook URL | `{ "error": "Use POST to send alerts to this webhook." }` with `Allow: POST` |
+| `413` | Payload larger than 256 KB | `{ "error": "The payload is larger than 256 KB." }` |
+| `429` | Webhook rate limit exceeded | `{ "error": "Too many alerts for this workflow. Please retry shortly." }` with `Retry-After` |
+| `500` | Unexpected server error | `{ "error": "Something went wrong on our side. Please try again." }` |
+
+A successful response also has `Cache-Control: no-store`, and `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers. Rate-limited, failed and rejected requests are recorded in the workflow's run history.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Request method | `POST` only |
+| Body size | 256 KB (hard limit; larger bodies get 413 and the connection is closed) |
+| Webhook rate limit | 120 requests per minute per workflow by default (`WEBHOOK_RATE_LIMIT` can change it; the Worker reads it from its environment) |
+| Request login | None. Do not add FlowTeams cookies. No `X-Requested-With` header is needed. |
+| Run history | Every attempt is stored with payload, status code and error; no automatic pruning |
+| Alert retention | Alerts stay until the channel, workflow or team is deleted |
+| Alert posts | One new alert post per accepted `POST`; repeated `acknowledge`/`resolve` events create new posts and do not edit older ones |
+
+Other API limits (not for webhooks): general API 1500 requests per 15 minutes per IP on the Node server, and auth 80 requests per 15 minutes per IP on Node (100 per 15 minutes per IP and action in the Worker).
+
+## Examples
+
+Replace `<WEBHOOK_URL>` with the URL shown in your workflow. Never commit a real URL to a repository or paste it into a ticket.
+
+### curl
+
+```bash
+curl -X POST '<WEBHOOK_URL>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "Checkout API error rate",
+    "incident_number": "INC-12345",
+    "Severity": "High",
+    "Service": "checkout-api",
+    "Region": "eu-west-1",
+    "Owner": "Payments",
+    "status": "triggered"
+  }'
+```
+
+Expected response: HTTP 202 with `"ok": true`.
+
+### PowerShell
+
+```powershell
+$body = @{
+  title           = "Checkout API error rate"
+  incident_number = "INC-12345"
+  Severity        = "High"
+  Service         = "checkout-api"
+  Region          = "eu-west-1"
+  Owner           = "Payments"
+  status          = "triggered"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri '<WEBHOOK_URL>' `
+  -ContentType 'application/json' -Body $body
+```
+
+### Python
+
+Standard library only (Python 3.8+):
+
+```python
+import json
+import urllib.request
+
+WEBHOOK_URL = "<WEBHOOK_URL>"
+
+payload = {
+    "title": "Checkout API error rate",
+    "incident_number": "INC-12345",
+    "Severity": "High",
+    "Service": "checkout-api",
+    "Region": "eu-west-1",
+    "Owner": "Payments",
+    "status": "triggered",
+}
+
+request = urllib.request.Request(
+    WEBHOOK_URL,
+    data=json.dumps(payload).encode("utf-8"),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+
+with urllib.request.urlopen(request, timeout=15) as response:
+    print(response.status)          # 202
+    print(response.read().decode())  # JSON body
+```
+
+### Adaptive Card with an action button and a response form
+
+```bash
+curl -X POST '<WEBHOOK_URL>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "type": "message",
+    "attachments": [{
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "content": {
+        "type": "AdaptiveCard",
+        "version": "1.5",
+        "body": [
+          { "type": "TextBlock", "text": "Deploy finished", "weight": "Bolder", "size": "Large" },
+          { "type": "FactSet", "facts": [
+            { "title": "Service", "value": "checkout-api" },
+            { "title": "Version", "value": "v2.14.0" }
+          ]},
+          { "type": "Input.Text", "id": "note", "label": "Note", "placeholder": "Add a short note" }
+        ],
+        "actions": [
+          { "type": "Action.OpenUrl", "title": "Open dashboard", "url": "https://dashboards.example.com" },
+          { "type": "Action.Submit", "title": "Acknowledge", "data": { "action": "ack" } }
+        ]
+      }
+    }]
+  }'
+```
+
+For Action.Submit buttons in a webhook alert, the first accepted Submit stores the action and its data in `card_submissions` and shows a confirmation toast.
+
+## Sending from scripts that use the FlowTeams API
+
+All other `/api` write requests need the `ft_session` cookie and either the header `X-Requested-With: FlowTeams` or a same-origin `Origin` header. The webhook route is the only public write route. See [SPLUNK_ONCALL.md](SPLUNK_ONCALL.md) for the Splunk On-Call setup.

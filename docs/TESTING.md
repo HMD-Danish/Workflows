@@ -1,0 +1,92 @@
+# Testing
+
+FlowTeams has two test layers:
+
+1. **Live API suite:** `tests/live-test.mjs`, 70 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site.
+2. **Browser checks:** manual and scripted checks in a real browser on the live site (desktop and mobile, light and dark), with screenshots.
+
+## Run the live API suite
+
+```bash
+node tests/live-test.mjs https://your-host.example
+# or
+npm run test:live -- https://your-host.example
+```
+
+The suite prints expected result, actual result and PASS or FAIL for each check. It exits with code 1 if any check fails. Use a test host or accept that it creates test accounts and teams on the target site.
+
+It covers:
+
+- health endpoint
+- sign up, duplicate email, short password, wrong password, sign in, session cookie flags, persistent session, guest 401, CSRF header guard, sign out and sign back in
+- team creation, public and private channels, rename, invite link, member sign-up and join, role checks
+- workflow create, edit, list, member cannot see the URL, Owner regenerate, turn off/on, delete, deleted URL stops working
+- webhook: Adaptive Card wrapper, unsafe link sanitising, `{"text":...}`, MessageCard, generic JSON facts, Splunk On-Call trigger/acknowledge/resolve with empty routing key and placeholders, invalid JSON, empty body, wrong signature, unknown workflow, oversized payload (413), rate limit (429)
+- alerts pagination, status coverage, test alert, run history, Resubmit, Adaptive Card Submit responses
+- audit log, refresh on every SPA route, unknown API 404
+
+## Latest API results
+
+Target: production host (Freebuff Sites, build `index-CCfRqvMr.js`), 20 December 2026.
+
+| Run | Result | Notes |
+| --- | --- | --- |
+| First run | **69/70 PASS, 1 FAIL** | The rate-limit check failed with `limit=120 sent=145 status=undefined` because the burst crossed a minute boundary. This is a known flake in the test, not an app failure. |
+| Rerun | **70/70 PASS, 0 FAIL** | Summary line: `SUMMARY: 70/70 passed, 0 failed`. |
+
+## Browser test checklist and latest results
+
+The compact-alert round (20 December 2026) tested the live site at 1440 × 900 and 390 × 844, light and dark. Screenshots are in [docs/screenshots](screenshots/).
+
+| # | Check | Expected | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Post layout | Small round avatar, sender line, time, card, small React/Reply row | **PASS** | Avatar 28 px round; padding `10px 12px 7px`; radius 12 px; 8 px gap between posts |
+| 2 | Card width | Fits content, max about 460–520 px, left aligned | **PASS** | Observed widths 220–480 px; CSS `max-width: min(480px, 100%)` |
+| 3 | Field rows | Bold title first; one `Label : value` row per field at 13 px / 18–20 px; no table borders | **PASS** | All fact rows measured 19 px high, 13 px font |
+| 4 | 3-field alert | Compact, all fields visible | **PASS** | Card height 124 px — [desktop light](screenshots/alert-feed-desktop-light.png) |
+| 5 | 6-field alert | Target about 140–180 px | **PASS** | Card height 181 px (1 px over the target) — [desktop light](screenshots/alert-feed-desktop-light.png) |
+| 6 | 12-field alert | All fields visible, compact | **PASS** | Card height 295 px — [desktop dark](screenshots/alert-feed-desktop-dark.png) |
+| 7 | Long title and long text | Everything wraps and stays visible, no "Show more" | **PASS** | Card height 431 px; no truncation — [long text](screenshots/alert-feed-long-text.png) |
+| 8 | Empty fields | Empty fields hidden | **PASS** | Only Incident Number, Title and Zone shown; card height 124 px — [empty fields](screenshots/alert-feed-empty-button-splunk.png) |
+| 9 | OpenUrl button | Small outlined button, 28–32 px high | **PASS** | Button 30 px high, outlined — [empty fields / button / Splunk](screenshots/alert-feed-empty-button-splunk.png) |
+| 10 | Splunk On-Call alert | Much smaller than half a screen | **PASS** | Card height 223 px — [Splunk alert](screenshots/alert-feed-empty-button-splunk.png) |
+| 11 | Status badges | Triggered / Acknowledged / Resolved shown with text and symbol | **PASS (partly verified)** | Triggered badge with SVG symbol seen in screenshots; Acknowledged (1) and Resolved (1) badges verified by DOM counts only and not inspected visually |
+| 12 | Coloured edge | 2 px status edge on the card | **PASS** | 2 px left edge red for Triggered; amber and green rules present in CSS |
+| 13 | Footer | Thin grey line with truncated incident chip and "Alerts via Workflows" | **PASS** | Chip shows `INC-2026-000…H-99999`; tap copies the full `INC-2026-0000000000-ABCDEFGH-99999` |
+| 14 | Dark mode | Apple dark colours, card background `rgba(28,28,30,0.92)` | **PASS** | [desktop dark](screenshots/alert-feed-desktop-dark.png) |
+| 15 | Mobile 390 px | No horizontal overflow; card fits the screen | **PASS** | [mobile light](screenshots/alert-feed-mobile-light.png), [mobile long text](screenshots/alert-feed-mobile-long.png) |
+| 16 | React and Reply | Toggle shows "👍 1"; Reply saves an inline reply; both survive reload | **PASS (browser-local)** | `ft:react:424` and `ft:reply:424` persisted after reload; saved in `localStorage` only |
+| 17 | Live arrival | New webhook alerts arrive without reload | **PASS** | LIVE-5001 to LIVE-5006 returned 202 and arrived over WebSocket in 84–435 ms |
+| 18 | "New alerts" pill | Shown when scrolled up; tap scrolls to the newest alert | **PASS** | Pill showed "New alerts 1"; tap moved the feed to the newest post |
+| 19 | Auto-scroll to newest | Opening a channel scrolls to the newest; a live alert while at the bottom lands fully visible | **PASS** | After the live alert the feed was at `fromBottom=0` and the newest post was fully visible |
+| 20 | No "Show card" / collapse | All content shown at once | **PASS** | No collapse control in the DOM; every alert shows its full card |
+
+### Earlier rounds (reported at the time)
+
+| Round | Result | Notes |
+| --- | --- | --- |
+| Build round: accounts, channels, workflows, webhook formats, Splunk lifecycle, menus, login video, desktop/mobile, light/dark | **PASS** | Tested on the live site and reported with pass/fail per check |
+| Apple restyle round: Apple fonts, colours, status symbols, spring motion, 15-second login story, menus and dialogs | **PASS** | Login poster with reduced motion, story controls, desktop and mobile screenshots |
+
+### Known test limitations
+
+- Acknowledged and Resolved badges were counted in the DOM, not inspected in a screenshot.
+- The webhook rate-limit check can fail once when the 145-request burst crosses a minute boundary. Rerun it.
+- The browser checks were run manually or with ad-hoc Playwright sessions; they are not committed as an automated browser suite.
+- Screenshots in this documentation are from the compact build on the test channel, with the account e-mail and test on-call value blurred.
+
+## Checks run for this documentation commit
+
+| Check | Result |
+| --- | --- |
+| App code untouched in the docs commit | **PASS** — only `README.md`, `.env.example` and `docs/**` are staged |
+| `.gitignore` covers `.env`, local databases and build output | **PASS** — verified with `git check-ignore` for `.env`, `data/flowteams.db`, `*.db`, `dist/` and `worker-dist/` |
+| Secret scan of the working tree and full git history | **PASS** — no real webhook URLs, passwords, tokens, API keys or private keys found; only placeholders and public site URLs |
+| Docs contain no real webhook URLs, tokens, passwords or personal data | **PASS** — placeholders only; screenshots redacted |
+| Screenshots present and readable | **PASS** — 7 PNG files in `docs/screenshots/` |
+
+## Sending test alerts safely
+
+- Use the workflow **Run now** or **Send test alert** buttons, or post to a test workflow with a placeholder URL in scripts.
+- Never paste a real webhook URL into documentation, issues or commits.
+- The live test suite creates its own workflow and URL at run time; it does not store a fixed webhook URL in the repository.

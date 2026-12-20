@@ -1,0 +1,133 @@
+# Deployment
+
+FlowTeams runs as a single service: one Cloudflare Worker serves the API and the built React app from the same origin. The current live host is **Freebuff Sites**. A Node + Render option is kept in the repository for portability.
+
+## Current hosting on Freebuff Sites
+
+| Item | Value |
+| --- | --- |
+| Host | Freebuff Sites (Cloudflare Worker + static assets + D1 + managed realtime rooms) |
+| Site name | `workflows` |
+| Site ID | `e94c2868-0cd6-46cd-911d-cf49c42b9683` (in `site.json`) |
+| Production environment ID | `2bf176b3-81c5-4fe5-8034-db3659a75c89` |
+| Preview environment ID | `0141c6ed-ce1e-4cf7-950e-c51bf189cfd7` |
+| Deploy manifest | `sites.manifest.json` |
+| Live URL given for the project | https://workflow.freebuff.site/ |
+| Freebuff Sites production URL (from `site.json`) | https://workflows.freebuff.site/ |
+| Preview URL | https://workflows-sl8yp6-preview.freebuff.site/ |
+| Worker entry | `worker-dist/worker.js` (bundled from `worker/index.js`) |
+| Static files | `dist/` (Vite build) |
+| Database | D1 binding `DB`, schema created on the first API request |
+| Live updates | Freebuff Sites realtime rooms, binding `REALTIME`, enabled by `"realtime": true` in the manifest |
+
+The manifest (`sites.manifest.json`) sets `"spa": true`, `"realtime": true`, `assetsDirectory: "dist"` and one ES module `worker.js` pointing to `worker-dist/worker.js`.
+
+### Hosting decisions and their limits
+
+FlowTeams was moved to Freebuff Sites because it gives all of these at the same time:
+
+- No sleeping back end. Requests are served by the Worker at any time.
+- No expiring database. Data lives in D1, separate from the running code.
+- Live updates without running a WebSocket server. Freebuff Sites provides managed realtime rooms.
+- One origin for app, API and webhooks, so webhook URLs and cookies work without extra CORS setup.
+- Low cost at this scale (see [Cost](#cost)).
+
+Limits to know:
+
+| Area | Limit or behaviour |
+| --- | --- |
+| Requests | Freebuff Sites quota: 200,000 requests per month and 20,000 requests per day (plus D1 and realtime allowances). |
+| D1 storage | Included in the platform allowance. Alerts and runs are never pruned automatically, so storage grows with alert history. |
+| Realtime rooms | 32 connections per room, 128 connections per environment across 32 rooms. Rooms and limits are shared across all users. |
+| Realtime messages | At most 16 KiB per message. FlowTeams compacts larger alert events by removing the card (and then the payload) and sets `cardOmitted: true`; the browser fetches the full alert through `GET /api/alerts/:id`. |
+| Realtime tickets | Single-use tickets that expire in 30 seconds. Sockets reconnect about every 5 minutes and recheck access. |
+| Realtime publish rights | Tickets are issued with `publish: false, presence: false`; only the Worker publishes events. |
+| Static cache | `/assets/*` is cached as immutable for one year; HTML is `no-cache`. |
+| Node-only options | `API_RATE_LIMIT` (general API limit) is not applied on the Worker. `WEBHOOK_RATE_LIMIT` and `APP_ORIGIN` are read from the Worker environment. |
+| Preview isolation | Preview and production deployments are isolated. Data posted to preview is not in production. |
+
+### Environment and bindings on Freebuff Sites
+
+Bindings come from the platform and the manifest:
+
+- `DB`: D1 database
+- `REALTIME`: Freebuff Sites realtime helper
+- `ASSETS`: static assets from `dist/`
+
+Optional Worker environment variables: `WEBHOOK_RATE_LIMIT` (default 120), `APP_ORIGIN` (fixed origin for realtime tickets), `APP_VERSION` (shown in `/api/health`). No secret keys are stored in the repository or in the manifest. Deploy credentials are held outside the repository (project secrets in the hosting tool).
+
+### Two live hosts
+
+On 20 December 2026:
+
+- `https://workflow.freebuff.site/` returned HTTP 200 and served FlowTeams with bundle `assets/index-BiifC7sL.js` and the health body `{"status":"ok","database":"ok","time":"..."}`.
+- `https://workflows.freebuff.site/` returned HTTP 200 and served the current compact-alert build `assets/index-CCfRqvMr.js` with health `{"status":"ok","db":"ok","time":"...","uptime":...,"version":"1.0.0","realtime":"freebuff-sites"}`.
+- `https://workflows-sl8yp6.freebuff.site/` redirected to `https://workflows.freebuff.site/`.
+
+Both hosts answer, but they are separate deployments on different builds. Until they are aligned, redeploying the Freebuff Sites production environment updates `workflows.freebuff.site`, not `workflow.freebuff.site`.
+
+## How to redeploy
+
+Redeploying the current host (Freebuff Sites):
+
+```bash
+npm ci
+npm run build:sites
+```
+
+`build:sites` does two things:
+
+1. `vite build` builds the React app into `dist/` (with `react` and `adaptivecards` vendor chunks).
+2. `esbuild worker/index.js --bundle --format=esm --platform=neutral --target=es2022 --outfile=worker-dist/worker.js` bundles the Worker.
+
+Then publish with the Freebuff Sites deploy tool (or your hosting panel) using `sites.manifest.json` in the repository root. Publish to the preview environment first when you want to check a change, then publish to production. The platform injects the `DB`, `REALTIME` and `ASSETS` bindings and keeps D1 data between deploys.
+
+After a deploy, check:
+
+1. `GET https://<host>/api/health` returns `200` with `"status":"ok"` and `"db":"ok"`.
+2. The served HTML references the new bundle file name in `dist/index.html`.
+3. Run the live API suite: `node tests/live-test.mjs https://<host>` (70 checks).
+4. Open the channel feed and send a webhook alert. Confirm it appears without a reload.
+
+Never deploy by uploading `.env`, `data/`, `*.db`, logs or `node_modules/`. The deploy manifest lists only `worker-dist/worker.js` and `dist/`.
+
+### Rollback
+
+The platform keeps earlier deployments of the environment. Republish the previous successful deployment, or revert the code change, rebuild with `npm run build:sites` and publish again. Database schema changes are additive (`CREATE TABLE IF NOT EXISTS`), so an older Worker can run against the same D1 database unless data shape changed.
+
+### Node server (local and Render)
+
+```bash
+npm ci
+npm run build
+npm start        # serves dist/ and the API on PORT (default 3000)
+```
+
+The Node server uses SQLite at `DATA_DIR/flowteams.db` (default `./data`). It creates the schema on startup.
+
+Render option, from `render.yaml`:
+
+- Web Service `flowteams`, Node runtime, **Starter** plan (always on, no sleep)
+- Build command: `npm ci && npm run build`
+- Start command: `npm start`
+- Health check: `/api/health`
+- Persistent disk `flowteams-data`, 1 GB, mounted at `/var/data`
+- Variables: `NODE_VERSION=22`, `NODE_ENV=production`, `DATA_DIR=/var/data`, `WEBHOOK_RATE_LIMIT=120`, `API_RATE_LIMIT=1500`
+- Optional: `PUBLIC_URL` for a custom domain; otherwise `RENDER_EXTERNAL_URL` or the request host is used
+
+Deploy with Render Blueprint (connect the private GitHub repository and apply `render.yaml`), or create the web service manually with the same values.
+
+## Cost
+
+| Host | Monthly cost | Notes |
+| --- | --- | --- |
+| Freebuff Sites (current) | **$0** inside the Freebuff Sites quota | 200,000 requests/month, 20,000 requests/day, D1 and realtime allowances included. No sleep. |
+| Render Starter + disk (alternative) | about **$7.25/month** plus tax | $7/month web service + $0.25/month for a 1 GB persistent disk. Always on. |
+
+No paid add-ons, domains or third-party services are used by the current deployment.
+
+## Secrets in deployment
+
+- Keep deploy keys and any API tokens in the hosting tool's secret settings, never in the repository, the manifest or chat.
+- Webhook URLs are generated at runtime and stored only in the database. This documentation uses `<WEBHOOK_URL>`.
+- `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), `data/`, `*.db*`, `.tmp/`, `dist/`, `worker-dist/`, logs and test output. Run `git status` before a commit to confirm.
