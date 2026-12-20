@@ -4,13 +4,29 @@ import markdownit from 'markdown-it';
 import { useTheme } from '../lib/context.jsx';
 
 // Adaptive Cards v3 leaves Markdown rendering to the host and looks for window.markdownit.
-if (typeof window !== 'undefined' && !window.markdownit) {
-  // html: false keeps raw HTML out; the server also sanitises every card before storage.
-  window.markdownit = () => markdownit({ html: false, linkify: false, breaks: false });
+function isHttpUrl(value) {
+  if (typeof value !== 'string') return false;
+  if (!/^https?:\/\//i.test(value.trim())) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+if (typeof window !== 'undefined' && !window.markdownit) {
+  // html: false keeps raw HTML out; validateLink blocks javascript:, data: and vbscript: links.
+  window.markdownit = () => markdownit({
+    html: false,
+    linkify: false,
+    breaks: false,
+    validateLink: (url) => isHttpUrl(String(url || '').trim()),
+  });
+}
+
+const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif';
+const MONO = '"SF Mono", ui-monospace, Menlo, monospace';
 
 let hostConfigs = null;
 
@@ -40,18 +56,18 @@ function buildHostConfig(themeMode) {
   }
 
   const text = dark ? '#F5F5F7' : '#1D1D1F';
-  const subtle = dark ? '#A6A6AD' : '#6E6E73';
-  const accent = dark ? '#55DCE4' : '#0B8E9C';
-  const good = dark ? '#58D691' : '#178A56';
-  const warning = dark ? '#F2B35C' : '#A9650A';
-  const attention = dark ? '#FF8C90' : '#C92F38';
+  const subtle = dark ? '#98989D' : '#6E6E73';
+  const accent = dark ? '#0A84FF' : '#007AFF';
+  const good = dark ? '#30D158' : '#248A3D';
+  const warning = dark ? '#FF9F0A' : '#C93400';
+  const attention = dark ? '#FF6961' : '#D70015';
   const backgrounds = {
     default: 'transparent',
-    emphasis: dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.035)',
-    accent: dark ? 'rgba(20,184,196,0.14)' : 'rgba(20,184,196,0.09)',
-    good: dark ? 'rgba(38,166,102,0.16)' : 'rgba(30,158,98,0.09)',
-    warning: dark ? 'rgba(217,130,20,0.16)' : 'rgba(217,130,20,0.10)',
-    attention: dark ? 'rgba(211,58,63,0.16)' : 'rgba(211,58,63,0.08)',
+    emphasis: dark ? 'rgba(255,255,255,0.07)' : 'rgba(118,118,128,0.08)',
+    accent: dark ? 'rgba(10,132,255,0.18)' : 'rgba(0,122,255,0.10)',
+    good: dark ? 'rgba(48,209,88,0.16)' : 'rgba(52,199,89,0.12)',
+    warning: dark ? 'rgba(255,159,10,0.16)' : 'rgba(255,149,0,0.13)',
+    attention: dark ? 'rgba(255,69,58,0.17)' : 'rgba(255,59,48,0.11)',
   };
 
   for (const styleName of ['default', 'emphasis', 'accent', 'good', 'warning', 'attention']) {
@@ -79,42 +95,31 @@ function getHostConfig(themeMode) {
   return hostConfigs[themeMode];
 }
 
-function isHttpUrl(value) {
-  if (typeof value !== 'string') return false;
-  if (!/^https?:\/\//i.test(value.trim())) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 function sanitizeRenderedDom(container) {
-  container.querySelectorAll('script, iframe, object, embed, base, form').forEach((node) => node.remove());
+  // Remote and data: images are blocked: cards must not load third-party content.
+  container.querySelectorAll('script, iframe, object, embed, base, form, img, picture, source, video, audio, link').forEach((node) => node.remove());
   container.querySelectorAll('*').forEach((node) => {
     for (const attr of [...node.attributes]) {
-      if (attr.name.toLowerCase().startsWith('on')) node.removeAttribute(attr.name);
-      if (['srcdoc', 'formaction'].includes(attr.name.toLowerCase())) node.removeAttribute(attr.name);
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on')) node.removeAttribute(attr.name);
+      if (['srcdoc', 'formaction', 'srcset', 'ping'].includes(name)) node.removeAttribute(attr.name);
+      if (name === 'style' && /url\s*\(|expression\s*\(/i.test(attr.value || '')) node.removeAttribute(attr.name);
     }
   });
   container.querySelectorAll('a').forEach((anchor) => {
-    const href = anchor.getAttribute('href');
+    const href = anchor.getAttribute('href') || anchor.getAttribute('xlink:href');
     if (!href || !isHttpUrl(href)) {
       anchor.removeAttribute('href');
+      anchor.removeAttribute('xlink:href');
       anchor.removeAttribute('target');
       return;
     }
     anchor.setAttribute('target', '_blank');
     anchor.setAttribute('rel', 'noopener noreferrer nofollow');
   });
-  container.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src');
-    if (!src || !isHttpUrl(src)) img.remove();
-  });
 }
 
-export default function AdaptiveCardView({ card, onSubmit, className = '', ariaLabel = 'Alert card' }) {
+export default function AdaptiveCardView({ card, onSubmit, className = '', ariaLabel = 'Alert card', dedupeTitle = '' }) {
   const { mode } = useTheme();
   const containerRef = useRef(null);
   const submitRef = useRef(onSubmit);
@@ -169,6 +174,16 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
       }
       adaptiveCard.render(container);
       sanitizeRenderedDom(container);
+      // The post heading already shows the alert title. Hide the same title inside the card so it is not repeated.
+      if (dedupeTitle) {
+        const wanted = String(dedupeTitle).replace(/\s+/g, ' ').trim();
+        for (const block of container.querySelectorAll('.ac-textBlock')) {
+          if (block.textContent.replace(/\s+/g, ' ').trim() === wanted) {
+            block.classList.add('ac-dedupe-title');
+            break;
+          }
+        }
+      }
     } catch (renderError) {
       console.error('Adaptive Card render failed', renderError);
       if (typeof window !== 'undefined') window.__ftAcError = String(renderError?.stack || renderError);
@@ -178,7 +193,7 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
     return () => {
       try { container.replaceChildren(); } catch { /* ignore */ }
     };
-  }, [card, mode]);
+  }, [card, mode, dedupeTitle]);
 
   if (error) {
     return (

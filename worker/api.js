@@ -1,7 +1,7 @@
 import { one, many, run, parseJson } from './db.js';
 import {
   newId, newToken, safeEqual, hashPassword, verifyPassword, normalizeEmail, isValidEmail,
-  cleanName, cleanText, requestIp,
+  cleanName, cleanText, requestIp, isWeakPassword,
 } from './security.js';
 import {
   teamMembership, isTeamOwner, channelAccess, workflowAccess, alertAccess, visibleChannelsForUser,
@@ -9,8 +9,10 @@ import {
 } from './access.js';
 import { createSession, destroySession, userFromRequest } from './session.js';
 import {
-  MAX_WEBHOOK_BYTES, buildTestPayload, checkWebhookRate, checkAuthRate, recordRun, runWebhook,
-  serializeAlertRow, serializeRunRow, serializeWorkflow,
+  MAX_WEBHOOK_BYTES, WEBHOOK_HEADER, buildTestPayload, checkWebhookRate, checkAuthRate, checkWebhookIpRate,
+  newHeaderSecret, newWebhookSecret, noteWebhookAbuse, recordRun, runWebhook, serializeAlertRow, serializeRunRow,
+  serializeWorkflow, verifyWebhookHeader, verifyWebhookSecret, webhookIpLocked, checkLoginFailures, noteLoginFailure,
+  clearLoginFailures,
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
@@ -122,10 +124,38 @@ function userOut(user) {
 // ---------------------------------------------------------------------------
 
 async function handleWebhook({ request, env, params }) {
-  const workflow = await one(env, 'SELECT * FROM workflows WHERE id = ?', String(params.workflowId || ''));
-  if (!workflow || !safeEqual(params.secret, workflow.secret)) {
-    return json({ error: 'Invalid webhook URL or signature.' }, 401);
+  const ip = requestIp(request) || 'unknown';
+  if (await webhookIpLocked(env, ip)) {
+    return json({ error: 'Too many failed attempts. Please try again later.' }, 429, { 'Retry-After': '900', 'Cache-Control': 'no-store' });
   }
+
+  const workflow = await one(env, 'SELECT * FROM workflows WHERE id = ?', String(params.workflowId || ''));
+  // Same generic error for an unknown workflow and a wrong signature; secrets are compared by hash.
+  const secretOk = workflow ? await verifyWebhookSecret(workflow, params.secret || '') : false;
+  const headerOk = workflow ? await verifyWebhookHeader(workflow, request.headers.get(WEBHOOK_HEADER) || '') : false;
+  if (!workflow || !secretOk || !headerOk) {
+    await noteWebhookAbuse(env, ip);
+    return json({ error: 'Invalid webhook URL or signature.' }, 401, { 'Cache-Control': 'no-store' });
+  }
+
+  const ipRate = await checkWebhookIpRate(env, ip);
+  if (!ipRate.allowed) {
+    await recordRun(env, workflow.id, {
+      source: 'webhook', method: 'POST', statusCode: 429, payload: '[rate limited]',
+      error: 'IP rate limit exceeded. Try again later.',
+    });
+    return json({ error: 'Too many alerts from this address. Please retry shortly.' }, 429, { 'Retry-After': '60' });
+  }
+
+  const contentType = String(request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    await recordRun(env, workflow.id, {
+      source: 'webhook', method: 'POST', statusCode: 415, payload: '',
+      error: 'Unsupported Content-Type. Use application/json.',
+    });
+    return json({ error: 'Send a JSON body with Content-Type: application/json.' }, 415);
+  }
+
   const rate = await checkWebhookRate(env, workflow.id);
   const rateHeaders = {
     'X-RateLimit-Limit': String(rate.limit),
@@ -142,20 +172,32 @@ async function handleWebhook({ request, env, params }) {
   }
 
   let raw;
+  let timer;
   try {
-    raw = await readLimitedBody(request, MAX_WEBHOOK_BYTES);
+    raw = await Promise.race([
+      readLimitedBody(request, MAX_WEBHOOK_BYTES),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('Request timed out'), { code: 'TIMEOUT' })), 10000);
+      }),
+    ]);
   } catch (error) {
     if (error?.code === 'TOO_LARGE') {
+      await noteWebhookAbuse(env, ip);
       await recordRun(env, workflow.id, {
         source: 'webhook', method: 'POST', statusCode: 413, payload: '[payload too large]',
         error: 'Payload is larger than 256 KB.',
       });
       return json({ error: 'The payload is larger than 256 KB.' }, 413, rateHeaders);
     }
+    if (error?.code === 'TIMEOUT') {
+      return json({ error: 'The request timed out. Please try again.' }, 408, rateHeaders);
+    }
     await recordRun(env, workflow.id, {
       source: 'webhook', method: 'POST', statusCode: 400, payload: '', error: 'Could not read the request body.',
     });
     return json({ error: 'Could not read the request body.' }, 400, rateHeaders);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   const result = await runWebhook(env, workflow, { raw, source: 'webhook', method: 'POST' });
@@ -165,6 +207,7 @@ async function handleWebhook({ request, env, params }) {
       incidentNumber: result.incidentNumber, status: result.status, alert: result.alert,
     }, 202, { ...rateHeaders, 'Cache-Control': 'no-store' });
   }
+  if (result.code === 400) await noteWebhookAbuse(env, ip);
   return json({ error: result.error, runId: result.runId }, result.code, rateHeaders);
 }
 
@@ -187,9 +230,12 @@ async function signup({ request, env }) {
   if (!isValidEmail(email)) throw httpError(400, 'Enter a valid email address, like name@company.com.');
   if (password.length < 8) throw httpError(400, 'Your password must have at least 8 characters.');
   if (password.length > 200) throw httpError(400, 'Your password is too long.');
+  if (isWeakPassword(password, email, name)) {
+    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
+  }
 
   const existing = await one(env, 'SELECT id FROM users WHERE email = ?', email);
-  if (existing) throw httpError(409, 'An account with this email already exists. Try signing in instead.');
+  if (existing) throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
 
   const id = newId('usr_');
   const now = Date.now();
@@ -198,11 +244,12 @@ async function signup({ request, env }) {
     await run(env, 'INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)', id, email, name, passwordHash, now);
   } catch (error) {
     if (/UNIQUE|constraint/i.test(String(error?.message || ''))) {
-      throw httpError(409, 'An account with this email already exists. Try signing in instead.');
+      throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
     }
     throw error;
   }
   const cookie = await createSession(env, request, id);
+  await audit(env, null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(request));
   return json({ user: { id, email, name, createdAt: now } }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
@@ -212,15 +259,23 @@ async function login({ request, env }) {
   const email = normalizeEmail(body?.email);
   const password = typeof body?.password === 'string' ? body.password : '';
   if (!email || !password) throw httpError(400, 'Enter your email and password.');
+  const ip = requestIp(request) || 'unknown';
+  if ((await checkLoginFailures(env, ip, email)) >= 5) {
+    throw httpError(429, 'Too many sign-in attempts. Please wait a few minutes and try again.');
+  }
   const user = await one(env, 'SELECT * FROM users WHERE email = ?', email);
   if (!user || !(await verifyPassword(password, user.password_hash))) {
+    await noteLoginFailure(env, ip, email);
     throw httpError(401, 'Email or password is incorrect.');
   }
+  await clearLoginFailures(env, ip, email);
   const cookie = await createSession(env, request, user.id);
+  await audit(env, null, user, 'auth.signin', 'user', user.id, 'Signed in', ip);
   return json({ user: userOut(user) }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
 async function logout({ request, env, user }) {
+  await audit(env, null, user, 'auth.signout', 'user', user.id, 'Signed out', requestIp(request));
   const cookie = await destroySession(env, request);
   return json({ ok: true }, 200, { 'Set-Cookie': cookie });
 }
@@ -278,6 +333,9 @@ async function changePassword({ request, env, user }) {
   if (!current || !next) throw httpError(400, 'Enter your current password and a new password.');
   if (next.length < 8) throw httpError(400, 'Your new password must have at least 8 characters.');
   if (next.length > 200) throw httpError(400, 'Your new password is too long.');
+  if (isWeakPassword(next, user.email, user.name)) {
+    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
+  }
   const row = await one(env, 'SELECT password_hash FROM users WHERE id = ?', user.id);
   if (!row || !(await verifyPassword(current, row.password_hash))) throw httpError(400, 'Your current password is incorrect.');
   const passwordHash = await hashPassword(next);
@@ -657,10 +715,10 @@ async function listWorkflowsForUser(env, request, userId, { teamId = '', channel
     ORDER BY w.created_at DESC
     LIMIT 100
   `, userId, ...params);
-  return rows.map((row) => {
+  return Promise.all(rows.map(async (row) => {
     const canManage = row.team_role === 'Owner';
-    return serializeWorkflow(row, { includeUrl: { canManage, url: canManage ? workflowUrl(env, request, row) : null } });
-  });
+    return serializeWorkflow(row, { includeUrl: { canManage, url: canManage ? await workflowUrl(env, request, row) : null } });
+  }));
 }
 
 async function accessibleChannelsForSetup(env, user, teamId) {
@@ -707,14 +765,14 @@ async function createWorkflow({ request, env, user }) {
   if (!access || access.channel.team_id !== teamId) throw httpError(404, 'That channel is not available in the selected team.');
   const name = cleanName(body?.name, 80) || 'Send webhook alerts to a channel';
   const id = newId('wf_');
-  const secret = newToken(36);
+  const { secret, stored, hash } = await newWebhookSecret(env);
   const now = Date.now();
-  await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)', id, teamId, channelId, name, secret, user.id, now, now);
+  await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', id, teamId, channelId, name, stored, hash, user.id, now, now);
   await audit(env, teamId, user, 'workflow.created', 'workflow', id, `Created workflow "${name}" for #${access.channel.name}`, requestIp(request));
   const workflow = await workflowWithNames(env, id);
   await broadcastTeam(env, teamId, { type: 'workflow.changed', teamId, channelId, workflowId: id, action: 'created' });
   return json({
-    workflow: serializeWorkflow(workflow, { includeUrl: { canManage: true, url: workflowUrl(env, request, { id, secret }) } }),
+    workflow: serializeWorkflow(workflow, { includeUrl: { canManage: true, url: await workflowUrl(env, request, { id, secret }) } }),
   }, 201);
 }
 
@@ -730,7 +788,7 @@ async function getWorkflow({ request, env, params, user, url }) {
   const hasMore = rows.length > limit;
   const runs = rows.slice(0, limit).map(serializeRunRow);
   return json({
-    workflow: serializeWorkflow(workflow, { includeUrl: { canManage: access.isOwner, url: access.isOwner ? workflowUrl(env, request, access.workflow) : null } }),
+    workflow: serializeWorkflow(workflow, { includeUrl: { canManage: access.isOwner, url: access.isOwner ? await workflowUrl(env, request, access.workflow) : null } }),
     runs,
     runsHasMore: hasMore,
   }, 200, { 'Cache-Control': 'no-store' });
@@ -759,7 +817,7 @@ async function updateWorkflow({ request, env, params, user }) {
   const isOwner = await isTeamOwner(env, nextTeamId, user.id);
   return json({
     workflow: serializeWorkflow(workflow, {
-      includeUrl: { canManage: isOwner, url: isOwner ? workflowUrl(env, request, workflow) : null },
+      includeUrl: { canManage: isOwner, url: isOwner ? await workflowUrl(env, request, workflow) : null },
     }),
   });
 }
@@ -786,7 +844,7 @@ async function toggleWorkflow({ request, env, params, user }) {
   await broadcastTeam(env, access.workflow.team_id, { type: 'workflow.changed', teamId: access.workflow.team_id, channelId: access.workflow.channel_id, workflowId: workflow.id, action: next ? 'turned_on' : 'turned_off' });
   return json({
     workflow: serializeWorkflow(workflow, {
-      includeUrl: { canManage: true, url: workflowUrl(env, request, { id: workflow.id, secret: access.workflow.secret }) },
+      includeUrl: { canManage: true, url: await workflowUrl(env, request, { id: workflow.id, secret: access.workflow.secret }) },
     }),
   });
 }
@@ -795,11 +853,29 @@ async function regenerateWorkflow({ request, env, params, user }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can regenerate a webhook link.');
-  const secret = newToken(36);
-  await run(env, 'UPDATE workflows SET secret = ?, updated_at = ? WHERE id = ?', secret, Date.now(), access.workflow.id);
+  const { secret, stored, hash } = await newWebhookSecret(env);
+  await run(env, 'UPDATE workflows SET secret = ?, secret_hash = ?, updated_at = ? WHERE id = ?', stored, hash, Date.now(), access.workflow.id);
   await audit(env, access.workflow.team_id, user, 'workflow.url_regenerated', 'workflow', access.workflow.id, `Regenerated the webhook URL for "${access.workflow.name}"`, requestIp(request));
   await broadcastTeam(env, access.workflow.team_id, { type: 'workflow.changed', teamId: access.workflow.team_id, channelId: access.workflow.channel_id, workflowId: access.workflow.id, action: 'url_regenerated' });
-  return json({ url: workflowUrl(env, request, { id: access.workflow.id, secret }) });
+  return json({ url: `${publicBase(env, request)}/api/hooks/${access.workflow.id}/${encodeURIComponent(secret)}` });
+}
+
+// Optional per-workflow secret header: when enabled, the URL alone is not enough.
+async function workflowHeader({ request, env, params, user }) {
+  const access = await workflowAccess(env, user.id, params.id);
+  if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
+  if (!access.isOwner) throw httpError(403, 'Only team Owners can change webhook security.');
+  const body = await readJson(request, 4096);
+  const enabled = body?.enabled !== false;
+  if (!enabled) {
+    await run(env, 'UPDATE workflows SET require_header = 0, header_secret_hash = \'\', updated_at = ? WHERE id = ?', Date.now(), access.workflow.id);
+    await audit(env, access.workflow.team_id, user, 'workflow.header_disabled', 'workflow', access.workflow.id, `Disabled the required secret header for "${access.workflow.name}"`, requestIp(request));
+    return json({ enabled: false, header: WEBHOOK_HEADER });
+  }
+  const header = await newHeaderSecret();
+  await run(env, 'UPDATE workflows SET require_header = 1, header_secret_hash = ?, updated_at = ? WHERE id = ?', header.hash, Date.now(), access.workflow.id);
+  await audit(env, access.workflow.team_id, user, 'workflow.header_enabled', 'workflow', access.workflow.id, `Enabled a required secret header for "${access.workflow.name}"`, requestIp(request));
+  return json({ enabled: true, header: WEBHOOK_HEADER, token: header.secret });
 }
 
 async function runWorkflowNow({ env, params, user }) {
@@ -908,6 +984,7 @@ route('PATCH', '/api/workflows/:id', updateWorkflow);
 route('DELETE', '/api/workflows/:id', deleteWorkflow);
 route('POST', '/api/workflows/:id/toggle', toggleWorkflow);
 route('POST', '/api/workflows/:id/regenerate', regenerateWorkflow);
+route('POST', '/api/workflows/:id/header', workflowHeader);
 route('POST', '/api/workflows/:id/run', runWorkflowNow);
 route('POST', '/api/workflows/:id/runs/:runId/resubmit', resubmitRun);
 

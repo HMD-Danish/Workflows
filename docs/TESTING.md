@@ -2,7 +2,7 @@
 
 FlowTeams has two test layers:
 
-1. **Live API suite:** `tests/live-test.mjs`, 70 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site.
+1. **Live API suite:** `tests/live-test.mjs`, 78 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site.
 2. **Browser checks:** manual and scripted checks in a real browser on the live site (desktop and mobile, light and dark), with screenshots.
 
 ## Run the live API suite
@@ -18,21 +18,24 @@ The suite prints expected result, actual result and PASS or FAIL for each check.
 It covers:
 
 - health endpoint
-- sign up, duplicate email, short password, wrong password, sign in, session cookie flags, persistent session, guest 401, CSRF header guard, sign out and sign back in
+- security headers on the app shell (CSP with `frame-ancestors 'none'` and `img-src 'self'`, HSTS, `X-Frame-Options: DENY`, nosniff, Referrer-Policy, Permissions-Policy, no CORS wildcard)
+- sign up, generic duplicate email error, short password, common password rejected, wrong password, login lockout 429, sign in, session cookie flags, persistent session, guest 401, CSRF header guard, sign out and sign back in
 - team creation, public and private channels, rename, invite link, member sign-up and join, role checks
 - workflow create, edit, list, member cannot see the URL, Owner regenerate, turn off/on, delete, deleted URL stops working
-- webhook: Adaptive Card wrapper, unsafe link sanitising, `{"text":...}`, MessageCard, generic JSON facts, Splunk On-Call trigger/acknowledge/resolve with empty routing key and placeholders, invalid JSON, empty body, wrong signature, unknown workflow, oversized payload (413), rate limit (429)
+- webhook: Adaptive Card wrapper, unsafe link sanitising, `{"text":...}`, MessageCard, generic JSON facts, Splunk On-Call trigger/acknowledge/resolve with empty routing key and placeholders, invalid JSON, empty body, wrong signature, unknown workflow, same generic error for wrong ID and wrong signature, non-JSON content type (415), deeply nested JSON (400), payload with too many fields (400), optional secret header (enable → token, no header 401, with header 202, disable → 202), oversized payload (413), rate limit (429)
 - alerts pagination, status coverage, test alert, run history, Resubmit, Adaptive Card Submit responses
 - audit log, refresh on every SPA route, unknown API 404
 
 ## Latest API results
 
-Target: production host (Freebuff Sites, build `index-CCfRqvMr.js`), 20 December 2026.
+Target: local Node server, preview Worker and production Worker (Freebuff Sites, build `index-BiNhx8vN.js`), 20 December 2026.
 
 | Run | Result | Notes |
 | --- | --- | --- |
-| First run | **69/70 PASS, 1 FAIL** | The rate-limit check failed with `limit=120 sent=145 status=undefined` because the burst crossed a minute boundary. This is a known flake in the test, not an app failure. |
-| Rerun | **70/70 PASS, 0 FAIL** | Summary line: `SUMMARY: 70/70 passed, 0 failed`. |
+| Before hardening (production, 70 checks) | **70/70 PASS** | Earlier compact-alert round. |
+| Local Node server after hardening | **78/78 PASS, 0 FAIL** | Fresh database; also checked start against an existing database for the secret migration. |
+| Preview Worker after hardening | **78/78 PASS, 0 FAIL** | `https://workflows-sl8yp6-preview.freebuff.site`; hardened headers confirmed. |
+| Production Worker after hardening | **78/78 PASS, 0 FAIL** | `https://workflows.freebuff.site`; hardened headers confirmed. |
 
 ## Browser test checklist and latest results
 
@@ -84,6 +87,23 @@ The compact-alert round (20 December 2026) tested the live site at 1440 × 900 a
 | Secret scan of the working tree and full git history | **PASS** — no real webhook URLs, passwords, tokens, API keys or private keys found; only placeholders and public site URLs |
 | Docs contain no real webhook URLs, tokens, passwords or personal data | **PASS** — placeholders only; screenshots redacted |
 | Screenshots present and readable | **PASS** — 7 PNG files in `docs/screenshots/` |
+
+## Checks run for the security round (20 December 2026)
+
+| Check | Result |
+| --- | --- |
+| `node --check` on all changed server/worker files | **PASS** |
+| `npm run build` and `npm run build:sites` | **PASS** |
+| Local Node suite (fresh DB) | **78/78 PASS** |
+| Local Node start against existing DB (secret migration) | **PASS** — `/api/health` ok, legacy rows migrated |
+| Preview Worker suite (after deploy) | **78/78 PASS** |
+| Production Worker suite (after deploy) | **78/78 PASS** |
+| Live headers on preview and production | **PASS** — CSP `img-src 'self'`, `frame-ancestors 'none'`, HSTS, COOP/CORP, Permissions-Policy, Referrer-Policy, X-Frame-Options DENY |
+| `npm audit` (prod and full) | **PASS** — 0 vulnerabilities |
+| Dependency versions pinned exactly | **PASS** — `package.json` uses exact versions; lockfile refreshed |
+| Secret at rest check (local DB) | **PASS** — workflow secret starts with `v1.`, `secret_hash` is 64 hex chars |
+| Auth audit rows | **PASS** — `auth.signup`, `auth.signin`, `auth.signout` present |
+| Independent reviewer agent | **Limited** — no source or HTTP test access; see [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md) sections 1 and 6 |
 
 ## Sending test alerts safely
 

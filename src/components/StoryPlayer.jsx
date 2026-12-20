@@ -2,28 +2,33 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, VolumeX } from 'lucide-react';
 import { prefersReducedMotion } from '../lib/utils.js';
 
-const W = 640;
-const H = 400;
-const DURATION = 12000;
-const POSTER_MS = 9850;
+const W = 960;
+const H = 600;
+const DURATION = 15000;
+const POSTER_MS = 12000;
 
+// The story captions. The big kinetic type on stage shows the same words.
 const CAPTIONS = [
-  { start: 0, text: 'A Microsoft 365 license tag with a question mark.' },
-  { start: 2400, text: 'No Microsoft 365 license?' },
-  { start: 5000, text: "Don't worry — FlowTeams will help you." },
-  { start: 8200, text: 'An alert card flies through a webhook link into a channel.' },
+  { start: 0, text: "Don't have Microsoft 365?" },
+  { start: 2500, text: "Don't worry." },
+  { start: 4800, text: 'Meet FlowTeams.' },
+  { start: 7000, text: 'An alert glides from an app, through a glowing link, into a glass channel.' },
+  { start: 11000, text: 'Every alert. One place.' },
+  { start: 13400, text: 'FlowTeams. Sign in below.' },
 ];
 
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif';
 
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
 function smooth(a, b, t) { const x = clamp01((t - a) / (b - a)); return x * x * (3 - 2 * x); }
-function easeOutBack(t) {
-  const x = clamp01(t);
+function easeOutCubic(x) { return 1 - Math.pow(1 - clamp01(x), 3); }
+function easeInOutCubic(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+function easeOutBack(x) {
+  const t = clamp01(x);
   const c1 = 1.70158;
   const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 }
 function bezier(p0, p1, p2, p3, t) {
   const u = 1 - t;
@@ -32,7 +37,6 @@ function bezier(p0, p1, p2, p3, t) {
     y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
   };
 }
-
 function rr(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -44,346 +48,483 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function tealGradient(ctx, x0, y0, x1, y1) {
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, '#28D5D9');
-  g.addColorStop(1, '#0A8FA0');
-  return g;
-}
-
-function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = String(text).split(' ');
-  let line = '';
-  let yy = y;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, x, yy);
-      line = word;
-      yy += lineHeight;
-    } else {
-      line = test;
-    }
-  }
-  if (line) ctx.fillText(line, x, yy);
-  return yy;
-}
-
-function drawTag(ctx, cx, cy, scale, alpha, t) {
-  if (alpha <= 0.001) return;
+function glowText(ctx, text, x, y, fill) {
   ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.shadowColor = 'rgba(13, 60, 80, 0.20)';
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 12;
-  rr(ctx, -158, -46, 316, 92, 26);
-  ctx.fillStyle = 'rgba(255,255,255,0.86)';
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-  ctx.stroke();
-
-  // Soft inner highlight.
-  const hl = ctx.createLinearGradient(0, -46, 0, 0);
-  hl.addColorStop(0, 'rgba(255,255,255,0.65)');
-  hl.addColorStop(1, 'rgba(255,255,255,0)');
-  rr(ctx, -150, -42, 300, 42, 20);
-  ctx.fillStyle = hl;
-  ctx.fill();
-
-  ctx.fillStyle = '#1D1D1F';
-  ctx.font = `650 25px ${FONT}`;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillText('Microsoft 365', -128, 1);
-
-  const pulse = (Math.sin((t / 1000) * Math.PI * 2) + 1) / 2;
-  ctx.beginPath();
-  ctx.arc(112, 0, 29 + pulse * 6, 0, Math.PI * 2);
-  ctx.fillStyle = `rgba(20,184,196,${0.12 + (1 - pulse) * 0.10})`;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(112, 0, 25, 0, Math.PI * 2);
-  ctx.fillStyle = tealGradient(ctx, 88, -25, 136, 25);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.font = `750 28px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillText('?', 112, 1);
+  ctx.shadowColor = fill;
+  ctx.shadowBlur = 34;
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = 0;
+  ctx.fillText(text, x, y);
   ctx.restore();
 }
 
-function drawAlertRow(ctx, x, y, w, h, alpha, shimmer = 0) {
+function blueGradient(ctx, y0, y1) {
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, '#5AC8FA');
+  g.addColorStop(0.55, '#0A84FF');
+  g.addColorStop(1, '#0071E3');
+  return g;
+}
+
+function drawBackground(ctx, t) {
+  ctx.fillStyle = '#050507';
+  ctx.fillRect(0, 0, W, H);
+  const drift = (t / DURATION) * Math.PI * 2;
+  const glow = (x, y, r, alpha) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(10, 132, 255, ${alpha})`);
+    g.addColorStop(1, 'rgba(10, 132, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  glow(W / 2 + Math.sin(drift) * 70, H * 0.42 + Math.cos(drift * 0.8) * 40, 430, 0.16);
+  glow(W * 0.82 + Math.cos(drift * 0.7) * 50, H * 0.8, 300, 0.07);
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.72);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawLogoMark(ctx, x, y, size, alpha) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.shadowColor = 'rgba(15, 55, 75, 0.16)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
-  rr(ctx, x, y, w, h, 14);
-  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  ctx.shadowColor = 'rgba(10,132,255,0.55)';
+  ctx.shadowBlur = 40;
+  const g = ctx.createLinearGradient(x, y, x + size, y + size);
+  g.addColorStop(0, '#5AC8FA');
+  g.addColorStop(1, '#0071E3');
+  rr(ctx, x, y, size, size, size * 0.29);
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.shadowColor = 'transparent';
+  const s = size / 48;
+  ctx.lineWidth = 4.4 * s;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+  ctx.beginPath();
+  ctx.moveTo(x + 10 * s, y + 18 * s);
+  ctx.bezierCurveTo(x + 16 * s, y + 12 * s, x + 21 * s, y + 24 * s, x + 27 * s, y + 18 * s);
+  ctx.bezierCurveTo(x + 32 * s, y + 13 * s, x + 35 * s, y + 14 * s, x + 38 * s, y + 15 * s);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.beginPath();
+  ctx.moveTo(x + 10 * s, y + 30 * s);
+  ctx.bezierCurveTo(x + 16 * s, y + 24 * s, x + 21 * s, y + 36 * s, x + 27 * s, y + 30 * s);
+  ctx.bezierCurveTo(x + 32 * s, y + 25 * s, x + 35 * s, y + 26 * s, x + 38 * s, y + 27 * s);
+  ctx.stroke();
+  ctx.restore();
+}
 
-  // Red status strip.
-  rr(ctx, x + 7, y + 9, 5, h - 18, 3);
-  ctx.fillStyle = '#E5484D';
-  ctx.fill();
-
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#6E6E73';
-  ctx.font = `650 10px ${FONT}`;
-  ctx.fillText('INC-1042', x + 22, y + 15);
-  rr(ctx, x + w - 68, y + 6, 56, 17, 8.5);
-  ctx.fillStyle = 'rgba(229,72,77,0.13)';
-  ctx.fill();
-  ctx.fillStyle = '#C62A32';
-  ctx.font = `700 9px ${FONT}`;
+function drawSceneOne(ctx, t) {
+  const out = smooth(2150, 2450, t);
+  if (out >= 1) return;
+  const a = 1 - out;
+  const line1 = easeOutCubic(smooth(80, 750, t));
+  const line2 = easeOutCubic(smooth(500, 1250, t));
+  ctx.save();
+  ctx.globalAlpha = a;
   ctx.textAlign = 'center';
-  ctx.fillText('Triggered', x + w - 40, y + 15);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#F5F5F7';
+  ctx.font = `600 66px ${FONT}`;
+  ctx.fillText("Don't have", W / 2, 236 - (1 - line1) * 26 + out * 20);
+  ctx.font = `600 92px ${FONT}`;
+  ctx.fillStyle = blueGradient(ctx, 286, 386);
+  glowText(ctx, 'Microsoft 365?', W / 2, 342 - (1 - line2) * 30 + out * 20, blueGradient(ctx, 286, 386));
+  ctx.restore();
+}
 
+function drawSceneTwo(ctx, t) {
+  const a = smooth(2480, 2800, t) * (1 - smooth(4520, 4780, t));
+  if (a <= 0.001) return;
+  const settle = easeOutCubic(smooth(2480, 3050, t));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 128px ${FONT}`;
+  ctx.translate(W / 2, H / 2 + 4);
+  ctx.scale(lerp(0.92, 1, settle), lerp(0.92, 1, settle));
+  glowText(ctx, "Don't worry.", 0, 0, '#F5F5F7');
+  ctx.restore();
+}
+
+function drawSceneThree(ctx, t) {
+  const a = smooth(4850, 5200, t) * (1 - smooth(6780, 7000, t));
+  if (a <= 0.001) return;
+  const rise = easeOutCubic(smooth(4850, 5500, t));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 40px ${FONT}`;
+  ctx.fillStyle = 'rgba(245,245,247,0.62)';
+  ctx.fillText('Meet', W / 2, 232 - (1 - rise) * 20);
+  ctx.font = `600 128px ${FONT}`;
+  ctx.translate(W / 2, 340 - (1 - rise) * 28);
+  const scale = lerp(0.94, 1, easeOutBack(smooth(4850, 5600, t)));
+  ctx.scale(scale, scale);
+  glowText(ctx, 'FlowTeams.', 0, 0, blueGradient(ctx, -64, 64));
+  ctx.restore();
+}
+
+function drawAlertCard(ctx, x, y, w, h, alpha, shimmer = 0, scale = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-(w / 2), -(h / 2));
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 10;
+  rr(ctx, 0, 0, w, h, 18);
+  ctx.fillStyle = 'rgba(36, 36, 40, 0.94)';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.stroke();
+
+  // Status strip.
+  rr(ctx, 8, 12, 5, h - 24, 3);
+  ctx.fillStyle = '#FF3B30';
+  ctx.fill();
+
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#1D1D1F';
-  ctx.font = `650 13px ${FONT}`;
-  ctx.fillText('API latency is high', x + 22, y + 36);
-  ctx.fillStyle = '#6E6E73';
-  ctx.font = `500 10px ${FONT}`;
-  ctx.fillText('Alerts via Workflows', x + 22, y + 54);
+  ctx.fillStyle = 'rgba(245,245,247,0.6)';
+  ctx.font = `500 12px ${FONT}`;
+  ctx.fillText('INC-1042', 24, 22);
+
+  // Triggered pill with warning symbol.
+  rr(ctx, w - 106, 10, 92, 24, 12);
+  ctx.fillStyle = 'rgba(255, 59, 48, 0.2)';
+  ctx.fill();
+  ctx.fillStyle = '#FF6961';
+  ctx.beginPath();
+  ctx.moveTo(w - 91, 16.5);
+  ctx.lineTo(w - 85, 28.5);
+  ctx.lineTo(w - 97, 28.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.font = `600 11px ${FONT}`;
+  ctx.fillText('Triggered', w - 80, 22.5);
+
+  ctx.fillStyle = '#F5F5F7';
+  ctx.font = `600 19px ${FONT}`;
+  ctx.fillText('API latency is high', 24, h * 0.52);
+  ctx.fillStyle = 'rgba(245,245,247,0.58)';
+  ctx.font = `400 12px ${FONT}`;
+  ctx.fillText('Severity  High  ·  checkout-api', 24, h - 18);
 
   if (shimmer > 0 && shimmer < 1) {
     ctx.save();
-    rr(ctx, x, y, w, h, 14);
+    rr(ctx, 0, 0, w, h, 18);
     ctx.clip();
-    const sx = x - 80 + shimmer * (w + 160);
-    const g = ctx.createLinearGradient(sx, 0, sx + 80, 0);
+    const sx = -70 + shimmer * (w + 140);
+    const g = ctx.createLinearGradient(sx, 0, sx + 70, 0);
     g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.34)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(sx, y, 80, h);
+    ctx.fillRect(sx, 0, 70, h);
     ctx.restore();
   }
+  ctx.restore();
+}
+
+function drawSceneFour(ctx, t) {
+  const a = smooth(7050, 7350, t) * (1 - smooth(10700, 10950, t));
+  if (a <= 0.001) return;
+  const inA = easeOutCubic(smooth(7050, 7500, t));
+
+  // Glass channel panel on the right.
+  const px = 548 + (1 - inA) * 40;
+  const py = 112;
+  const pw = 330;
+  const ph = 360;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 44;
+  ctx.shadowOffsetY = 16;
+  rr(ctx, px, py, pw, ph, 30);
+  ctx.fillStyle = 'rgba(28, 28, 32, 0.72)';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.stroke();
+
+  // Glass top highlight line.
+  const hl = ctx.createLinearGradient(px, py, px + pw, py + 80);
+  hl.addColorStop(0, 'rgba(255,255,255,0.2)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.save();
+  rr(ctx, px, py, pw, ph, 30);
+  ctx.clip();
+  ctx.fillStyle = hl;
+  ctx.fillRect(px, py, pw, 90);
+  ctx.restore();
+
+  // Channel header.
+  ctx.fillStyle = '#F5F5F7';
+  ctx.font = `600 24px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('# alerts', px + 26, py + 44);
+  ctx.fillStyle = 'rgba(245,245,247,0.5)';
+  ctx.font = `500 12.5px ${FONT}`;
+  ctx.fillText('Alerts via Workflows', px + 26, py + 68);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(px + 20, py + 92);
+  ctx.lineTo(px + pw - 20, py + 92);
+  ctx.stroke();
+
+  const settled = smooth(9550, 9950, t);
+  if (settled < 0.999) {
+    ctx.globalAlpha = a * (1 - settled);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(245,245,247,0.42)';
+    ctx.font = `500 14px ${FONT}`;
+    ctx.fillText('Waiting for the next alert…', px + pw / 2, py + 214);
+    for (let i = 0; i < 3; i += 1) {
+      const bob = (Math.sin((t / 300) + i * 0.8) + 1) / 2;
+      ctx.beginPath();
+      ctx.arc(px + pw / 2 - 18 + i * 18, py + 244 + bob * 5, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(10,132,255,${0.4 + bob * 0.5})`;
+      ctx.fill();
+    }
+    ctx.globalAlpha = a;
+  }
+  if (settled > 0.001) {
+    const shimmer = clamp01((t - 9850) / 900);
+    drawAlertCard(ctx, px + 20, py + 116, pw - 40, 136, a * settled, shimmer, 1);
+    ctx.globalAlpha = a * settled;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(245,245,247,0.46)';
+    ctx.font = `500 12.5px ${FONT}`;
+    ctx.fillText('Appears in the channel in real time', px + pw / 2, py + 298);
+    ctx.globalAlpha = a;
+  }
+
+  // Small glass app tile on the left.
+  const ax = 96;
+  const ay = 214;
+  const appIn = easeOutBack(smooth(7100, 7550, t));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(ax + 54, ay + 54);
+  ctx.scale(appIn, appIn);
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 10;
+  rr(ctx, -54, -54, 108, 108, 28);
+  ctx.fillStyle = 'rgba(44, 44, 50, 0.9)';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+  ctx.stroke();
+  // Generic app glyph: four tiles.
+  const tiles = [[-30, -30], [8, -30], [-30, 8], [8, 8]];
+  tiles.forEach(([tx, ty], i) => {
+    rr(ctx, tx, ty, 22, 22, 7);
+    ctx.fillStyle = i === 3 ? '#0A84FF' : 'rgba(245,245,247,0.85)';
+    ctx.fill();
+  });
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(245,245,247,0.6)';
+  ctx.font = `500 15px ${FONT}`;
+  ctx.fillText('Your app', ax + 54, ay + 140);
+
+  // Glowing webhook link path from app to channel.
+  const from = { x: ax + 118, y: ay + 44 };
+  const to = { x: px + 20, y: py + 176 };
+  const c1 = { x: ax + 220, y: ay - 70 };
+  const c2 = { x: px - 70, y: py + 250 };
+  const drawPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, to.x, to.y);
+  };
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(10,132,255,0.85)';
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = 'rgba(10,132,255,0.55)';
+  ctx.lineWidth = 4;
+  drawPath();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  // Moving pulse along the link.
+  ctx.setLineDash([10, 16]);
+  ctx.lineDashOffset = -(t / 1000) * 90;
+  ctx.strokeStyle = 'rgba(116, 196, 255, 0.95)';
+  ctx.lineWidth = 3;
+  drawPath();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Webhook link node at the middle of the path.
+  const mid = bezier(from, c1, c2, to, 0.5);
+  const pulse = 0.5 + 0.5 * Math.sin(t / 260);
+  ctx.save();
+  ctx.globalAlpha = a;
+  const halo = ctx.createRadialGradient(mid.x, mid.y, 0, mid.x, mid.y, 34 + pulse * 10);
+  halo.addColorStop(0, `rgba(10,132,255,${0.42 + pulse * 0.2})`);
+  halo.addColorStop(1, 'rgba(10,132,255,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(mid.x - 50, mid.y - 50, 100, 100);
+  ctx.fillStyle = 'rgba(10,132,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(mid.x, mid.y, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  // Chain-link glyph inside the node.
+  ctx.beginPath();
+  ctx.moveTo(mid.x - 5, mid.y + 1);
+  ctx.lineTo(mid.x + 5, mid.y - 1);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(245,245,247,0.66)';
+  ctx.font = `500 14px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Webhook', mid.x, mid.y + 34);
+  ctx.restore();
+
+  // Flying alert card: app to channel.
+  const flight = easeInOutCubic(clamp01((t - 7450) / 2350));
+  if (t >= 7420 && t < 10050) {
+    const p = bezier(from, c1, c2, { x: to.x + 12, y: to.y - 18 }, flight);
+    const flightAlpha = smooth(7420, 7600, t) * (1 - smooth(9760, 9980, t));
+    ctx.save();
+    ctx.globalAlpha = a * flightAlpha;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.sin(flight * Math.PI) * -0.1);
+    ctx.translate(-135, -52);
+    drawAlertCard(ctx, 0, 0, 270, 108, 1, 0, 1);
+    ctx.restore();
+  }
+
+  // Arrival sparkles around the card.
+  const sparkle = smooth(9500, 9800, t) * (1 - smooth(10150, 10600, t));
+  if (sparkle > 0.001) {
+    const dots = [
+      [px + 4, py + 132, 3.4], [px + 26, py + 104, 2.4], [px + pw - 6, py + 126, 2.8],
+      [px - 6, py + 250, 2.6], [px + pw + 2, py + 256, 3.2], [px + 40, py + 272, 2.2],
+    ];
+    dots.forEach(([x, y, r], i) => {
+      const wave = 0.5 + 0.5 * Math.sin((t / 240) + i * 1.6);
+      ctx.globalAlpha = a * sparkle * wave;
+      ctx.fillStyle = i % 2 ? 'rgba(90, 200, 250, 0.95)' : 'rgba(255,255,255,0.95)';
+      ctx.beginPath();
+      ctx.arc(x, y + Math.sin(t / 300 + i) * 3, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  ctx.restore();
+}
+
+function drawSceneFive(ctx, t) {
+  const a = smooth(11000, 11400, t) * (1 - smooth(13000, 13300, t));
+  if (a <= 0.001) return;
+  const rise = easeOutCubic(smooth(11000, 11650, t));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 96px ${FONT}`;
+  ctx.fillStyle = '#F5F5F7';
+  ctx.fillText('Every alert.', W / 2, 238 - (1 - rise) * 28);
+  ctx.fillStyle = blueGradient(ctx, 286, 396);
+  glowText(ctx, 'One place.', W / 2, 352 + (1 - rise) * 28, blueGradient(ctx, 286, 396));
+
+  // Three status pills: Triggered, Acknowledged, Resolved.
+  const pills = [
+    { label: 'Triggered', color: '#FF6961', bg: 'rgba(255,59,48,0.16)' },
+    { label: 'Acknowledged', color: '#FFB340', bg: 'rgba(255,149,0,0.16)' },
+    { label: 'Resolved', color: '#30DB5B', bg: 'rgba(52,199,89,0.16)' },
+  ];
+  ctx.font = `600 14px ${FONT}`;
+  const pillAlpha = smooth(11500, 12100, t);
+  pills.forEach((pill, i) => {
+    const textW = ctx.measureText(pill.label).width;
+    const w = textW + 44;
+    const x = W / 2 + (i - 1) * 178 - w / 2;
+    ctx.globalAlpha = a * pillAlpha;
+    rr(ctx, x, 444, w, 34, 17);
+    ctx.fillStyle = pill.bg;
+    ctx.fill();
+    ctx.fillStyle = pill.color;
+    ctx.beginPath();
+    ctx.arc(x + 18, 461, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillText(pill.label, x + 29, 462);
+    ctx.textAlign = 'center';
+  });
+  ctx.restore();
+}
+
+function drawSceneSix(ctx, t) {
+  const a = smooth(13400, 13900, t);
+  if (a <= 0.001) return;
+  const pop = easeOutBack(smooth(13400, 14000, t));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.save();
+  ctx.translate(W / 2, 208);
+  ctx.scale(pop, pop);
+  drawLogoMark(ctx, -56, -56, 112, 1);
+  ctx.restore();
+
+  ctx.font = `600 86px ${FONT}`;
+  ctx.fillStyle = '#F5F5F7';
+  ctx.fillText('FlowTeams', W / 2, 340);
+
+  const lineA = smooth(13800, 14300, t);
+  ctx.globalAlpha = a * lineA;
+  ctx.font = `500 26px ${FONT}`;
+  ctx.fillStyle = 'rgba(245,245,247,0.62)';
+  ctx.fillText('Sign in below', W / 2, 428);
+  const bob = Math.sin((t / 420)) * 4;
+  ctx.strokeStyle = 'rgba(90,200,250,0.9)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 9, 464 + bob);
+  ctx.lineTo(W / 2, 474 + bob);
+  ctx.lineTo(W / 2 + 9, 464 + bob);
+  ctx.stroke();
   ctx.restore();
 }
 
 function drawFrame(ctx, time) {
   const t = ((time % DURATION) + DURATION) % DURATION;
   ctx.clearRect(0, 0, W, H);
-
-  // Moving colour blobs inside the screen.
-  const blob = (x, y, r, color) => {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  };
-  const drift = (t / DURATION) * Math.PI * 2;
-  blob(145 + Math.sin(drift) * 34, 110 + Math.cos(drift * 0.8) * 24, 230, 'rgba(84, 214, 220, 0.34)');
-  blob(505 + Math.cos(drift * 0.9) * 38, 300 + Math.sin(drift * 0.7) * 30, 260, 'rgba(161, 150, 255, 0.30)');
-  blob(385 + Math.sin(drift * 0.6 + 1) * 44, 80 + Math.cos(drift * 0.5) * 22, 210, 'rgba(255, 186, 150, 0.24)');
-
-  // Scene 1–2: the license tag and the question.
-  const tagIn = smooth(0, 450, t);
-  const lift = smooth(2300, 2850, t);
-  const tagOut = smooth(4850, 5250, t);
-  const tagScale = (0.72 + 0.28 * easeOutBack(tagIn)) * lerp(1, 0.60, lift) * lerp(1, 0.88, tagOut);
-  const tagY = lerp(200, 74, lift);
-  drawTag(ctx, 320, tagY, tagScale, tagIn * (1 - tagOut), t);
-
-  // Scene 2 text: "No Microsoft 365 license?"
-  const text2In = smooth(2520, 2850, t);
-  const text2Out = smooth(4830, 5120, t);
-  const a2 = text2In * (1 - text2Out);
-  if (a2 > 0.001) {
-    ctx.save();
-    ctx.globalAlpha = a2;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#1D1D1F';
-    ctx.font = `750 44px ${FONT}`;
-    ctx.fillText('No Microsoft 365', 320, 196 + (1 - text2In) * 18);
-    ctx.fillText('license?', 320, 254 + (1 - text2In) * 18);
-    ctx.restore();
-  }
-
-  // Scene 3 text: "Don't worry — FlowTeams will help you"
-  const a3 = smooth(5080, 5420, t) * (1 - smooth(8050, 8280, t));
-  if (a3 > 0.001) {
-    ctx.save();
-    ctx.globalAlpha = a3;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#5B5B60';
-    ctx.font = `600 26px ${FONT}`;
-    ctx.fillText("Don't worry —", 320, 138 + (1 - smooth(5080, 5450, t)) * 14);
-    ctx.font = `800 62px ${FONT}`;
-    ctx.fillStyle = tealGradient(ctx, 180, 170, 480, 250);
-    ctx.fillText('FlowTeams', 320, 208 + (1 - smooth(5180, 5550, t)) * 16);
-    ctx.fillStyle = '#1D1D1F';
-    ctx.font = `700 40px ${FONT}`;
-    ctx.fillText('will help you', 320, 272 + (1 - smooth(5260, 5630, t)) * 16);
-
-    // Soft sparkle accents.
-    const sparkle = (x, y, size, phase) => {
-      const s = 0.6 + 0.4 * Math.sin((t / 320) + phase);
-      ctx.save();
-      ctx.globalAlpha = a3 * s;
-      ctx.fillStyle = 'rgba(20,184,196,0.75)';
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-    sparkle(122, 132, 3.5, 0);
-    sparkle(520, 118, 4, 1.4);
-    sparkle(546, 272, 3, 2.4);
-    sparkle(96, 250, 2.6, 3.1);
-    ctx.restore();
-  }
-
-  // Scene 4: alert card flies through a webhook link into a channel.
-  const scene4 = smooth(8180, 8480, t);
-  if (scene4 > 0.001) {
-    const fadeOut = 1 - smooth(11620, 12000, t);
-    ctx.save();
-    ctx.globalAlpha = scene4 * fadeOut;
-
-    // Channel panel.
-    const px = 352 + (1 - scene4) * 26;
-    const py = 50;
-    const pw = 256;
-    const ph = 300;
-    ctx.shadowColor = 'rgba(15, 55, 75, 0.18)';
-    ctx.shadowBlur = 30;
-    ctx.shadowOffsetY = 12;
-    rr(ctx, px, py, pw, ph, 26);
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.stroke();
-
-    // Channel header.
-    ctx.beginPath();
-    ctx.arc(px + 28, py + 34, 9, 0, Math.PI * 2);
-    ctx.fillStyle = tealGradient(ctx, px + 19, py + 25, px + 37, py + 43);
-    ctx.fill();
-    ctx.fillStyle = '#1D1D1F';
-    ctx.font = `750 20px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText('# alerts', px + 46, py + 34);
-    ctx.fillStyle = '#77777D';
-    ctx.font = `500 11px ${FONT}`;
-    ctx.fillText('Alerts via Workflows', px + 46, py + 53);
-    ctx.strokeStyle = 'rgba(29,29,31,0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(px + 18, py + 72);
-    ctx.lineTo(px + pw - 18, py + 72);
-    ctx.stroke();
-
-    const settled = smooth(10480, 10720, t);
-    if (settled < 0.999) {
-      ctx.globalAlpha = scene4 * fadeOut * (1 - settled);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#8B8B91';
-      ctx.font = `550 12.5px ${FONT}`;
-      ctx.fillText('Waiting for the next alert…', px + pw / 2, py + 166);
-      for (let i = 0; i < 3; i += 1) {
-        const bob = (Math.sin((t / 260) + i * 0.8) + 1) / 2;
-        ctx.beginPath();
-        ctx.arc(px + pw / 2 - 16 + i * 16, py + 194 + bob * 4, 3.6, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(20,184,196,${0.35 + bob * 0.45})`;
-        ctx.fill();
-      }
-      ctx.globalAlpha = scene4 * fadeOut;
-    }
-    if (settled > 0.001) {
-      const shimmer = clamp01((t - 10620) / 900);
-      drawAlertRow(ctx, px + 12 - (1 - settled) * 10, py + 96, pw - 24, 74, scene4 * fadeOut * settled, shimmer);
-      ctx.globalAlpha = scene4 * fadeOut;
-      ctx.fillStyle = '#8B8B91';
-      ctx.font = `500 11px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillText('Appears in the channel in real time', px + pw / 2, py + 205);
-    }
-
-    // Webhook link node.
-    const nodeX = 96;
-    const nodeY = 214;
-    ctx.save();
-    ctx.translate(nodeX, nodeY);
-    ctx.rotate(-0.55);
-    rr(ctx, -30, -13, 38, 26, 13);
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#0E9EAD';
-    ctx.stroke();
-    rr(ctx, -8, -13, 38, 26, 13);
-    ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = '#147D8A';
-    ctx.font = `700 12.5px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('Webhook', nodeX, nodeY + 48);
-
-    // Soft dotted guide from the link to the channel.
-    ctx.setLineDash([2, 8]);
-    ctx.strokeStyle = 'rgba(20,150,165,0.34)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(nodeX + 34, nodeY - 4);
-    ctx.quadraticCurveTo(206, 142, px - 10, py + 134);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Flying compact alert card.
-    const flight = clamp01((t - 8280) / 2050);
-    if (flight > 0 && t < 10620) {
-      const p = bezier(
-        { x: 40, y: 318 }, { x: 70, y: 118 }, { x: 224, y: 324 }, { x: px - 28, y: py + 134 },
-        easeInOutCubic(flight),
-      );
-      const flightAlpha = smooth(8280, 8420, t) * (1 - smooth(10340, 10580, t));
-      ctx.save();
-      ctx.globalAlpha = scene4 * fadeOut * flightAlpha;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.sin(flight * Math.PI) * -0.16);
-      const sc = 0.9 - flight * 0.18;
-      ctx.scale(sc, sc);
-      drawAlertRow(ctx, -84, -34, 168, 64, 1, 0);
-      ctx.restore();
-    }
-
-    // Arrival sparkles.
-    const sparkleA = smooth(10150, 10450, t) * (1 - smooth(10750, 11200, t));
-    if (sparkleA > 0.001) {
-      const dots = [
-        [px - 22, py + 100, 3.2], [px + 8, py + 74, 2.4], [px + pw - 6, py + 92, 2.8],
-        [px - 8, py + 186, 2.6], [px + pw - 18, py + 188, 3.4], [px + 22, py + 226, 2.2],
-      ];
-      ctx.save();
-      dots.forEach(([x, y, r], i) => {
-        const wave = 0.5 + 0.5 * Math.sin((t / 220) + i * 1.7);
-        ctx.globalAlpha = scene4 * fadeOut * sparkleA * wave;
-        ctx.fillStyle = i % 2 ? 'rgba(20,184,196,0.9)' : 'rgba(255,255,255,0.95)';
-        ctx.beginPath();
-        ctx.arc(x, y + Math.sin(t / 300 + i) * 3, r, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-}
-
-function easeInOutCubic(x) {
-  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  drawBackground(ctx, t);
+  drawSceneOne(ctx, t);
+  drawSceneTwo(ctx, t);
+  drawSceneThree(ctx, t);
+  drawSceneFour(ctx, t);
+  drawSceneFive(ctx, t);
+  drawSceneSix(ctx, t);
 }
 
 function captionAt(time) {
@@ -470,7 +611,7 @@ export default function StoryPlayer() {
     <figure className="story-player glass" aria-label="A short FlowTeams story video. It has captions and no sound.">
       <div className="story-head">
         <div>
-          <span className="story-eyebrow">12-second story</span>
+          <span className="story-eyebrow">15-second story</span>
           <figcaption className="story-title">From webhook to channel</figcaption>
         </div>
         <span className="story-muted"><VolumeX size={14} aria-hidden="true" /> Muted</span>
@@ -478,13 +619,14 @@ export default function StoryPlayer() {
 
       <div className="story-stage">
         <canvas ref={canvasRef} className="story-canvas" aria-hidden="true" />
-        <div className="story-caption" role="note" aria-live="off">
-          <span className="sr-only">Caption: </span>
-          {caption}
-        </div>
         {reduced && !playing && (
           <span className="story-poster-badge">Still poster · reduced motion</span>
         )}
+      </div>
+
+      <div className="story-caption" role="note" aria-live="off" data-testid="story-caption">
+        <span className="sr-only">Caption: </span>
+        {caption}
       </div>
 
       <div className="story-controls">
@@ -503,7 +645,7 @@ export default function StoryPlayer() {
         <div className="story-progress" aria-hidden="true">
           <span style={{ transform: `scaleX(${progress})` }} />
         </div>
-        <span className="story-time">{elapsedLabel} / 0:12</span>
+        <span className="story-time">{elapsedLabel} / 0:15</span>
       </div>
     </figure>
   );

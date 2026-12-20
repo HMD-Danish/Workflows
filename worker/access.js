@@ -1,4 +1,4 @@
-import { many, one, run } from './db.js';
+import { decryptSecret, many, one, run } from './db.js';
 
 export async function teamMembership(env, teamId, userId) {
   return (await one(env, 'SELECT * FROM team_members WHERE team_id = ? AND user_id = ?', teamId, userId)) || null;
@@ -68,8 +68,9 @@ export function publicBase(env, request) {
   return (configured || new URL(request.url).origin).replace(/\/+$/, '');
 }
 
-export function workflowUrl(env, request, workflow) {
-  return `${publicBase(env, request)}/api/hooks/${workflow.id}/${workflow.secret}`;
+export async function workflowUrl(env, request, workflow) {
+  const secret = await decryptSecret(env, workflow.secret);
+  return `${publicBase(env, request)}/api/hooks/${workflow.id}/${encodeURIComponent(secret)}`;
 }
 
 export async function audit(env, teamId, actor, action, targetType, targetId, detail = '', ip = '') {

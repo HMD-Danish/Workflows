@@ -37,13 +37,13 @@ Limits to know:
 | Area | Limit or behaviour |
 | --- | --- |
 | Requests | Freebuff Sites quota: 200,000 requests per month and 20,000 requests per day (plus D1 and realtime allowances). |
-| D1 storage | Included in the platform allowance. Alerts and runs are never pruned automatically, so storage grows with alert history. |
+| D1 storage | Included in the platform allowance. When an alert is delivered, alerts and runs older than `ALERT_RETENTION_DAYS` (default 30) are deleted automatically. |
 | Realtime rooms | 32 connections per room, 128 connections per environment across 32 rooms. Rooms and limits are shared across all users. |
 | Realtime messages | At most 16 KiB per message. FlowTeams compacts larger alert events by removing the card (and then the payload) and sets `cardOmitted: true`; the browser fetches the full alert through `GET /api/alerts/:id`. |
 | Realtime tickets | Single-use tickets that expire in 30 seconds. Sockets reconnect about every 5 minutes and recheck access. |
 | Realtime publish rights | Tickets are issued with `publish: false, presence: false`; only the Worker publishes events. |
 | Static cache | `/assets/*` is cached as immutable for one year; HTML is `no-cache`. |
-| Node-only options | `API_RATE_LIMIT` (general API limit) is not applied on the Worker. `WEBHOOK_RATE_LIMIT` and `APP_ORIGIN` are read from the Worker environment. |
+| Node-only options | `API_RATE_LIMIT` (general API limit) and `TRUST_PROXY` are not applied on the Worker. `WEBHOOK_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `APP_SECRET` and `APP_ORIGIN` are read from the Worker environment. |
 | Preview isolation | Preview and production deployments are isolated. Data posted to preview is not in production. |
 
 ### Environment and bindings on Freebuff Sites
@@ -54,7 +54,9 @@ Bindings come from the platform and the manifest:
 - `REALTIME`: Freebuff Sites realtime helper
 - `ASSETS`: static assets from `dist/`
 
-Optional Worker environment variables: `WEBHOOK_RATE_LIMIT` (default 120), `APP_ORIGIN` (fixed origin for realtime tickets), `APP_VERSION` (shown in `/api/health`). No secret keys are stored in the repository or in the manifest. Deploy credentials are held outside the repository (project secrets in the hosting tool).
+Optional Worker environment variables: `WEBHOOK_RATE_LIMIT` (default 120), `ALERT_RETENTION_DAYS` (default 30), `APP_SECRET` (keys AES-256-GCM encryption of stored webhook secrets; recommended), `APP_ORIGIN` (fixed origin for realtime tickets), `APP_VERSION` (shown in `/api/health`). No secret keys are stored in the repository or in the manifest. Deploy credentials are held outside the repository (project secrets in the hosting tool).
+
+Node server variables: `APP_SECRET`, `ALERT_RETENTION_DAYS`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT` and `TRUST_PROXY`. `TRUST_PROXY` is the number of trusted reverse-proxy hops (default `1`); set `TRUST_PROXY=0` when the Node server is exposed directly to clients so nobody can spoof `X-Forwarded-For` for rate limits or lockouts. See `.env.example`.
 
 ### Two live hosts
 
@@ -65,6 +67,8 @@ On 20 December 2026:
 - `https://workflows-sl8yp6.freebuff.site/` redirected to `https://workflows.freebuff.site/`.
 
 Both hosts answer, but they are separate deployments on different builds. Until they are aligned, redeploying the Freebuff Sites production environment updates `workflows.freebuff.site`, not `workflow.freebuff.site`.
+
+**Security note (20 December 2026):** after the hardening deploy, `workflows.freebuff.site` sends CSP (`img-src 'self'`, `frame-ancestors 'none'`, no inline script), HSTS, CORP/COOP, Referrer-Policy, Permissions-Policy and `X-Frame-Options: DENY`, and runs the hardened API. The legacy `workflow.freebuff.site` still serves an older bundle without those headers. Redirect or retire that host; see finding F1 in [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## How to redeploy
 

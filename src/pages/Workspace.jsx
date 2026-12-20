@@ -678,6 +678,7 @@ export default function Workspace() {
       </header>
 
       <main className="main-area">
+        <div className="route-stage" key={location.pathname}>
         <Routes>
           <Route index element={<Navigate to="/app/alerts" replace />} />
           <Route
@@ -732,6 +733,7 @@ export default function Workspace() {
           />
           <Route path="*" element={<Navigate to="/app/alerts" replace />} />
         </Routes>
+        </div>
       </main>
 
       <GlideNav items={mobileItems} orientation="horizontal" className="mobile-tabs glass" label="Mobile navigation" />

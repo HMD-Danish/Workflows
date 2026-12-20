@@ -31,6 +31,9 @@ export async function createSession(env, request, userId) {
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
   const tokenHash = await sha256(token);
+  // Session rotation: remove any session token the browser already had.
+  const previous = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE];
+  if (previous) await run(env, 'DELETE FROM sessions WHERE token_hash = ?', await sha256(previous));
   await run(env, 'DELETE FROM sessions WHERE expires_at < ?', now);
   await run(env, 'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', tokenHash, userId, now, expiresAt);
   const parts = [

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Bell, BellOff, BellRing, Check, ChevronDown, Code2, Copy, EyeOff, Globe, Hash, Link2, Lock,
-  MoreHorizontal, Send, Settings2, Workflow as WorkflowIcon, X,
+  Bell, BellOff, BellRing, Check, Code2, Copy, CornerDownRight, EyeOff, Hash, Link2, Lock,
+  MoreHorizontal, Send, Settings2, SmilePlus, Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
@@ -11,20 +11,79 @@ import { useToast } from '../lib/context.jsx';
 import {
   copyText, cx, errorText, formatDateTime, formatRelative, prefersReducedMotion, statusLabel, truncateMiddle,
 } from '../lib/utils.js';
-import { Button, IconButton, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
+import { Avatar, Button, IconButton, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
 import AdaptiveCardView from '../components/AdaptiveCardView.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
 
 // ---------------------------------------------------------------------------
-// One compact alert row
+// One full alert post: every field is shown at once
 // ---------------------------------------------------------------------------
+
+// SF-style status symbols: warning triangle, half-filled clock, filled check circle.
+function StatusSymbol({ status }) {
+  if (status === 'resolved') {
+    return (
+      <svg className="status-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <circle cx="8" cy="8" r="7" fill="currentColor" />
+        <path d="M4.7 8.2 6.9 10.4 11.4 5.8" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (status === 'acknowledged') {
+    return (
+      <svg className="status-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.1" fill="none" stroke="currentColor" strokeWidth="1.6" opacity=".45" />
+        <path d="M8 1.9a6.1 6.1 0 0 1 0 12.2z" fill="currentColor" />
+        <circle cx="8" cy="8" r="1.35" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="status-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 1.3 2 13.7a.9.9 0 0 0 .8 1.3h10.4a.9.9 0 0 0 .8-1.3z" fill="currentColor" />
+      <path d="M8 5.5v4" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="8" cy="12.1" r=".95" fill="#fff" />
+    </svg>
+  );
+}
+
+function collectCardStrings(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    node.forEach((item) => collectCardStrings(item, out));
+    return out;
+  }
+  for (const key of ['text', 'title', 'value', 'label']) {
+    if (typeof node[key] === 'string') out.push(node[key]);
+  }
+  for (const key of ['body', 'items', 'columns', 'cells', 'rows', 'facts', 'actions', 'card', 'choices']) {
+    if (node[key] && typeof node[key] === 'object') collectCardStrings(node[key], out);
+  }
+  return out;
+}
+
+function readLocal(key, fallback = '') {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+
+function writeLocal(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch { /* storage is optional */ }
+}
 
 function AlertRow({ alert, isNew, onSubmit }) {
   const { toast } = useToast();
-  const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const timer = useRef(null);
+  const reactKey = `ft:react:${alert.id}`;
+  const replyKey = `ft:reply:${alert.id}`;
+  const [reacted, setReacted] = useState(() => readLocal(reactKey) === '1');
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [reply, setReply] = useState(() => readLocal(replyKey));
+  const [draft, setDraft] = useState('');
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -40,65 +99,126 @@ function AlertRow({ alert, isNew, onSubmit }) {
     timer.current = setTimeout(() => setCopied(false), 1700);
   };
 
+  const toggleReaction = () => {
+    const next = !reacted;
+    setReacted(next);
+    writeLocal(reactKey, next ? '1' : '');
+  };
+
+  const submitReply = (event) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setReply(text);
+    writeLocal(replyKey, text);
+    setDraft('');
+    setReplyOpen(false);
+  };
+
   const severity = alert.severity || '';
   const details = alert.details || '';
   const shownId = truncateMiddle(alert.incidentNumber, 20);
+  const hasCard = alert.card && typeof alert.card === 'object';
+  const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+  const cardText = hasCard ? norm(collectCardStrings(alert.card).join(' ')) : '';
+  const detailsClean = norm(details).replace(/…$/, '');
+  // Show the summary line only when the card does not already contain the same words.
+  const showDetails = Boolean(details) && !(cardText && detailsClean && cardText.includes(detailsClean));
 
   return (
     <article
-      className={cx('alert-row glass', `status-${alert.status}`, expanded && 'is-expanded', isNew && 'is-new')}
+      className={cx('alert-row', 'alert-post', 'glass', `status-${alert.status}`, isNew && 'is-new')}
       data-testid="alert-row"
       data-status={alert.status}
       data-incident={alert.incidentNumber}
       data-alert-id={alert.id}
     >
-      <span className="alert-strip" aria-hidden="true" />
+      <div className="alert-avatar" aria-hidden="true">
+        <Avatar name={alert.workflowName} size="sm" />
+      </div>
       <div className="alert-content">
-        <div className="alert-topline">
-          <button
-            type="button"
-            className={cx('incident-btn', copied && 'is-copied')}
-            onClick={copyIncident}
-            title={`Tap to copy incident number: ${alert.incidentNumber}`}
-            aria-label={`Copy incident number ${alert.incidentNumber}`}
-          >
-            <span className="incident-text">{shownId}</span>
-            <span className="incident-copy-icon" aria-hidden="true">
-              {copied ? <Check size={13} /> : <Copy size={12} />}
-            </span>
-          </button>
-          <span className={cx('status-badge', `status-${alert.status}`)}>{statusLabel(alert.status)}</span>
-          {severity && <span className="severity-chip">{severity}</span>}
+        <div className="alert-post-head">
+          <span className="alert-sender"><strong>{alert.workflowName}</strong> via Workflows</span>
           <time className="alert-time" dateTime={new Date(alert.createdAt).toISOString()} title={formatDateTime(alert.createdAt)}>
             {formatRelative(alert.createdAt)}
           </time>
+          {severity && <span className="alert-severity">{severity}</span>}
         </div>
 
-        <button
-          type="button"
-          className="alert-toggle"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} alert ${alert.incidentNumber}: ${alert.title}`}
-        >
-          <span className="alert-title">{alert.title}</span>
-          {details && <span className="alert-details">{details}</span>}
-          <span className="alert-foot">
-            <span className="alert-sender">
-              <WorkflowIcon size={12} aria-hidden="true" />
-              <span><strong>{alert.workflowName}</strong> via Workflows</span>
+        <div className={cx('alert-card', `status-${alert.status}`)}>
+          <div className="alert-card-head">
+            <h3 className="alert-title">{alert.title}</h3>
+            <span className={cx('status-badge', `status-${alert.status}`)}>
+              <StatusSymbol status={alert.status} />
+              {statusLabel(alert.status)}
             </span>
-            <span className="alert-expand">
-              {expanded ? 'Hide card' : 'Show card'}
-              <ChevronDown size={15} className={cx('alert-chevron', expanded && 'is-open')} aria-hidden="true" />
-            </span>
-          </span>
-        </button>
-
-        {expanded && (
-          <div className="alert-expanded">
-            <AdaptiveCardView card={alert.card} onSubmit={onSubmit} ariaLabel={`Alert card: ${alert.title}`} />
           </div>
+          {showDetails && <p className="alert-details">{details}</p>}
+          <div className="alert-card-body">
+            {hasCard ? (
+              <AdaptiveCardView card={alert.card} dedupeTitle={alert.title} onSubmit={onSubmit} ariaLabel={`Alert card: ${alert.title}`} />
+            ) : (
+              <p className="alert-no-card">This alert has no card content. See Details in Workflows for the original payload.</p>
+            )}
+          </div>
+          <div className="alert-foot">
+            <button
+              type="button"
+              className={cx('incident-btn', copied && 'is-copied')}
+              onClick={copyIncident}
+              title={`Tap to copy incident number: ${alert.incidentNumber}`}
+              aria-label={`Copy incident number ${alert.incidentNumber}`}
+            >
+              <span className="incident-text">{shownId}</span>
+              <span className="incident-copy-icon" aria-hidden="true">
+                {copied ? <Check size={11} /> : <Copy size={10} />}
+              </span>
+            </button>
+            <span className="alert-foot-note">Alerts via Workflows</span>
+          </div>
+        </div>
+
+        <div className="alert-actions">
+          <button
+            type="button"
+            className={cx('post-action', reacted && 'is-active')}
+            aria-pressed={reacted}
+            title="Add a thumbs up reaction"
+            onClick={toggleReaction}
+          >
+            <SmilePlus size={14} aria-hidden="true" />
+            <span>React</span>
+          </button>
+          {reacted && <span className="reaction-chip" role="status">👍 1</span>}
+          <button
+            type="button"
+            className="post-action"
+            aria-expanded={replyOpen}
+            title="Reply to this alert"
+            onClick={() => setReplyOpen((value) => !value)}
+          >
+            <CornerDownRight size={14} aria-hidden="true" />
+            <span>Reply</span>
+          </button>
+        </div>
+
+        {replyOpen && (
+          <form className="alert-reply-form" onSubmit={submitReply}>
+            <input
+              className="alert-reply-input"
+              type="text"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="Write a short reply…"
+              aria-label="Reply text"
+              maxLength={280}
+              autoFocus
+            />
+            <Button type="submit" variant="primary" size="sm" disabled={!draft.trim()}>Send</Button>
+          </form>
+        )}
+        {!replyOpen && reply && (
+          <p className="alert-reply-line"><strong>You</strong> {reply}</p>
         )}
       </div>
     </article>
@@ -143,6 +263,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const alertsRef = useRef([]);
   const newPillRef = useRef(0);
   const pendingAdjustRef = useRef(null);
+  const liveScrollRef = useRef(false);
   const feedReadyRef = useRef('');
   const channelIdRef = useRef(channel.id);
   channelIdRef.current = channel.id;
@@ -282,11 +403,18 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       return next;
     });
     if (wasAtBottom) {
-      requestAnimationFrame(() => scrollToLatest('smooth'));
+      liveScrollRef.current = true;
     } else {
       setNewPill((count) => count + 1);
     }
-  }, [scrollToLatest]);
+  }, []);
+
+  // Scroll after React commits the new alert, so the target includes its height.
+  useEffect(() => {
+    if (!liveScrollRef.current) return;
+    liveScrollRef.current = false;
+    requestAnimationFrame(() => scrollToLatest('smooth'));
+  }, [alerts, scrollToLatest]);
 
   // Live alerts and workflow changes over WebSocket.
   useEffect(() => on('alert.created', (event) => {
@@ -314,7 +442,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         fresh.forEach((item) => next.add(item.id));
         return next;
       });
-      if (wasAtBottom) requestAnimationFrame(() => scrollToLatest('smooth'));
+      if (wasAtBottom) liveScrollRef.current = true;
       else setNewPill((count) => count + fresh.length);
     } catch {
       // The next live alert or manual refresh will catch up.
@@ -515,7 +643,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
                 <span className="feed-state-icon"><Bell size={26} aria-hidden="true" /></span>
                 <h2>No alerts in #{channel.name} yet</h2>
                 <p>
-                  Alerts from webhook workflows appear here in real time. Each one shows a compact summary first — open it to see the full card.
+                  Alerts from webhook workflows appear here in real time. Each alert post shows all of its fields and its full card.
                 </p>
                 <div className="feed-state-actions">
                   {isOwner && activeWorkflow && (

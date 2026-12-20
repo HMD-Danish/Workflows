@@ -34,7 +34,7 @@ Screenshots were taken on 20 December 2026 from the compact-alert build. Account
 - **Adaptive Cards:** official `adaptivecards` v3 library, with text, images, FactSet, columns, containers, tables, inputs, OpenUrl, ShowCard, ToggleVisibility and Submit.
 - **Login page:** soft gradient with drifting colour blobs, frosted Sign in / Create account card, and a 15-second canvas story player (muted, looping, captions always visible, Play/Pause and Replay, still poster with reduced motion).
 - **Apple design:** system Apple font everywhere, iOS/macOS colours, glass materials, specular edges that follow the pointer, spring motion, light and dark mode, reduced-motion support, floating glass tab bar on mobile. See [docs/DESIGN.md](docs/DESIGN.md).
-- **Security:** sanitised card content, only `http`/`https` links, webhook URLs visible only to team Owners, rate limits, audit log, security headers (CSP), `/api/health` health check, indexed schema, pagination and code-split bundles.
+- **Security:** hardened webhook endpoint (hashed secrets, constant-time compare, JSON-only with size/depth limits, per-workflow and per-IP rate limits with lockout, optional secret header), sanitised card content with only `http`/`https` links and no remote images, strict CSP and security headers, scrypt/PBKDF2 password hashing with weak-password checks, login/sign-up lockout, session rotation, CSRF guard, back-end authorisation, audit log, 30-day alert retention, `/api/health` health check, indexed schema, pagination and code-split bundles. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
 ## Scope
 
@@ -129,16 +129,19 @@ render.yaml             Render Blueprint (Node alternative)
 - [Prompts used to build this project](docs/PROMPTS.md)
 - [Decisions](docs/DECISIONS.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Security policy](SECURITY.md)
+- [Security review](docs/SECURITY_REVIEW.md)
 
 ## Known issues
 
-1. **Two live hosts serve different builds.** On 20 December 2026, `https://workflow.freebuff.site/` returned HTTP 200 with an older bundle (`assets/index-BiifC7sL.js`) and a different health response shape. `https://workflows.freebuff.site/` (the Freebuff Sites production URL in `site.json`) served the latest compact-alert bundle (`assets/index-CCfRqvMr.js`). Use `workflows.freebuff.site` to see the current build until the two hosts are aligned.
+1. **Two live hosts serve different builds.** On 20 December 2026, `https://workflow.freebuff.site/` returned HTTP 200 with an older, pre-hardening bundle (`assets/index-BiifC7sL.js`) and no CSP/HSTS. `https://workflows.freebuff.site/` (the Freebuff Sites production URL in `site.json`) serves the current hardened bundle (`assets/index-BiNhx8vN.js`) with security headers. Use `workflows.freebuff.site` and redirect or retire the legacy host (finding F1 in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)).
 2. **React and Reply are browser-local.** They are stored in `localStorage` per alert (`ft:react:<id>`, `ft:reply:<id>`). They do not sync to the server, other devices or other users.
-3. **No alert cleanup or retention.** Alerts, payloads, cards, runs and audit rows stay in the database until the channel, workflow or team is deleted. There is no automatic pruning.
-4. **Back-end feature differences.** The Worker has no general API rate limit (only auth and webhook limits); the Node server has `API_RATE_LIMIT`. The Worker has `GET /api/alerts/:id`, which the Node server does not expose.
-5. **Realtime limits on Freebuff Sites.** A room holds 32 connections and an environment holds 128 connections across 32 rooms. Messages are at most 16 KiB. Large alerts are sent without their card and the browser fetches the full alert through the API.
-6. **Rate-limit check can flake.** The live test that checks the webhook rate limit can fail if a minute boundary falls in the middle of the burst. A rerun passes (see [docs/TESTING.md](docs/TESTING.md)).
-7. **No chat, calendar, calls, files or AI.** This is by design; only Alerts, Workflows and Settings exist.
+3. **Alert retention runs on delivery.** Alerts and runs older than `ALERT_RETENTION_DAYS` (default 30) are deleted when a new alert is delivered. Audit rows are kept. On a quiet channel old alerts stay until the next alert arrives.
+4. **Back-end feature differences.** The Worker has no general API rate limit (only auth and webhook limits); the Node server has `API_RATE_LIMIT`. The Worker has `GET /api/alerts/:id`, which the Node server does not expose. No 2FA or e-mail verification yet.
+5. **Optional secret header is API-only.** Owners can enable `X-FlowTeams-Token` with `POST /api/workflows/:id/header`; there is no button in the app yet. Set `APP_SECRET` on the Worker to avoid the database-stored encryption-key fallback.
+6. **Realtime limits on Freebuff Sites.** A room holds 32 connections and an environment holds 128 connections across 32 rooms. Messages are at most 16 KiB. Large alerts are sent without their card and the browser fetches the full alert through the API.
+7. **Rate-limit check can flake.** The live test that checks the webhook rate limit can fail if a minute boundary falls in the middle of the burst. A rerun passes (see [docs/TESTING.md](docs/TESTING.md)).
+8. **No chat, calendar, calls, files or AI.** This is by design; only Alerts, Workflows and Settings exist.
 
 ## License
 

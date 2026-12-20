@@ -24,6 +24,21 @@ export function attachRealtime(server) {
       socket.destroy();
       return;
     }
+    // Same-origin check: a cross-site page must not open a socket with the user's cookie.
+    const origin = req.headers.origin;
+    if (origin) {
+      let originHost = '';
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        originHost = '';
+      }
+      if (!originHost || originHost !== String(req.headers.host || '')) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
     const cookies = parseCookies(req.headers.cookie);
     const user = userFromToken(cookies[SESSION_COOKIE]);
     if (!user) {

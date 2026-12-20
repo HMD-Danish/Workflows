@@ -15,6 +15,9 @@ export function createSession(req, res, userId) {
   const token = newToken(32);
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  // Session rotation: remove any session token the browser already had.
+  const previous = req.cookies?.[SESSION_COOKIE];
+  if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(previous));
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
   db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(sha256(token), userId, now, expiresAt);
   res.cookie(SESSION_COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });

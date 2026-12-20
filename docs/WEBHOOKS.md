@@ -12,6 +12,7 @@ Every workflow has one public webhook URL. Any app that can send an HTTP `POST` 
   - `secret` is a 36-byte random token encoded as URL-safe base64.
 - **Who can see it:** only team **Owners**. Members can view workflows and run history but cannot read or copy the URL.
 - **Copy and regenerate:** the workflow detail dialog has **Copy webhook link** (with a "Copied to clipboard" tooltip). Owners can regenerate the link; the old URL stops working immediately.
+- **Optional secret header:** an Owner can also enable a required `X-FlowTeams-Token` header through the API (`POST /api/workflows/:id/header`, see [Limits](#limits)); it has no UI button yet.
 - **Turn off:** a disabled workflow returns HTTP 403. Turn it on again to accept alerts.
 - **Delete:** the URL stops working (HTTP 401).
 - Each accepted `POST` creates one new alert post in the channel and one row in the workflow's run history.
@@ -127,11 +128,13 @@ If nothing matches, the alert is stored as `triggered`. Every status is shown as
 | --- | --- | --- |
 | `202` | Alert stored and broadcast | `{ "ok": true, "message": "...", "alertId": 123, "runId": 45, "incidentNumber": "INC-123", "status": "triggered", "alert": { ... } }` |
 | `400` | Empty body, invalid JSON, or the body could not be turned into an alert | `{ "error": "...", "runId": 46 }` |
-| `401` | Unknown workflow, wrong signature, deleted workflow, or wrong method path shape | `{ "error": "Invalid webhook URL or signature." }` |
+| `401` | Unknown workflow, wrong signature, deleted workflow, missing or wrong optional header token | `{ "error": "Invalid webhook URL or signature." }` (same message for every case) |
 | `403` | Workflow is turned off | `{ "error": "...", "runId": 47 }` |
 | `405` | Method other than `POST` on a hook URL | `{ "error": "Use POST to send alerts to this webhook." }` with `Allow: POST` |
+| `408` | Request body was not received within 10 seconds | `{ "error": "The request timed out. Please try again." }` |
 | `413` | Payload larger than 256 KB | `{ "error": "The payload is larger than 256 KB." }` |
-| `429` | Webhook rate limit exceeded | `{ "error": "Too many alerts for this workflow. Please retry shortly." }` with `Retry-After` |
+| `415` | `Content-Type` is not `application/json` | `{ "error": "Send a JSON body with Content-Type: application/json." }` |
+| `429` | Webhook rate limit, per-IP limit, or failed-attempt lockout exceeded | `{ "error": "Too many alerts for this workflow. Please retry shortly." }` or an IP/abuse-limit message, with `Retry-After` |
 | `500` | Unexpected server error | `{ "error": "Something went wrong on our side. Please try again." }` |
 
 A successful response also has `Cache-Control: no-store`, and `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers. Rate-limited, failed and rejected requests are recorded in the workflow's run history.
@@ -141,11 +144,17 @@ A successful response also has `Cache-Control: no-store`, and `X-RateLimit-Limit
 | Limit | Value |
 | --- | --- |
 | Request method | `POST` only |
+| Content type | `application/json` only (parameters such as `; charset=utf-8` are allowed); anything else gets 415 |
+| Body shape | One JSON object only; nesting depth ≤ 20, ≤ 1000 values, ≤ 200 keys or array items per object, key length ≤ 100 |
 | Body size | 256 KB (hard limit; larger bodies get 413 and the connection is closed) |
+| Request timeout | 10 seconds to read the body, otherwise 408 |
 | Webhook rate limit | 120 requests per minute per workflow by default (`WEBHOOK_RATE_LIMIT` can change it; the Worker reads it from its environment) |
+| Per-IP limits | 600 requests per minute per IP; 30 failed signature, oversize or parse attempts in 15 minutes lock that IP out of webhooks for 15 minutes |
+| Secret storage | The URL secret is generated from 36 random bytes. Only its SHA-256 hash is used to verify requests; an AES-256-GCM encrypted copy is kept for Owners to copy the URL. |
+| Optional header | Owners can call `POST /api/workflows/:id/header` with `{"enabled":true}`. The response shows `token` once; send it as `X-FlowTeams-Token` on every request. `{"enabled":false}` turns the requirement off. |
 | Request login | None. Do not add FlowTeams cookies. No `X-Requested-With` header is needed. |
-| Run history | Every attempt is stored with payload, status code and error; no automatic pruning |
-| Alert retention | Alerts stay until the channel, workflow or team is deleted |
+| Run history | Every attempt is stored with payload, status code and error (never the URL secret) |
+| Alert retention | On each alert delivery, alerts and runs older than `ALERT_RETENTION_DAYS` (default 30) are deleted automatically |
 | Alert posts | One new alert post per accepted `POST`; repeated `acknowledge`/`resolve` events create new posts and do not edit older ones |
 
 Other API limits (not for webhooks): general API 1500 requests per 15 minutes per IP on the Node server, and auth 80 requests per 15 minutes per IP on Node (100 per 15 minutes per IP and action in the Worker).

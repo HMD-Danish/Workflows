@@ -2,6 +2,16 @@
 
 All changes to FlowTeams, in order. Dates are 19–20 December 2026.
 
+## Security hardening and review (20 December 2026)
+
+- **Webhooks:** 36-byte secrets stored as SHA-256 hash plus an AES-256-GCM encrypted copy; constant-time verification with one generic 401 for unknown workflow and wrong signature; optional `X-FlowTeams-Token` secret header (`POST /api/workflows/:id/header`, token shown once); strict `application/json` (415 otherwise); depth ≤ 20, ≤ 1000 nodes, ≤ 200 keys/array items; 10 s body read timeout (408); per-IP limit (600/min) and abuse lockout (30 failures → 15 min); optional header disabled/enabled by Owners; secrets migrated on startup.
+- **XSS/content:** markdown links restricted to `http`/`https`; sanitised card DOM removes scripts, frames, forms, images/media, `srcset`, `ping`, event handlers and `url()` styles; server drops `Image`, `backgroundImage`, `iconurl`; links get `noopener noreferrer nofollow`; CSP `img-src 'self'`; strict CSP with no inline script on Node and Worker.
+- **Accounts/sessions:** Node scrypt `N=32768`; weak/common password check on sign-up and password change; generic duplicate sign-up message; failed sign-in lockout with backoff (5 failures); session rotation at sign-in; `auth.signup`/`auth.signin`/`auth.signout` audit rows; Node `req.ip` with configurable `TRUST_PROXY` (removes `X-Forwarded-For` spoofing); Worker auth and webhook limits stored in D1.
+- **Headers:** CSP, HSTS, COOP/CORP same-origin, Referrer-Policy `no-referrer`, Permissions-Policy, `X-Frame-Options: DENY`, `nosniff` on both backends; Node WebSocket `/ws` checks Origin host.
+- **Data/ops:** alerts and runs older than `ALERT_RETENTION_DAYS` (default 30) deleted on delivery; exact dependency versions pinned; `.github/dependabot.yml` added; `SECURITY.md`, `docs/SECURITY_REVIEW.md` (findings, retests, threat model) added.
+- **Tests:** `tests/live-test.mjs` extended from 70 to 78 checks; 78/78 pass on local Node, preview and production Freebuff Sites; `npm audit` reports 0 vulnerabilities.
+- **Open items:** legacy host `workflow.freebuff.site` still serves the old build (F1); GitHub secret scanning/Dependabot alerts/branch protection need repository-admin action (F22); webhook replay accepted (F14); `APP_SECRET` recommended (F15).
+
 ## Initial repository setup
 
 - Created the private GitHub repository `HMD-Danish/Workflow` with `.gitignore`, `.env.example`, Vite + React scaffold and the first README (commit `de9770c`, `ef56d11`).

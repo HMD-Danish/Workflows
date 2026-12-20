@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -87,6 +88,9 @@ CREATE TABLE IF NOT EXISTS workflows (
   channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   secret TEXT NOT NULL,
+  secret_hash TEXT NOT NULL DEFAULT '',
+  require_header INTEGER NOT NULL DEFAULT 0,
+  header_secret_hash TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL,
@@ -146,6 +150,11 @@ CREATE TABLE IF NOT EXISTS audits (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS app_config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id);
@@ -163,6 +172,77 @@ CREATE INDEX IF NOT EXISTS idx_runs_alert ON runs(alert_id);
 CREATE INDEX IF NOT EXISTS idx_card_submissions_alert ON card_submissions(alert_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC);
 `);
+
+function ensureColumn(table, column, ddl) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+}
+ensureColumn('workflows', 'secret_hash', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('workflows', 'require_header', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('workflows', 'header_secret_hash', "TEXT NOT NULL DEFAULT ''");
+
+function getOrCreateConfig(key, makeValue) {
+  const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(key);
+  if (row?.value) return row.value;
+  const value = makeValue();
+  try {
+    db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?)').run(key, value);
+  } catch { /* another process created it */ }
+  return db.prepare('SELECT value FROM app_config WHERE key = ?').get(key)?.value || value;
+}
+
+let cachedEncryptionKey = null;
+function secretEncryptionKey() {
+  if (!cachedEncryptionKey) {
+    // APP_SECRET is preferred. Without it, a random per-install key is stored in the database.
+    const material = process.env.APP_SECRET || getOrCreateConfig('secret_key', () => crypto.randomBytes(32).toString('hex'));
+    cachedEncryptionKey = crypto.createHash('sha256').update(String(material)).digest();
+  }
+  return cachedEncryptionKey;
+}
+
+// Webhook secrets are stored as an AES-256-GCM ciphertext for Owner display, and as a
+// SHA-256 hash (secret_hash) for constant-time verification.
+export function encryptSecret(plain) {
+  const value = String(plain ?? '');
+  if (!value || value.startsWith('v1.')) return value;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', secretEncryptionKey(), iv);
+  const body = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `v1.${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${body.toString('base64url')}`;
+}
+
+export function decryptSecret(stored) {
+  const value = String(stored ?? '');
+  if (!value.startsWith('v1.')) return value;
+  try {
+    const [, iv, tag, body] = value.split('.');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', secretEncryptionKey(), Buffer.from(iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(body, 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function hashSecret(value) {
+  return crypto.createHash('sha256').update(String(value ?? '')).digest('hex');
+}
+
+(function migrateWebhookSecrets() {
+  const rows = db.prepare('SELECT id, secret, secret_hash FROM workflows').all();
+  for (const row of rows) {
+    if (!row.secret) continue;
+    if (!row.secret.startsWith('v1.')) {
+      db.prepare('UPDATE workflows SET secret = ?, secret_hash = ? WHERE id = ?').run(
+        encryptSecret(row.secret), hashSecret(row.secret), row.id,
+      );
+    } else if (!row.secret_hash) {
+      const plain = decryptSecret(row.secret);
+      if (plain) db.prepare('UPDATE workflows SET secret_hash = ? WHERE id = ?').run(hashSecret(plain), row.id);
+    }
+  }
+})();
 
 export function parseJson(value, fallback = null) {
   if (value == null || value === '') return fallback;

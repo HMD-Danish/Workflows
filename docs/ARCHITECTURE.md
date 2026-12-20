@@ -90,13 +90,13 @@ Only one back end runs per deployment. The diagram shows both options side by si
 `worker/index.js` handles each fetch:
 
 - `/api` and `/api/*` go to `handleApi` in `worker/api.js` after `ensureSchema(env)` creates the D1 tables once per isolate.
-- Security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`, `no-referrer`) are applied to API and static responses.
+- Security headers (CSP with `img-src 'self'` and `frame-ancestors 'none'`, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`, COOP/CORP, `no-referrer`) are applied to API and static responses.
 - Static assets come from `env.ASSETS`. Unknown paths with an HTML `Accept` header fall back to `/index.html` for SPA routing. HTML is `no-cache`; `/assets/*` is immutable for one year.
 - WebSocket upgrade requests outside the API return 404; live updates use the managed realtime rooms, not a Worker WebSocket.
 
 `worker/api.js` has the same routes, CSRF guard, session cookie, sanitising and rate limits as the Node server, backed by D1 helpers in `worker/db.js`. Differences:
 
-- Passwords use PBKDF2-SHA256 (100,000 iterations) instead of scrypt.
+- Passwords use PBKDF2-SHA256 (100,000 iterations) instead of scrypt (`N=32768` on Node).
 - Rate limits are stored in D1 (`webhook_rate`, `auth_rate`) instead of process memory. The Worker has auth and webhook limits but no general API limiter.
 - Live updates publish to Freebuff Sites realtime rooms per user (`worker/realtime.js`). Events larger than 15,000 bytes are compacted (card removed, then payload removed) and flagged with `cardOmitted: true` so the browser fetches the full alert.
 - `GET /api/alerts/:id` exists on the Worker only.
@@ -256,7 +256,8 @@ sequenceDiagram
 ## Security architecture
 
 - Session cookie `ft_session`: `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, 30-day lifetime. Session tokens are 256-bit random values; the database stores only their SHA-256 hash.
-- Passwords: Node `scrypt` (`scrypt$16384$8$1$salt$hash`); Worker PBKDF2-SHA256 with 100,000 iterations.
+- Passwords: Node `scrypt` (`scrypt$32768$8$1$salt$hash`); Worker PBKDF2-SHA256 with 100,000 iterations. Legacy `scrypt$16384$...` hashes still verify.
+- Workflow secrets: `secret_hash` (SHA-256) verifies webhook requests; `secret` holds an AES-256-GCM `v1.` copy for Owner display; `require_header` / `header_secret_hash` hold the optional secret header.
 - CSRF: non-GET API calls need `X-Requested-With: FlowTeams` or a same-host `Origin`.
 - Webhook URLs: 36-byte random secrets, returned only to team Owners, constant-time comparison, instant invalidation on regenerate or delete.
 - Card sanitising happens on the server before storage and again in the browser DOM. Links open with `rel="noopener noreferrer nofollow"`.

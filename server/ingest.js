@@ -1,10 +1,110 @@
-import { db, parseJson } from './db.js';
+import { db, parseJson, hashSecret, encryptSecret } from './db.js';
 import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
+import { newToken, safeEqual } from './security.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
+export const MAX_WEBHOOK_DEPTH = 20;
+export const MAX_WEBHOOK_NODES = 1000;
+export const WEBHOOK_HEADER = 'x-flowteams-token';
 const MAX_RATE_KEYS = 5000;
 const buckets = new Map();
+const ipBuckets = new Map();
+const webhookAbuse = new Map();
+
+// JSON shape limits: depth and total field count. Stops deeply nested or huge payloads.
+export function validateWebhookJson(payload) {
+  let nodes = 0;
+  const stack = [[payload, 0]];
+  while (stack.length) {
+    const [value, depth] = stack.pop();
+    if (depth > MAX_WEBHOOK_DEPTH) return 'The payload is nested too deeply.';
+    if (value === null || typeof value !== 'object') {
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 200) return 'The payload has too many array items.';
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      for (const item of value) stack.push([item, depth + 1]);
+    } else {
+      const entries = Object.entries(value);
+      if (entries.length > 200) return 'The payload has too many fields.';
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      for (const [key, child] of entries) {
+        if (key.length > 200) return 'A field name is too long.';
+        stack.push([child, depth + 1]);
+      }
+    }
+  }
+  return '';
+}
+
+// Per-IP webhook rate limit and abuse lockout (in-memory).
+export function checkWebhookIpRate(ip) {
+  const limit = 600;
+  const windowMs = 60000;
+  const now = Date.now();
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  let bucket = ipBuckets.get(ip);
+  if (!bucket || bucket.windowStart !== windowStart) bucket = { windowStart, count: 0 };
+  bucket.count += 1;
+  ipBuckets.set(ip, bucket);
+  if (ipBuckets.size > MAX_RATE_KEYS) {
+    for (const [key, value] of ipBuckets) if (value.windowStart !== windowStart) ipBuckets.delete(key);
+  }
+  return { allowed: bucket.count <= limit, retryAfter: Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)) };
+}
+
+export function webhookIpLocked(ip) {
+  const rec = webhookAbuse.get(ip);
+  if (!rec) return false;
+  const now = Date.now();
+  if (rec.lockedUntil && rec.lockedUntil > now) return true;
+  if (rec.windowStart + 15 * 60 * 1000 < now) webhookAbuse.delete(ip);
+  return false;
+}
+
+export function noteWebhookAbuse(ip) {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  let rec = webhookAbuse.get(ip);
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= 30) rec.lockedUntil = now + windowMs;
+  webhookAbuse.set(ip, rec);
+  if (webhookAbuse.size > MAX_RATE_KEYS) {
+    for (const [key, value] of webhookAbuse) if (value.windowStart !== windowStart && !(value.lockedUntil > now)) webhookAbuse.delete(key);
+  }
+}
+
+// Secrets: the database holds only a SHA-256 hash for verification (and an encrypted copy for Owner display).
+export function verifyWebhookSecret(workflow, provided) {
+  const stored = String(workflow?.secret_hash || '');
+  if (!/^[0-9a-f]{64}$/.test(stored)) return false;
+  return safeEqual(hashSecret(provided), stored);
+}
+
+export function verifyWebhookHeader(workflow, headerValue) {
+  if (!workflow?.require_header) return true;
+  const stored = String(workflow.header_secret_hash || '');
+  if (!/^[0-9a-f]{64}$/.test(stored)) return false;
+  return safeEqual(hashSecret(headerValue), stored);
+}
+
+export function newWebhookSecret() {
+  const secret = newToken(36);
+  return { secret, stored: encryptSecret(secret), hash: hashSecret(secret) };
+}
+
+export function newHeaderSecret() {
+  const secret = newToken(32);
+  return { secret, hash: hashSecret(secret) };
+}
 
 function rateLimitPerMinute() {
   const configured = Number(process.env.WEBHOOK_RATE_LIMIT);
@@ -118,6 +218,12 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
   const createdAt = Date.now();
 
   const deliver = db.transaction(() => {
+    // Automatic retention: old alerts, runs and their card submissions are removed.
+    const configured = Number(process.env.ALERT_RETENTION_DAYS);
+    const keepDays = Number.isFinite(configured) && configured > 0 ? configured : 30;
+    const cutoff = createdAt - keepDays * 86400000;
+    db.prepare('DELETE FROM alerts WHERE created_at < ?').run(cutoff);
+    db.prepare('DELETE FROM runs WHERE created_at < ?').run(cutoff);
     const inserted = db.prepare(`
       INSERT INTO alerts (channel_id, workflow_id, workflow_name, incident_number, status, title, severity, details, format, payload, card, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -218,6 +324,10 @@ export function runWebhook(workflow, { raw = '', source = 'webhook', method = 'P
   }
   if (parsed === null) {
     return fail(400, 'The JSON body cannot be null.');
+  }
+  const shapeProblem = validateWebhookJson(parsed);
+  if (shapeProblem) {
+    return fail(400, shapeProblem);
   }
 
   try {

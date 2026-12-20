@@ -64,6 +64,9 @@ const SCHEMA = [
     channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     secret TEXT NOT NULL,
+    secret_hash TEXT NOT NULL DEFAULT '',
+    require_header INTEGER NOT NULL DEFAULT 0,
+    header_secret_hash TEXT NOT NULL DEFAULT '',
     active INTEGER NOT NULL DEFAULT 1,
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL,
@@ -128,6 +131,10 @@ const SCHEMA = [
     window_start INTEGER NOT NULL,
     count INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS app_config (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id)',
@@ -146,11 +153,109 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC)',
 ];
 
+const enc = new TextEncoder();
+
+function b64url(bytes) {
+  let binary = '';
+  const arr = new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) binary += String.fromCharCode(arr[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromB64url(value) {
+  const padded = String(value).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(value).length % 4)) % 4);
+  const raw = atob(padded);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+export async function hashSecret(value) {
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(String(value ?? '')));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function secretKey(env) {
+  let material = env.APP_SECRET;
+  if (!material) {
+    const row = await env.DB.prepare('SELECT value FROM app_config WHERE key = ?').bind('secret_key').first();
+    if (row?.value) {
+      material = row.value;
+    } else {
+      material = b64url(crypto.getRandomValues(new Uint8Array(32)));
+      try {
+        await env.DB.prepare('INSERT INTO app_config (key, value) VALUES (?, ?)').bind('secret_key', material).run();
+      } catch { /* another isolate created it */ }
+    }
+  }
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(String(material)));
+  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+// Webhook secrets are stored as an AES-256-GCM ciphertext for Owner display, and as a
+// SHA-256 hash (secret_hash) for constant-time verification.
+export async function encryptSecret(env, plain) {
+  const value = String(plain ?? '');
+  if (!value || value.startsWith('v1.')) return value;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await secretKey(env), enc.encode(value));
+  return `v1.${b64url(iv)}.${b64url(body)}`;
+}
+
+export async function decryptSecret(env, stored) {
+  const value = String(stored ?? '');
+  if (!value.startsWith('v1.')) return value;
+  try {
+    const [, iv, body] = value.split('.');
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64url(iv) }, await secretKey(env), fromB64url(body));
+    return new TextDecoder().decode(plain);
+  } catch {
+    return '';
+  }
+}
+
+async function migrateSecurity(env) {
+  try {
+    const info = await env.DB.prepare('PRAGMA table_info(workflows)').all();
+    const cols = new Set((info.results || []).map((c) => c.name));
+    const additions = [
+      ['secret_hash', "TEXT NOT NULL DEFAULT ''"],
+      ['require_header', 'INTEGER NOT NULL DEFAULT 0'],
+      ['header_secret_hash', "TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [name, ddl] of additions) {
+      if (cols.has(name)) continue;
+      try {
+        await env.DB.prepare(`ALTER TABLE workflows ADD COLUMN ${name} ${ddl}`).run();
+      } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || ''))) throw error;
+      }
+    }
+    const rows = await env.DB.prepare('SELECT id, secret, secret_hash FROM workflows').all();
+    for (const row of rows.results || []) {
+      if (!row.secret) continue;
+      if (!row.secret.startsWith('v1.')) {
+        const hash = row.secret_hash || await hashSecret(row.secret);
+        const stored = await encryptSecret(env, row.secret);
+        await env.DB.prepare('UPDATE workflows SET secret = ?, secret_hash = ? WHERE id = ?').bind(stored, hash, row.id).run();
+      } else if (!row.secret_hash) {
+        const plain = await decryptSecret(env, row.secret);
+        if (plain) await env.DB.prepare('UPDATE workflows SET secret_hash = ? WHERE id = ?').bind(await hashSecret(plain), row.id).run();
+      }
+    }
+  } catch (error) {
+    console.warn('[flowteams] security migration skipped:', error?.message || error);
+  }
+}
+
 let schemaPromise = null;
 
 export function ensureSchema(env) {
   if (!schemaPromise) {
-    schemaPromise = env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement))).catch((error) => {
+    schemaPromise = (async () => {
+      await env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement)));
+      await migrateSecurity(env);
+    })().catch((error) => {
       schemaPromise = null;
       throw error;
     });

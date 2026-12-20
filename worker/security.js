@@ -108,6 +108,30 @@ export function isHttpUrl(value) {
   }
 }
 
+const COMMON_PASSWORDS = new Set([
+  'password', 'password1', 'password12', 'password123', 'password1234', 'passw0rd', 'p@ssw0rd',
+  '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', 'qwerty123',
+  'qwertyuiop', 'letmein123', 'welcome123', 'admin123', 'iloveyou', 'abc12345', 'changeme',
+  'flowteams', 'flowteams1', 'flowteams123', 'letmein1', 'welcome1', 'admin1234',
+]);
+
+// Weak password check: length, common passwords, repeated or sequential characters,
+// and passwords that contain the e-mail local part or the user name.
+export function isWeakPassword(password, email = '', name = '') {
+  const raw = String(password || '');
+  const lower = raw.toLowerCase();
+  if (raw.length < 8) return true;
+  if (COMMON_PASSWORDS.has(lower)) return true;
+  if (/^(.)\1{7,}$/.test(raw)) return true;
+  if (/^(01234567|12345678|87654321|abcdefgh)/i.test(raw)) return true;
+  if (!/[a-zA-Z]/.test(raw) || !/[0-9]/.test(raw)) return true;
+  const local = String(email || '').split('@')[0].toLowerCase();
+  if (local.length >= 4 && lower.includes(local)) return true;
+  const cleanName = String(name || '').toLowerCase().replace(/\s+/g, '');
+  if (cleanName.length >= 4 && lower.includes(cleanName)) return true;
+  return false;
+}
+
 export function requestIp(request) {
   const direct = request.headers.get('cf-connecting-ip');
   if (direct) return direct.trim().slice(0, 80);

@@ -48,9 +48,9 @@ Major decisions for FlowTeams, what was chosen, and why.
 
 **Decision:**
 
-- Node: `scrypt` (`N=16384, r=8, p=1`, 16-byte salt) stored as `scrypt$16384$8$1$salt$hash`.
+- Node: `scrypt` (`N=32768, r=8, p=1`, 16-byte salt, 128 MB maxmem) stored as `scrypt$32768$8$1$salt$hash`. Hashes made with the old `N=16384` cost still verify.
 - Worker: PBKDF2-SHA256 with 100,000 iterations and a 16-byte salt, stored as `pbkdf2$100000$salt$hash`. The Worker runtime has no `scrypt` in WebCrypto.
-- Passwords must be 8–200 characters. E-mails are normalised to lower-case.
+- Passwords must be 8–200 characters and pass `isWeakPassword` (letters and numbers, not a common password, not repeated or sequential, not containing the e-mail local part or name). E-mails are normalised to lower-case. Duplicate sign-up returns a generic 409 message.
 - Sessions: 256-bit random tokens. Only the SHA-256 hash is stored in `sessions.token_hash`. Cookie `ft_session` is `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, with a 30-day lifetime and matching `expires_at`.
 - Failures return the same message ("Email or password is incorrect.") for unknown e-mails and wrong passwords.
 - Successful login rotates in a new session token; sign-out deletes the session row and clears the cookie.
@@ -61,7 +61,7 @@ Major decisions for FlowTeams, what was chosen, and why.
 
 ## 5. Webhook URL design
 
-**Decision:** One URL per workflow: `/api/hooks/:workflowId/:secret`, where the secret is 36 random bytes (URL-safe base64). No login and no CSRF header. Constant-time comparison. URL returned only to team Owners. Regenerating replaces the secret, so old URLs fail with 401 immediately. Turning a workflow off returns 403.
+**Decision:** One URL per workflow: `/api/hooks/:workflowId/:secret`, where the secret is 36 random bytes (URL-safe base64). No login and no CSRF header. The secret is verified against `workflows.secret_hash` (SHA-256) in constant time; an AES-256-GCM `v1.` copy in `workflows.secret` is kept only so Owners can copy the URL. URL returned only to team Owners. Regenerating replaces the secret, so old URLs fail with 401 immediately. Turning a workflow off returns 403. Owners may enable an optional `X-FlowTeams-Token` secret header via `POST /api/workflows/:id/header`; the token is shown once and stored hashed. Requests must be `Content-Type: application/json` (415 otherwise), at most 256 KB, depth ≤ 20, ≤ 1000 nodes, ≤ 200 keys/array items, read within 10 seconds, and are limited per workflow and per IP (600/min) with an IP lock after 30 failures in 15 minutes. A database key fallback in `app_config` applies when `APP_SECRET` is unset (accepted residual risk, documented in `SECURITY.md`).
 
 **Why:** External tools such as Splunk On-Call cannot sign in. A long unguessable path is simple to paste into any tool. Keeping the URL Owner-only limits who can post into a channel. The secret is separate from the session and can be rotated without recreating the workflow.
 

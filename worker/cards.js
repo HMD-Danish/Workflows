@@ -206,7 +206,7 @@ function normalizeStatus(value) {
   const s = String(value ?? '').toLowerCase();
   if (!s || isPlaceholder(s)) return '';
   if (/(^|[^a-z])(resolv(?:ed|e)?|recover(?:ed|y)?|closed?|clear(?:ed)?|ok)([^a-z]|$)/.test(s)) return 'resolved';
-  if (/(^|[^a-z])(acknowledg(?:ed|ement|ment)?|acked|ack)([^a-z]|$)/.test(s)) return 'acknowledged';
+  if (/(^|[^a-z])(acknowledg(?:e|ed|ement|ment)?|acked|ack)([^a-z]|$)/.test(s)) return 'acknowledged';
   if (/(^|[^a-z])(trigger|triggered|critical|warning|warn|firing|fire|alert|open|opened|new|page|paging)([^a-z]|$)/.test(s)) return 'triggered';
   return '';
 }
@@ -215,7 +215,7 @@ function detectStatusFromText(values) {
   const joined = values.filter(Boolean).join(' ').toLowerCase();
   if (!joined) return '';
   if (/\bresolved\b|\brecovered\b|\brecovery\b|\bclosed\b/.test(joined)) return 'resolved';
-  if (/\backnowledged\b|\backnowledgement\b|\backnowledgment\b/.test(joined)) return 'acknowledged';
+  if (/\backnowledge(?:d|ment)?\b|\backnowledgement\b|\backnowledgment\b/.test(joined)) return 'acknowledged';
   if (/\btriggered\b|\btrigger\b/.test(joined)) return 'triggered';
   return '';
 }
@@ -487,9 +487,12 @@ function sanitizeCard(input) {
     if (typeof value === 'object') {
       const out = {};
       const nodeType = typeof value.type === 'string' ? value.type : parentType;
+      // Remote and data: images are never rendered; Image elements are dropped.
+      if (typeof nodeType === 'string' && nodeType.toLowerCase() === 'image') return undefined;
       for (const [childKey, childValue] of Object.entries(value)) {
         const lower = childKey.toLowerCase();
         if (blocked.has(childKey)) continue;
+        if (lower === 'backgroundimage' || lower === 'iconurl') continue;
         if (urlKeys.has(lower) && typeof childValue === 'string') {
           if (!isHttpUrl(childValue)) continue;
           out[childKey] = childValue;

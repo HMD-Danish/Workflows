@@ -1,8 +1,114 @@
-import { one, run, parseJson } from './db.js';
+import { one, run, parseJson, hashSecret, encryptSecret } from './db.js';
 import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
+import { newToken, safeEqual } from './security.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
+export const MAX_WEBHOOK_DEPTH = 20;
+export const MAX_WEBHOOK_NODES = 1000;
+export const WEBHOOK_HEADER = 'x-flowteams-token';
+
+// JSON shape limits: depth and total field count. Stops deeply nested or huge payloads.
+export function validateWebhookJson(payload) {
+  let nodes = 0;
+  const stack = [[payload, 0]];
+  while (stack.length) {
+    const [value, depth] = stack.pop();
+    if (depth > MAX_WEBHOOK_DEPTH) return 'The payload is nested too deeply.';
+    if (value === null || typeof value !== 'object') {
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 200) return 'The payload has too many array items.';
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      for (const item of value) stack.push([item, depth + 1]);
+    } else {
+      const entries = Object.entries(value);
+      if (entries.length > 200) return 'The payload has too many fields.';
+      nodes += 1;
+      if (nodes > MAX_WEBHOOK_NODES) return 'The payload has too many fields.';
+      for (const [key, child] of entries) {
+        if (key.length > 200) return 'A field name is too long.';
+        stack.push([child, depth + 1]);
+      }
+    }
+  }
+  return '';
+}
+
+// Per-IP webhook rate limit and abuse lockout, stored in the auth_rate table.
+export async function checkWebhookIpRate(env, ip) {
+  return checkAuthRate(env, ip, 'hook-ip', 600, 60000);
+}
+
+export async function webhookIpLocked(env, ip) {
+  const row = await one(env, 'SELECT window_start, count FROM auth_rate WHERE key = ?', `hookfail:${ip || 'unknown'}`);
+  if (!row) return false;
+  if (Date.now() - (row.window_start || 0) > 15 * 60 * 1000) return false;
+  return (row.count || 0) >= 30;
+}
+
+export async function noteWebhookAbuse(env, ip) {
+  const key = `hookfail:${ip || 'unknown'}`;
+  const windowStart = Math.floor(Date.now() / (15 * 60 * 1000)) * (15 * 60 * 1000);
+  await run(env, `
+    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
+    ON CONFLICT(key) DO UPDATE SET
+      window_start = excluded.window_start,
+      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END
+  `, key, windowStart);
+}
+
+// Secrets: the database holds only a SHA-256 hash for verification (and an encrypted copy for Owner display).
+export async function verifyWebhookSecret(workflow, provided) {
+  const stored = String(workflow?.secret_hash || '');
+  if (!/^[0-9a-f]{64}$/.test(stored)) return false;
+  return safeEqual(await hashSecret(provided), stored);
+}
+
+export async function verifyWebhookHeader(workflow, headerValue) {
+  if (!workflow?.require_header) return true;
+  const stored = String(workflow.header_secret_hash || '');
+  if (!/^[0-9a-f]{64}$/.test(stored)) return false;
+  return safeEqual(await hashSecret(headerValue), stored);
+}
+
+export async function newWebhookSecret(env) {
+  const secret = newToken(36);
+  return { secret, stored: await encryptSecret(env, secret), hash: await hashSecret(secret) };
+}
+
+export async function newHeaderSecret() {
+  const secret = newToken(32);
+  return { secret, hash: await hashSecret(secret) };
+}
+
+export async function checkLoginFailures(env, ip, email) {
+  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
+  const row = await one(env, 'SELECT window_start, count FROM auth_rate WHERE key = ?', key);
+  if (!row) return 0;
+  if (Date.now() - (row.window_start || 0) > 15 * 60 * 1000) return 0;
+  return row.count || 0;
+}
+
+export async function noteLoginFailure(env, ip, email) {
+  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
+  const windowStart = Math.floor(Date.now() / (15 * 60 * 1000)) * (15 * 60 * 1000);
+  await run(env, `
+    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
+    ON CONFLICT(key) DO UPDATE SET
+      window_start = excluded.window_start,
+      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END
+  `, key, windowStart);
+}
+
+export async function clearLoginFailures(env, ip, email) {
+  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
+  await run(env, 'DELETE FROM auth_rate WHERE key = ?', key);
+}
 
 export async function checkWebhookRate(env, workflowId) {
   const configured = Number(env.WEBHOOK_RATE_LIMIT);
@@ -153,6 +259,12 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
     durationMs: Date.now() - started,
   });
   await run(env, 'UPDATE workflows SET last_run_at = ? WHERE id = ?', createdAt, workflow.id);
+  // Automatic retention: old alerts, runs and their card submissions are removed.
+  const configuredRetention = Number(env.ALERT_RETENTION_DAYS);
+  const keepDays = Number.isFinite(configuredRetention) && configuredRetention > 0 ? configuredRetention : 30;
+  const cutoff = createdAt - keepDays * 86400000;
+  await run(env, 'DELETE FROM alerts WHERE created_at < ?', cutoff);
+  await run(env, 'DELETE FROM runs WHERE created_at < ?', cutoff);
   const row = await one(env, 'SELECT * FROM alerts WHERE id = ?', alertId);
   const alert = serializeAlertRow(row);
   await broadcastChannel(env, workflow.channel_id, {
@@ -215,6 +327,10 @@ export async function runWebhook(env, workflow, { raw = '', source = 'webhook', 
   }
   if (parsed === null) {
     return fail(400, 'The JSON body cannot be null.');
+  }
+  const shapeProblem = validateWebhookJson(parsed);
+  if (shapeProblem) {
+    return fail(400, shapeProblem);
   }
 
   try {

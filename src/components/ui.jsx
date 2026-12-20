@@ -14,8 +14,8 @@ export function LogoMark({ size = 36 }) {
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="logo-mark">
       <defs>
         <linearGradient id={`flow-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#38DCE0" />
-          <stop offset="1" stopColor="#0B91A2" />
+          <stop offset="0" stopColor="#5AC8FA" />
+          <stop offset="1" stopColor="#0071E3" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="14" fill={`url(#flow-${id})`} />

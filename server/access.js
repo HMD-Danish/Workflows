@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { db, decryptSecret } from './db.js';
 
 export function teamMembership(teamId, userId) {
   return db.prepare('SELECT * FROM team_members WHERE team_id = ? AND user_id = ?').get(teamId, userId) || null;
@@ -66,7 +66,7 @@ export function visibleChannelsForUser(userId) {
 export function workflowUrl(req, workflow) {
   const configured = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
   const base = (configured || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  return `${base}/api/hooks/${workflow.id}/${workflow.secret}`;
+  return `${base}/api/hooks/${workflow.id}/${encodeURIComponent(decryptSecret(workflow.secret))}`;
 }
 
 export function audit(teamId, actor, action, targetType, targetId, detail = '', ip = '') {

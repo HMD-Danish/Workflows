@@ -9,14 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { db, parseJson } from './db.js';
 import {
   newId, newToken, safeEqual, hashPassword, verifyPassword, normalizeEmail, isValidEmail,
-  cleanName, cleanText, isHttpUrl, requestIp, sha256,
+  cleanName, cleanText, isHttpUrl, requestIp, sha256, isWeakPassword,
 } from './security.js';
 import {
   alertAccess, audit, channelAccess, isTeamOwner, teamMembership, visibleChannelsForUser, workflowAccess, workflowUrl,
 } from './access.js';
 import { createSession, destroySession, userFromRequest } from './session.js';
 import {
-  MAX_WEBHOOK_BYTES, buildTestPayload, checkWebhookRate, recordRun, runWebhook, serializeAlertRow, serializeRunRow, serializeWorkflow,
+  MAX_WEBHOOK_BYTES, WEBHOOK_HEADER, buildTestPayload, checkWebhookRate, checkWebhookIpRate, newHeaderSecret,
+  newWebhookSecret, noteWebhookAbuse, recordRun, runWebhook, serializeAlertRow, serializeRunRow, serializeWorkflow,
+  verifyWebhookHeader, verifyWebhookSecret, webhookIpLocked,
 } from './ingest.js';
 import { attachRealtime, broadcastChannel, broadcastTeam, broadcastTeams, closeRealtime, connectionCount } from './realtime.js';
 
@@ -27,7 +29,12 @@ const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8
 
 export const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// Use req.ip (and never raw X-Forwarded-For) so clients cannot spoof the address
+// used for rate limits and lockouts. TRUST_PROXY is the number of proxy hops (default 1 for Render);
+// set TRUST_PROXY=0 when the server is reachable directly by clients.
+const trustProxyEnv = process.env.TRUST_PROXY;
+const trustProxy = trustProxyEnv === undefined || trustProxyEnv === '' ? 1 : (Number.isFinite(Number(trustProxyEnv)) ? Number(trustProxyEnv) : trustProxyEnv);
+app.set('trust proxy', trustProxy);
 
 app.use(helmet({
   contentSecurityPolicy: {
@@ -36,7 +43,7 @@ app.use(helmet({
       baseUri: ["'self'"],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:', 'https:', 'http:'],
+      imgSrc: ["'self'"],
       fontSrc: ["'self'", 'data:'],
       connectSrc: ["'self'", 'ws:', 'wss:'],
       frameAncestors: ["'none'"],
@@ -47,9 +54,15 @@ app.use(helmet({
     },
   },
   crossOriginEmbedderPolicy: false,
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  crossOriginResourcePolicy: { policy: 'same-origin' },
   referrerPolicy: { policy: 'no-referrer' },
+  strictTransportSecurity: { maxAge: 31536000, includeSubDomains: true },
+  xFrameOptions: { action: 'deny' },
 }));
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(compression());
 app.use(cookieParser());
 
@@ -134,9 +147,42 @@ function readLimitedBody(req, limit) {
 }
 
 app.post('/api/hooks/:workflowId/:secret', async (req, res) => {
+  // Request timeout: slow or stalled senders are cut off after 15 seconds.
+  req.setTimeout(15000, () => { try { req.destroy(); } catch { /* ignore */ } });
+  const ip = requestIp(req) || 'unknown';
+  res.set('Cache-Control', 'no-store');
+
+  if (webhookIpLocked(ip)) {
+    res.set('Retry-After', '900');
+    return res.status(429).json({ error: 'Too many failed attempts. Please try again later.' });
+  }
+
   const workflow = db.prepare('SELECT * FROM workflows WHERE id = ?').get(String(req.params.workflowId || ''));
-  if (!workflow || !safeEqual(req.params.secret, workflow.secret)) {
+  // Same generic error for an unknown workflow and a wrong signature; secrets are compared by hash.
+  const secretOk = workflow ? verifyWebhookSecret(workflow, req.params.secret || '') : false;
+  const headerOk = workflow ? verifyWebhookHeader(workflow, req.get(WEBHOOK_HEADER) || '') : false;
+  if (!workflow || !secretOk || !headerOk) {
+    noteWebhookAbuse(ip);
     return res.status(401).json({ error: 'Invalid webhook URL or signature.' });
+  }
+
+  const ipRate = checkWebhookIpRate(ip);
+  if (!ipRate.allowed) {
+    recordRun(workflow.id, {
+      source: 'webhook', method: 'POST', statusCode: 429, payload: '[rate limited]',
+      error: 'IP rate limit exceeded. Try again later.',
+    });
+    res.set('Retry-After', String(ipRate.retryAfter));
+    return res.status(429).json({ error: 'Too many alerts from this address. Please retry shortly.' });
+  }
+
+  const contentType = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    recordRun(workflow.id, {
+      source: 'webhook', method: 'POST', statusCode: 415, payload: '',
+      error: 'Unsupported Content-Type. Use application/json.',
+    });
+    return res.status(415).json({ error: 'Send a JSON body with Content-Type: application/json.' });
   }
 
   const rate = checkWebhookRate(workflow.id);
@@ -156,6 +202,7 @@ app.post('/api/hooks/:workflowId/:secret', async (req, res) => {
     raw = await readLimitedBody(req, MAX_WEBHOOK_BYTES);
   } catch (error) {
     if (error?.code === 'TOO_LARGE') {
+      noteWebhookAbuse(ip);
       recordRun(workflow.id, {
         source: 'webhook', method: 'POST', statusCode: 413, payload: '[payload too large]',
         error: 'Payload is larger than 256 KB.',
@@ -174,6 +221,7 @@ app.post('/api/hooks/:workflowId/:secret', async (req, res) => {
       incidentNumber: result.incidentNumber, status: result.status, alert: result.alert,
     });
   }
+  if (result.code === 400) noteWebhookAbuse(ip);
   return res.status(result.code).json({ error: result.error, runId: result.runId });
 });
 
@@ -249,6 +297,31 @@ function userOut(user) {
   return { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt };
 }
 
+// Failed sign-in lockout with backoff. Keyed by IP + e-mail hash; expires after 15 minutes.
+const loginFailures = new Map();
+function loginKey(req, email) {
+  return `${requestIp(req) || 'unknown'}|${sha256(email).slice(0, 24)}`;
+}
+function loginLocked(key) {
+  const rec = loginFailures.get(key);
+  if (!rec) return false;
+  const now = Date.now();
+  if (rec.lockedUntil && rec.lockedUntil > now) return true;
+  if (rec.windowStart + 15 * 60 * 1000 < now) loginFailures.delete(key);
+  return false;
+}
+function noteLoginFailure(key) {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  let rec = loginFailures.get(key);
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= 5) rec.lockedUntil = now + Math.min(windowMs, 60000 * (2 ** Math.min(4, rec.count - 5)));
+  loginFailures.set(key, rec);
+  if (loginFailures.size > 5000) loginFailures.clear();
+}
+
 app.post('/api/auth/signup', authLimiter, (req, res) => {
   const name = cleanName(req.body?.name, 80);
   const email = normalizeEmail(req.body?.email);
@@ -257,9 +330,12 @@ app.post('/api/auth/signup', authLimiter, (req, res) => {
   if (!isValidEmail(email)) throw httpError(400, 'Enter a valid email address, like name@company.com.');
   if (password.length < 8) throw httpError(400, 'Your password must have at least 8 characters.');
   if (password.length > 200) throw httpError(400, 'Your password is too long.');
+  if (isWeakPassword(password, email, name)) {
+    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
+  }
 
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-  if (existing) throw httpError(409, 'An account with this email already exists. Try signing in instead.');
+  if (existing) throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
 
   const id = newId('usr_');
   const now = Date.now();
@@ -267,11 +343,12 @@ app.post('/api/auth/signup', authLimiter, (req, res) => {
     db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(id, email, name, hashPassword(password), now);
   } catch (error) {
     if (String(error?.code || '').includes('SQLITE_CONSTRAINT')) {
-      throw httpError(409, 'An account with this email already exists. Try signing in instead.');
+      throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
     }
     throw error;
   }
   createSession(req, res, id);
+  audit(null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(req));
   res.status(201).json({ user: { id, email, name, createdAt: now } });
 });
 
@@ -279,15 +356,23 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   const email = normalizeEmail(req.body?.email);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   if (!email || !password) throw httpError(400, 'Enter your email and password.');
+  const key = loginKey(req, email);
+  if (loginLocked(key)) {
+    throw httpError(429, 'Too many sign-in attempts. Please wait a few minutes and try again.');
+  }
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (!user || !verifyPassword(password, user.password_hash)) {
+    noteLoginFailure(key);
     throw httpError(401, 'Email or password is incorrect.');
   }
+  loginFailures.delete(key);
   createSession(req, res, user.id);
+  audit(null, user, 'auth.signin', 'user', user.id, 'Signed in', requestIp(req));
   res.json({ user: userOut(user) });
 });
 
 app.post('/api/auth/logout', requireAuth, (req, res) => {
+  audit(null, req.user, 'auth.signout', 'user', req.user.id, 'Signed out', requestIp(req));
   destroySession(req, res);
   res.json({ ok: true });
 });
@@ -355,6 +440,9 @@ app.post('/api/me/password', requireAuth, authLimiter, (req, res) => {
   if (!current || !next) throw httpError(400, 'Enter your current password and a new password.');
   if (next.length < 8) throw httpError(400, 'Your new password must have at least 8 characters.');
   if (next.length > 200) throw httpError(400, 'Your new password is too long.');
+  if (isWeakPassword(next, req.user.email, req.user.name)) {
+    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
+  }
   const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
   if (!row || !verifyPassword(current, row.password_hash)) throw httpError(400, 'Your current password is incorrect.');
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), req.user.id);
@@ -761,10 +849,10 @@ app.post('/api/workflows', requireAuth, (req, res) => {
   if (!access || access.channel.team_id !== teamId) throw httpError(404, 'That channel is not available in the selected team.');
   const name = cleanName(req.body?.name, 80) || 'Send webhook alerts to a channel';
   const id = newId('wf_');
-  const secret = newToken(36);
+  const { secret, stored, hash } = newWebhookSecret();
   const now = Date.now();
   db.transaction(() => {
-    db.prepare('INSERT INTO workflows (id, team_id, channel_id, name, secret, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)').run(id, teamId, channelId, name, secret, req.user.id, now, now);
+    db.prepare('INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)').run(id, teamId, channelId, name, stored, hash, req.user.id, now, now);
     audit(teamId, req.user, 'workflow.created', 'workflow', id, `Created workflow "${name}" for #${access.channel.name}`, requestIp(req));
   })();
   const workflow = workflowWithNames(id);
@@ -850,11 +938,28 @@ app.post('/api/workflows/:id/regenerate', requireAuth, (req, res) => {
   const access = workflowAccess(req.user.id, req.params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can regenerate a webhook link.');
-  const secret = newToken(36);
-  db.prepare('UPDATE workflows SET secret = ?, updated_at = ? WHERE id = ?').run(secret, Date.now(), access.workflow.id);
+  const { secret, stored, hash } = newWebhookSecret();
+  db.prepare('UPDATE workflows SET secret = ?, secret_hash = ?, updated_at = ? WHERE id = ?').run(stored, hash, Date.now(), access.workflow.id);
   audit(access.workflow.team_id, req.user, 'workflow.url_regenerated', 'workflow', access.workflow.id, `Regenerated the webhook URL for "${access.workflow.name}"`, requestIp(req));
   broadcastTeam(access.workflow.team_id, { type: 'workflow.changed', teamId: access.workflow.team_id, channelId: access.workflow.channel_id, workflowId: access.workflow.id, action: 'url_regenerated' });
   res.json({ url: workflowUrl(req, { id: access.workflow.id, secret }) });
+});
+
+// Optional per-workflow secret header: when enabled, the URL alone is not enough.
+app.post('/api/workflows/:id/header', requireAuth, (req, res) => {
+  const access = workflowAccess(req.user.id, req.params.id);
+  if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
+  if (!access.isOwner) throw httpError(403, 'Only team Owners can change webhook security.');
+  const enabled = req.body?.enabled !== false;
+  if (!enabled) {
+    db.prepare('UPDATE workflows SET require_header = 0, header_secret_hash = \'\', updated_at = ? WHERE id = ?').run(Date.now(), access.workflow.id);
+    audit(access.workflow.team_id, req.user, 'workflow.header_disabled', 'workflow', access.workflow.id, `Disabled the required secret header for "${access.workflow.name}"`, requestIp(req));
+    return res.json({ enabled: false, header: WEBHOOK_HEADER });
+  }
+  const header = newHeaderSecret();
+  db.prepare('UPDATE workflows SET require_header = 1, header_secret_hash = ?, updated_at = ? WHERE id = ?').run(header.hash, Date.now(), access.workflow.id);
+  audit(access.workflow.team_id, req.user, 'workflow.header_enabled', 'workflow', access.workflow.id, `Enabled a required secret header for "${access.workflow.name}"`, requestIp(req));
+  return res.json({ enabled: true, header: WEBHOOK_HEADER, token: header.secret });
 });
 
 app.post('/api/workflows/:id/run', requireAuth, (req, res) => {

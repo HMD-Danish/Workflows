@@ -65,8 +65,8 @@ class Client {
   delete(path, options) { return this.request('DELETE', path, options); }
 }
 
-function webhook(client, url, body, { rawBody, contentType = 'application/json' } = {}) {
-  const headers = { 'Content-Type': contentType, 'X-Requested-With': '' };
+function webhook(client, url, body, { rawBody, contentType = 'application/json', headers: extraHeaders = {} } = {}) {
+  const headers = { 'Content-Type': contentType, 'X-Requested-With': '', ...extraHeaders };
   // The public webhook never needs the CSRF header.
   return client.request('POST', url, { body, rawBody, headers, csrf: false });
 }
@@ -104,7 +104,7 @@ async function main() {
   }
   {
     const r = await anon.post('/api/auth/signup', { name: 'Duplicate', email: ownerEmail.toUpperCase(), password: ownerPassword });
-    check('Duplicate email is rejected with friendly message', 'HTTP 409 + readable error', `HTTP ${r.status} ${r.json?.error}`, r.status === 409 && /already exists/i.test(r.json?.error || ''));
+    check('Duplicate email is rejected with generic message', 'HTTP 409 + generic error (no account enumeration)', `HTTP ${r.status} ${r.json?.error}`, r.status === 409 && /could not create an account/i.test(r.json?.error || '') && !/already exists/i.test(r.json?.error || ''));
   }
   {
     const r = await anon.post('/api/auth/signup', { name: 'Weak', email: `weak-${RUN_ID}@example.com`, password: 'short' });
@@ -113,6 +113,29 @@ async function main() {
   {
     const r = await anon.post('/api/auth/login', { email: ownerEmail, password: 'WrongPassword-123' });
     check('Wrong password is rejected', 'HTTP 401 + friendly error', `HTTP ${r.status} ${r.json?.error}`, r.status === 401 && /incorrect/i.test(r.json?.error || ''));
+  }
+  {
+    const weak = await anon.post('/api/auth/signup', { name: 'Weak Two', email: `weak2-${RUN_ID}@example.com`, password: 'password123' });
+    check('Common password is rejected', 'HTTP 400 + stronger password error', `HTTP ${weak.status} ${weak.json?.error}`, weak.status === 400 && /stronger password/i.test(weak.json?.error || ''));
+  }
+  {
+    // Failed-login lockout: five bad attempts, then 429 for the same IP + e-mail.
+    const lockEmail = `lock-${RUN_ID}@example.com`;
+    let lastStatus = 0;
+    for (let i = 0; i < 6; i += 1) {
+      const attempt = await anon.post('/api/auth/login', { email: lockEmail, password: 'WrongPassword-123' });
+      lastStatus = attempt.status;
+    }
+    check('Repeated failed sign-ins are locked out', '6th attempt returns HTTP 429', `HTTP ${lastStatus}`, lastStatus === 429);
+  }
+  {
+    const r = await fetch(`${BASE}/`);
+    const csp = r.headers.get('content-security-policy') || '';
+    const hasHeaders = csp.includes("frame-ancestors 'none'") && csp.includes("img-src 'self'") && !csp.includes('unsafe-eval')
+      && !!r.headers.get('strict-transport-security') && r.headers.get('x-content-type-options') === 'nosniff'
+      && r.headers.get('x-frame-options') === 'DENY' && r.headers.get('referrer-policy') === 'no-referrer'
+      && !!r.headers.get('permissions-policy') && !r.headers.get('access-control-allow-origin');
+    check('Security headers on the app shell', 'CSP (frame-ancestors none, img-src self), HSTS, X-Frame-Options, nosniff, no CORS wildcard', `CSP=${csp.slice(0, 80)}... HSTS=${r.headers.get('strict-transport-security') || 'missing'}`, hasHeaders);
   }
   {
     const r = await owner.post('/api/auth/login', { email: ownerEmail, password: ownerPassword });
@@ -340,6 +363,38 @@ async function main() {
   {
     const r = await webhook(anon, `${BASE}/api/hooks/wf_missing/${'x'.repeat(44)}`, { text: 'unknown workflow' });
     check('Unknown workflow returns 401', 'HTTP 401', `HTTP ${r.status}`, r.status === 401);
+  }
+  {
+    const wrong = workflowUrl.replace(/[^/]+$/, 'wrong-signature-000000000000000000000000000000000000');
+    const a = await webhook(anon, wrong, { text: 'should fail' });
+    const b = await webhook(anon, `${BASE}/api/hooks/wf_missing/${'x'.repeat(44)}`, { text: 'unknown workflow' });
+    check('Wrong ID and wrong signature give the same generic error', 'same status 401 and same error text', `HTTP ${a.status}/${b.status} equal=${a.json?.error === b.json?.error}`, a.status === 401 && b.status === 401 && a.json?.error === b.json?.error);
+  }
+  {
+    const r = await webhook(anon, workflowUrl, undefined, { rawBody: JSON.stringify({ text: 'not json content type' }), contentType: 'text/plain' });
+    check('Non-JSON Content-Type returns 415', 'HTTP 415', `HTTP ${r.status} ${r.json?.error}`, r.status === 415);
+  }
+  {
+    let deep = { text: 'x' };
+    for (let i = 0; i < 25; i += 1) deep = { nested: deep };
+    const r = await webhook(anon, workflowUrl, deep);
+    check('Deeply nested JSON returns 400', 'HTTP 400 + depth error', `HTTP ${r.status} ${r.json?.error}`, r.status === 400);
+  }
+  {
+    const wide = {};
+    for (let i = 0; i < 220; i += 1) wide[`field_${i}`] = i;
+    const r = await webhook(anon, workflowUrl, wide);
+    check('Payload with too many fields returns 400', 'HTTP 400 + field count error', `HTTP ${r.status} ${r.json?.error}`, r.status === 400);
+  }
+  {
+    // Optional per-workflow secret header: the URL alone is not enough when it is on.
+    const enable = await owner.post(`/api/workflows/${workflowId}/header`, { enabled: true });
+    const token = enable.json?.token || '';
+    const noHeader = await webhook(anon, workflowUrl, { text: 'missing header' });
+    const withHeader = await webhook(anon, workflowUrl, { title: 'Header ok', text: 'with header' }, { headers: { 'X-FlowTeams-Token': token } });
+    const disable = await owner.post(`/api/workflows/${workflowId}/header`, { enabled: false });
+    const after = await webhook(anon, workflowUrl, { title: 'Header off again', text: 'after disable' });
+    check('Optional secret header protects the webhook', 'enable returns token; no header 401; with header 202; disable returns 202', `enable=${enable.status} noHeader=${noHeader.status} withHeader=${withHeader.status} disable=${disable.status} after=${after.status}`, enable.status === 200 && token.length >= 32 && noHeader.status === 401 && withHeader.status === 202 && disable.status === 200 && after.status === 202);
   }
   {
     const big = JSON.stringify({ text: 'x', padding: 'y'.repeat(300 * 1024) });
