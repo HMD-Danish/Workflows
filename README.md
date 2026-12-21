@@ -2,9 +2,9 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a compact post in a channel feed, live.
 
-- **Live URL:** https://workflow.freebuff.site/
-- Freebuff Sites production URL (from `site.json`): https://workflows.freebuff.site/
-- Preview URL: https://workflows-sl8yp6-preview.freebuff.site/
+- **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
+- **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
+- **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
@@ -127,6 +127,7 @@ render.yaml             Render Blueprint (Node alternative)
 - [Design system](docs/DESIGN.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Testing](docs/TESTING.md)
+- [Audit and completion report](docs/AUDIT.md)
 - [Changelog](docs/CHANGELOG.md)
 - [Prompts used to build this project](docs/PROMPTS.md)
 - [Decisions](docs/DECISIONS.md)
@@ -136,10 +137,10 @@ render.yaml             Render Blueprint (Node alternative)
 
 ## Known issues
 
-1. **Two live hosts serve different builds.** On 20 December 2026, `https://workflow.freebuff.site/` returned HTTP 200 with an older, pre-hardening bundle (`assets/index-BiifC7sL.js`) and no CSP/HSTS. `https://workflows.freebuff.site/` (the Freebuff Sites production URL in `site.json`) serves the current hardened bundle (`assets/index-BiNhx8vN.js`) with security headers. Use `workflows.freebuff.site` and redirect or retire the legacy host (finding F1 in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)).
+1. **Two live hosts serve different builds.** On 21 December 2026, `https://workflow.freebuff.site/` returned HTTP 200 with the older bundle (`assets/index-BiifC7sL.js`), no credits/feedback/admin code and no CSP/HSTS; its `POST /api/feedback` returns 401. `https://workflows.freebuff.site/` (the Freebuff Sites production URL in `site.json`) serves the current hardened build (`assets/index-BqtkU-Rg.js`) with all credits, feedback and admin features and security headers. Use `workflows.freebuff.site` and redirect or retire the legacy host (finding F1 in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md); audit details in [docs/AUDIT.md](docs/AUDIT.md)).
 2. **React and Reply are browser-local.** They are stored in `localStorage` per alert (`ft:react:<id>`, `ft:reply:<id>`). They do not sync to the server, other devices or other users.
 3. **Alert retention runs on delivery.** Alerts and runs older than `ALERT_RETENTION_DAYS` (default 30) are deleted when a new alert is delivered. Audit rows are kept. On a quiet channel old alerts stay until the next alert arrives.
-4. **Back-end feature differences.** The Worker has no general API rate limit (only auth and webhook limits); the Node server has `API_RATE_LIMIT`. The Worker has `GET /api/alerts/:id`, which the Node server does not expose. No 2FA or e-mail verification yet.
+4. **Back-end feature differences.** The Worker has no general API rate limit (only auth and webhook limits); the Node server has `API_RATE_LIMIT`. The Worker has `GET /api/alerts/:id`, which the Node server does not expose. Admin accounts have TOTP 2FA; e-mail verification and 2FA for non-admin members are not implemented yet.
 5. **Optional secret header is API-only.** Owners can enable `X-FlowTeams-Token` with `POST /api/workflows/:id/header`; there is no button in the app yet. Set `APP_SECRET` on the Worker to avoid the database-stored encryption-key fallback.
 6. **Realtime limits on Freebuff Sites.** A room holds 32 connections and an environment holds 128 connections across 32 rooms. Messages are at most 16 KiB. Large alerts are sent without their card and the browser fetches the full alert through the API.
 7. **Rate-limit check can flake.** The live test that checks the webhook rate limit can fail if a minute boundary falls in the middle of the burst. A rerun passes (see [docs/TESTING.md](docs/TESTING.md)).

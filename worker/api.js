@@ -306,10 +306,41 @@ async function me({ user }) {
   return json({ user: userOut(user) }, 200, { 'Cache-Control': 'no-store' });
 }
 
+// Deliver a feedback card to a FlowTeams webhook on this same host in-process. A Worker
+// cannot reliably fetch its own hostname (HTTP 522), so call the webhook handler directly.
+function sameOriginFeedbackDeliverer(request, env) {
+  const requestHost = new URL(request.url).host;
+  return async (target, card) => {
+    let url;
+    try { url = new URL(target); } catch { return null; }
+    if (url.host !== requestHost) return null;
+    const match = url.pathname.match(/^\/api\/hooks\/([^/]+)\/([^/]+)$/);
+    if (!match) return null;
+    const hookRequest = new Request(url.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': 'internal-feedback-relay' },
+      body: JSON.stringify(card),
+    });
+    try {
+      const response = await handleWebhook({
+        request: hookRequest,
+        env,
+        params: { workflowId: decodeURIComponent(match[1]), secret: decodeURIComponent(match[2]) },
+      });
+      if (response.status >= 200 && response.status < 300) return { ok: true };
+      return { ok: false, error: `Feedback webhook returned HTTP ${response.status}.` };
+    } catch {
+      return { ok: false, error: 'Feedback webhook could not be reached.' };
+    }
+  };
+}
+
 // Public feedback relay: validate, rate-limit, store, forward to FEEDBACK_WEBHOOK_URL.
 async function submitFeedback({ request, env }) {
   const body = await readJson(request, 8192);
-  const result = await relayFeedback(env, { body, ip: requestIp(request) });
+  const result = await relayFeedback(env, {
+    body, ip: requestIp(request), deliverSameOrigin: sameOriginFeedbackDeliverer(request, env),
+  });
   const headers = { 'Cache-Control': 'no-store' };
   if (result.status === 429 && result.retryAfter) headers['Retry-After'] = String(result.retryAfter);
   return json(result.body, result.status, headers);

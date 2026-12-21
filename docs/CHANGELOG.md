@@ -2,6 +2,12 @@
 
 All changes to FlowTeams, in order. Dates are 19–21 December 2026.
 
+## Audit and completion (21 December 2026)
+
+- **Feedback delivery fix:** the Worker now delivers a feedback Adaptive Card to a FlowTeams webhook on its own host in-process instead of a same-host `fetch` that failed with HTTP 522. Live `POST /api/feedback` returns `forwarded: true`, cards arrive in the feedback channel, and older failed rows are retried and delivered.
+- **Audit report:** added [docs/AUDIT.md](AUDIT.md) with a done/missing table for credits/feedback and admin tasks, evidence from code, database and live tests, and remaining owner action for the legacy host `workflow.freebuff.site` (old bundle `index-BiifC7sL.js`, finding F1).
+- **Verification and cleanup:** final build deployed to preview and production; `tests/admin-test.mjs` 65/65, local feedback 23/23, live feedback 13/13 (1 skipped), live API 78/78 on preview and production, live admin API 26/26 plus browser checks as admin and normal user. Temporary audit endpoints removed (all 404); `ADMIN_PROMOTE_TOKEN` rotated and unused.
+
 ## Admin area, 2FA, feedback and credits (20–21 December 2026)
 
 - **Admin role:** `users.role` (`admin` / `user`), `users.disabled`, TOTP fields and a role snapshot on sessions. Sign-up always creates a Member; role changes end the user's sessions so the next sign-in carries the new role; disabling or forced sign-out ends sessions at once. Sign-up and `PATCH /api/me` ignore role fields. `scripts/promote-admin.mjs` promotes an existing account after confirming it exists, is idempotent and does not touch the password or other data.

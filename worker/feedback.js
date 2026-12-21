@@ -174,9 +174,17 @@ function webhookTarget(env) {
   }
 }
 
-async function postFeedbackCard(env, card) {
+async function postFeedbackCard(env, card, deliverSameOrigin = null) {
   const target = webhookTarget(env);
   if (!target) return { ok: false, error: 'Feedback webhook is not configured.' };
+  // A FlowTeams webhook on this same Worker cannot be reached with fetch (same-host
+  // subrequest fails). Deliver it in-process through the webhook handler instead.
+  if (deliverSameOrigin) {
+    try {
+      const internal = await deliverSameOrigin(target, card);
+      if (internal) return internal;
+    } catch { /* fall through to the network fetch */ }
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
@@ -198,11 +206,11 @@ async function postFeedbackCard(env, card) {
   }
 }
 
-async function deliverStoredFeedback(env, row) {
+async function deliverStoredFeedback(env, row, deliverSameOrigin = null) {
   const card = buildFeedbackCard({
     rating: row.rating, email: row.email, comment: row.comment, createdAt: row.created_at,
   });
-  const result = await postFeedbackCard(env, card);
+  const result = await postFeedbackCard(env, card, deliverSameOrigin);
   if (result.ok) {
     await run(env, 'UPDATE feedback SET delivered_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ?', Date.now(), '', row.id);
   } else {
@@ -212,7 +220,7 @@ async function deliverStoredFeedback(env, row) {
 }
 
 /** Retry feedback rows whose forward failed. Never throws; returns the number delivered. */
-export async function retryPendingFeedback(env, limit = 3, skipId = '') {
+export async function retryPendingFeedback(env, limit = 3, skipId = '', deliverSameOrigin = null) {
   if (!webhookTarget(env)) return 0;
   let rows = [];
   try {
@@ -227,7 +235,7 @@ export async function retryPendingFeedback(env, limit = 3, skipId = '') {
   let delivered = 0;
   for (const row of rows) {
     try {
-      const result = await deliverStoredFeedback(env, row);
+      const result = await deliverStoredFeedback(env, row, deliverSameOrigin);
       if (result.ok) delivered += 1;
     } catch { /* keep the row for the next retry */ }
   }
@@ -238,7 +246,7 @@ export async function retryPendingFeedback(env, limit = 3, skipId = '') {
  * Validate, rate-limit, store and forward one feedback submission.
  * Returns { status, body } for the HTTP layer. Never includes the webhook URL.
  */
-export async function processFeedback(env, { body, ip, now = Date.now() }) {
+export async function processFeedback(env, { body, ip, now = Date.now(), deliverSameOrigin = null }) {
   const validated = validateFeedback(body, now);
   if (!validated.ok) return { status: 400, body: { error: validated.error } };
   const { rating, email, comment } = validated.value;
@@ -258,12 +266,12 @@ export async function processFeedback(env, { body, ip, now = Date.now() }) {
 
   let forwarded = false;
   try {
-    const result = await deliverStoredFeedback(env, row);
+    const result = await deliverStoredFeedback(env, row, deliverSameOrigin);
     forwarded = result.ok;
   } catch { /* stored; retry later */ }
 
   // Opportunistic retry of older failed forwards.
-  try { await retryPendingFeedback(env, 2, id); } catch { /* ignore */ }
+  try { await retryPendingFeedback(env, 2, id, deliverSameOrigin); } catch { /* ignore */ }
 
   return {
     status: 201,
