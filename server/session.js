@@ -11,32 +11,48 @@ function cookieOptions(req) {
   };
 }
 
-export function createSession(req, res, userId) {
+export function createSession(req, res, userId, role = 'user') {
   const token = newToken(32);
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  const sessionRole = role === 'admin' ? 'admin' : 'user';
   // Session rotation: remove any session token the browser already had.
   const previous = req.cookies?.[SESSION_COOKIE];
   if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(previous));
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
-  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(sha256(token), userId, now, expiresAt);
+  db.prepare('INSERT INTO sessions (token_hash, user_id, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(sha256(token), userId, sessionRole, now, expiresAt);
   res.cookie(SESSION_COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
   return token;
 }
 
 export function userFromToken(token) {
   if (!token) return null;
+  const hash = sha256(token);
   const row = db.prepare(`
-    SELECT u.id, u.email, u.name, u.created_at AS createdAt, s.expires_at AS expiresAt
+    SELECT u.id, u.email, u.name, u.created_at AS createdAt, u.role AS userRole, u.disabled AS userDisabled,
+      u.totp_enabled AS totpEnabled, s.role AS sessionRole, s.expires_at AS expiresAt
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
-  `).get(sha256(token));
+  `).get(hash);
   if (!row) return null;
   if (row.expiresAt <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
     return null;
   }
-  return { id: row.id, email: row.email, name: row.name, createdAt: row.createdAt };
+  if (row.userDisabled) {
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
+    return null;
+  }
+  // A session carries the role it was created with. A role change requires a fresh sign-in.
+  if ((row.userRole || 'user') !== (row.sessionRole || 'user')) {
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
+    return null;
+  }
+  return {
+    id: row.id, email: row.email, name: row.name, createdAt: row.createdAt,
+    role: row.userRole === 'admin' ? 'admin' : 'user',
+    twoFactorEnabled: !!row.totpEnabled,
+  };
 }
 
 export function userFromRequest(req) {

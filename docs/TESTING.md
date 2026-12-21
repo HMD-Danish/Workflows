@@ -1,9 +1,23 @@
 # Testing
 
-FlowTeams has two test layers:
+FlowTeams has these test layers:
 
 1. **Live API suite:** `tests/live-test.mjs`, 78 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site.
-2. **Browser checks:** manual and scripted checks in a real browser on the live site (desktop and mobile, light and dark), with screenshots.
+2. **Admin suite:** `node tests/admin-test.mjs`, 65 local checks, starts a temporary Node server and database. Covers the promotion script, role checks, every admin route, password re-authentication, last-admin protection, 2FA (TOTP), workflow URL privacy, feedback/CSV/audit and admin rate limiting. See [ADMIN.md](ADMIN.md).
+3. **Feedback suite:** `node tests/feedback-test.mjs` (23 local checks with a temporary receiver server) or `node tests/feedback-test.mjs <host> --live` (safe validation checks; live forwarding needs `FEEDBACK_WEBHOOK_URL` on the target).
+4. **Browser checks:** manual and scripted checks in a real browser on the live site (desktop and mobile, light and dark), with screenshots.
+
+## Admin and feedback results (21 December 2026)
+
+| Run | Result | Notes |
+| --- | --- | --- |
+| `tests/admin-test.mjs` (local Node) | **65/65 PASS, 0 FAIL** | Promotion, re-login, 403 for non-admins on all 13 admin routes, sign-up/role injection, password re-auth, last-admin, disable/enable/sign-out, workflow privacy and regeneration, feedback filters/CSV, audit, full 2FA flow, rate limit 429. |
+| `tests/feedback-test.mjs` (local Node) | **23/23 PASS, 0 FAIL** | Card delivered to FlowTeams receiver channel, validation, rate limits, honeypot, retry path. |
+| `tests/live-test.mjs` preview Worker | **78/78 PASS, 0 FAIL** | `https://workflows-sl8yp6-preview.freebuff.site` |
+| `tests/live-test.mjs` production Worker | **78/78 PASS, 0 FAIL** | `https://workflows.freebuff.site` |
+| Admin UI browser checks (preview path) | **PASS** | Normal user: no Admin card, route redirects, browser PATCH/GET admin routes 403. Admin: 2FA prompt, all six tabs, role sheet (wrong/right password + checkmark), workflow toggle/regenerate, feedback filter + CSV download, audit filter, 2FA on/off in UI, light/dark, 390 px mobile, reduced motion. |
+
+Note: live feedback forwarding on preview/production returned `forwarded: false` with `last_error` = HTTP 522 from the configured webhook target; rows are stored and retried. The forwarding code itself passes the local 23-check suite.
 
 ## Run the live API suite
 

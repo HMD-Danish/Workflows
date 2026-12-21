@@ -1,0 +1,371 @@
+import { one, many, run } from './db.js';
+import { decryptSecret } from './db.js';
+import { audit } from './access.js';
+import { verifyPassword, requestIp } from './security.js';
+import { newWebhookSecret } from './ingest.js';
+import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
+
+function adminError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  error.expose = true;
+  return error;
+}
+
+async function adminRow(env, user) {
+  const row = await one(env, 'SELECT * FROM users WHERE id = ?', user.id);
+  if (!row || row.role !== 'admin' || row.disabled) throw adminError(403, 'You do not have permission to do that.');
+  return row;
+}
+
+async function verifyAdminPassword(env, user, body) {
+  const row = await adminRow(env, user);
+  const password = typeof body?.password === 'string' ? body.password : '';
+  if (!password || password.length > 200 || !(await verifyPassword(password, row.password_hash))) {
+    throw adminError(403, 'Your password is incorrect.');
+  }
+  return row;
+}
+
+function clampInt(value, min, max, fallback) {
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, number));
+}
+
+function likeValue(value) {
+  return `%${String(value).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`;
+}
+
+async function enabledAdminCount(env) {
+  const row = await one(env, "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0");
+  return row?.n ?? 0;
+}
+
+function publicAdminUser(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role === 'admin' ? 'admin' : 'user',
+    disabled: !!row.disabled,
+    twoFactorEnabled: !!row.totp_enabled,
+    teamCount: row.teamCount ?? 0,
+    createdAt: row.created_at ?? row.createdAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+export async function getOverview({ env, user }) {
+  await adminRow(env, user);
+  const todayStart = new Date();
+  todayStart.setUTCHours(0, 0, 0, 0);
+  const count = async (sql, ...params) => (await one(env, sql, ...params))?.n ?? 0;
+  return {
+    users: await count('SELECT COUNT(*) AS n FROM users'),
+    teams: await count('SELECT COUNT(*) AS n FROM teams'),
+    channels: await count('SELECT COUNT(*) AS n FROM channels'),
+    workflows: await count('SELECT COUNT(*) AS n FROM workflows'),
+    alertsToday: await count('SELECT COUNT(*) AS n FROM alerts WHERE created_at >= ?', todayStart.getTime()),
+    webhookFailures: await count("SELECT COUNT(*) AS n FROM runs WHERE source = 'webhook' AND status_code >= 400"),
+    admins: await count("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0"),
+    disabledUsers: await count('SELECT COUNT(*) AS n FROM users WHERE disabled = 1'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+
+export async function listUsers({ request, env, user }) {
+  await adminRow(env, user);
+  const url = new URL(request.url);
+  const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+  const limit = clampInt(url.searchParams.get('limit'), 1, 100, 50);
+  const offset = clampInt(url.searchParams.get('offset'), 0, 100000, 0);
+  let where = '';
+  const params = [];
+  if (q) {
+    where = "WHERE lower(u.email) LIKE ? ESCAPE '\\' OR lower(u.name) LIKE ? ESCAPE '\\'";
+    params.push(likeValue(q), likeValue(q));
+  }
+  const total = (await one(env, `SELECT COUNT(*) AS n FROM users u ${where}`, ...params))?.n ?? 0;
+  const rows = await many(env, `
+    SELECT u.*, (SELECT COUNT(*) FROM team_members tm WHERE tm.user_id = u.id) AS teamCount
+    FROM users u ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?
+  `, ...params, limit, offset);
+  return { users: rows.map(publicAdminUser), total, limit, offset };
+}
+
+export async function updateUser({ request, env, params, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  const target = await one(env, 'SELECT * FROM users WHERE id = ?', String(params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const action = body?.action;
+  const ip = requestIp(request);
+
+  if (action === 'role') {
+    const role = body?.role === 'admin' ? 'admin' : body?.role === 'user' ? 'user' : '';
+    if (!role) throw adminError(400, 'Choose the admin or user role.');
+    if (target.role === 'admin' && role === 'user') {
+      if ((await enabledAdminCount(env)) <= 1) throw adminError(400, 'You cannot demote the last remaining admin.');
+      if (target.id === admin.id) throw adminError(400, 'You cannot change your own admin role.');
+    }
+    if (role === 'admin' && target.disabled) throw adminError(400, 'Enable the account before making it an admin.');
+    if (target.role !== role) {
+      await run(env, 'UPDATE users SET role = ? WHERE id = ?', role, target.id);
+      await run(env, 'DELETE FROM sessions WHERE user_id = ?', target.id);
+      await audit(env, null, admin, 'admin.user.role_changed', 'user', target.id, `Changed ${target.email} from ${target.role} to ${role}`, ip);
+    }
+    return { ok: true, user: { id: target.id, role, disabled: !!target.disabled } };
+  }
+
+  if (action === 'disable') {
+    if (target.id === admin.id) throw adminError(400, 'You cannot disable your own account.');
+    if (target.role === 'admin' && (await enabledAdminCount(env)) <= 1) throw adminError(400, 'You cannot disable the last remaining admin.');
+    await run(env, 'UPDATE users SET disabled = 1 WHERE id = ?', target.id);
+    await run(env, 'DELETE FROM sessions WHERE user_id = ?', target.id);
+    await audit(env, null, admin, 'admin.user.disabled', 'user', target.id, `Disabled ${target.email}`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: true } };
+  }
+
+  if (action === 'enable') {
+    await run(env, 'UPDATE users SET disabled = 0 WHERE id = ?', target.id);
+    await audit(env, null, admin, 'admin.user.enabled', 'user', target.id, `Enabled ${target.email}`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: false } };
+  }
+
+  if (action === 'signout') {
+    await run(env, 'DELETE FROM sessions WHERE user_id = ?', target.id);
+    await audit(env, null, admin, 'admin.user.signed_out', 'user', target.id, `Forced ${target.email} to sign out`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: !!target.disabled } };
+  }
+
+  throw adminError(400, 'Choose what to do with this account.');
+}
+
+// ---------------------------------------------------------------------------
+// Workflows (never return full URLs or secrets; only the last 4 characters)
+// ---------------------------------------------------------------------------
+
+export async function listWorkflows({ request, env, user }) {
+  await adminRow(env, user);
+  const url = new URL(request.url);
+  const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+  const limit = clampInt(url.searchParams.get('limit'), 1, 100, 50);
+  const offset = clampInt(url.searchParams.get('offset'), 0, 100000, 0);
+  let where = '';
+  const params = [];
+  if (q) {
+    where = "WHERE lower(w.name) LIKE ? ESCAPE '\\' OR lower(t.name) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\'";
+    params.push(likeValue(q), likeValue(q), likeValue(q));
+  }
+  const total = (await one(env, `SELECT COUNT(*) AS n FROM workflows w JOIN teams t ON t.id = w.team_id JOIN channels c ON c.id = w.channel_id ${where}`, ...params))?.n ?? 0;
+  const rows = await many(env, `
+    SELECT w.id, w.name, w.active, w.secret, w.require_header AS requireHeader, w.created_at AS createdAt,
+      w.updated_at AS updatedAt, w.last_run_at AS lastRunAt, t.name AS teamName, c.name AS channelName,
+      c.visibility AS channelVisibility,
+      (SELECT COUNT(*) FROM alerts a WHERE a.workflow_id = w.id) AS alertCount
+    FROM workflows w JOIN teams t ON t.id = w.team_id JOIN channels c ON c.id = w.channel_id
+    ${where} ORDER BY w.updated_at DESC LIMIT ? OFFSET ?
+  `, ...params, limit, offset);
+  const workflows = [];
+  for (const row of rows) {
+    const plain = await decryptSecret(env, row.secret);
+    const { secret: _secret, ...rest } = row;
+    workflows.push({
+      ...rest,
+      active: !!row.active,
+      requireHeader: !!row.requireHeader,
+      secretLast4: plain ? plain.slice(-4) : '',
+    });
+  }
+  return { workflows, total, limit, offset };
+}
+
+export async function toggleWorkflow({ request, env, params, user }) {
+  const admin = await adminRow(env, user);
+  const workflow = await one(env, 'SELECT * FROM workflows WHERE id = ?', String(params.id || ''));
+  if (!workflow) throw adminError(404, 'Workflow not found.');
+  const next = workflow.active ? 0 : 1;
+  await run(env, 'UPDATE workflows SET active = ?, updated_at = ? WHERE id = ?', next, Date.now(), workflow.id);
+  await audit(env, workflow.team_id, admin, next ? 'admin.workflow.turned_on' : 'admin.workflow.turned_off', 'workflow', workflow.id, `Admin ${next ? 'turned on' : 'turned off'} workflow "${workflow.name}"`, requestIp(request));
+  return { ok: true, workflow: { id: workflow.id, active: !!next } };
+}
+
+export async function regenerateWorkflow({ request, env, params, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  const workflow = await one(env, 'SELECT * FROM workflows WHERE id = ?', String(params.id || ''));
+  if (!workflow) throw adminError(404, 'Workflow not found.');
+  const { secret, stored, hash } = await newWebhookSecret(env);
+  await run(env, 'UPDATE workflows SET secret = ?, secret_hash = ?, updated_at = ? WHERE id = ?', stored, hash, Date.now(), workflow.id);
+  await audit(env, workflow.team_id, admin, 'admin.workflow.url_regenerated', 'workflow', workflow.id, `Admin regenerated the webhook URL for "${workflow.name}"`, requestIp(request));
+  return { ok: true, workflow: { id: workflow.id, secretLast4: secret.slice(-4) } };
+}
+
+// ---------------------------------------------------------------------------
+// Feedback (admin access to this content is logged)
+// ---------------------------------------------------------------------------
+
+function feedbackFilter(url) {
+  const clauses = [];
+  const params = [];
+  const rating = Number(url.searchParams.get('rating'));
+  if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+    clauses.push('rating = ?');
+    params.push(rating);
+  }
+  const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+  if (q) {
+    clauses.push("(lower(email) LIKE ? ESCAPE '\\' OR lower(comment) LIKE ? ESCAPE '\\')");
+    params.push(likeValue(q), likeValue(q));
+  }
+  const from = Number(url.searchParams.get('from'));
+  if (Number.isFinite(from) && from > 0) {
+    clauses.push('created_at >= ?');
+    params.push(from);
+  }
+  const to = Number(url.searchParams.get('to'));
+  if (Number.isFinite(to) && to > 0) {
+    clauses.push('created_at <= ?');
+    params.push(to);
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };
+}
+
+function filterSummary(url) {
+  const parts = [];
+  if (url.searchParams.get('rating')) parts.push(`rating=${url.searchParams.get('rating')}`);
+  if (url.searchParams.get('q')) parts.push('search');
+  if (url.searchParams.get('from')) parts.push('from');
+  if (url.searchParams.get('to')) parts.push('to');
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+export async function listFeedback({ request, env, user }) {
+  const admin = await adminRow(env, user);
+  const url = new URL(request.url);
+  const { where, params } = feedbackFilter(url);
+  const limit = clampInt(url.searchParams.get('limit'), 1, 100, 50);
+  const offset = clampInt(url.searchParams.get('offset'), 0, 100000, 0);
+  const total = (await one(env, `SELECT COUNT(*) AS n FROM feedback ${where}`, ...params))?.n ?? 0;
+  const rows = await many(env, `
+    SELECT id, rating, email, comment, created_at AS createdAt, delivered_at AS deliveredAt, attempts
+    FROM feedback ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?
+  `, ...params, limit, offset);
+  await audit(env, null, admin, 'admin.feedback.viewed', 'feedback', '', `Viewed feedback list${filterSummary(url)}`, requestIp(request));
+  return {
+    feedback: rows.map((row) => ({ ...row, delivered: !!row.deliveredAt })),
+    total, limit, offset,
+  };
+}
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  // Stop spreadsheet formula execution when a cell starts with = + - @.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export async function loadFeedbackCsv({ request, env, user }) {
+  const admin = await adminRow(env, user);
+  const url = new URL(request.url);
+  const { where, params } = feedbackFilter(url);
+  const rows = await many(env, `
+    SELECT id, rating, email, comment, created_at AS createdAt, delivered_at AS deliveredAt, attempts
+    FROM feedback ${where} ORDER BY created_at DESC LIMIT 10000
+  `, ...params);
+  const lines = ['id,created_at_utc,rating,email,comment,delivered,attempts'];
+  for (const row of rows) {
+    lines.push([
+      csvCell(row.id),
+      csvCell(new Date(row.createdAt).toISOString()),
+      csvCell(row.rating),
+      csvCell(row.email),
+      csvCell(row.comment),
+      csvCell(row.deliveredAt ? 'yes' : 'no'),
+      csvCell(row.attempts),
+    ].join(','));
+  }
+  await audit(env, null, admin, 'admin.feedback.exported', 'feedback', '', `Exported feedback CSV${filterSummary(url)}`, requestIp(request));
+  const date = new Date().toISOString().slice(0, 10);
+  return { csv: `${lines.join('\r\n')}\r\n`, filename: `flowteams-feedback-${date}.csv`, count: rows.length };
+}
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+export async function listAudit({ request, env, user }) {
+  await adminRow(env, user);
+  const url = new URL(request.url);
+  const category = String(url.searchParams.get('category') || 'all');
+  const clauses = [];
+  const params = [];
+  const categorySql = {
+    signin: "action LIKE 'auth.signin%'",
+    role: "action LIKE '%role_changed%'",
+    delete: "action LIKE '%deleted%'",
+    url: "action LIKE '%url_regenerated%'",
+    admin: "action LIKE 'admin.%'",
+  };
+  if (categorySql[category]) clauses.push(categorySql[category]);
+  const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+  if (q) {
+    clauses.push("(lower(actor_name) LIKE ? ESCAPE '\\' OR lower(detail) LIKE ? ESCAPE '\\' OR lower(action) LIKE ? ESCAPE '\\')");
+    params.push(likeValue(q), likeValue(q), likeValue(q));
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const limit = clampInt(url.searchParams.get('limit'), 1, 200, 100);
+  const offset = clampInt(url.searchParams.get('offset'), 0, 100000, 0);
+  const total = (await one(env, `SELECT COUNT(*) AS n FROM audits ${where}`, ...params))?.n ?? 0;
+  const entries = await many(env, `
+    SELECT id, team_id AS teamId, actor_name AS actorName, action, target_type AS targetType,
+      target_id AS targetId, detail, ip, created_at AS createdAt
+    FROM audits ${where} ORDER BY id DESC LIMIT ? OFFSET ?
+  `, ...params, limit, offset);
+  return { entries, total, limit, offset };
+}
+
+// ---------------------------------------------------------------------------
+// Two-factor authentication (TOTP) for admins
+// ---------------------------------------------------------------------------
+
+export async function twoFactorStatus({ env, user }) {
+  const row = await adminRow(env, user);
+  return { enabled: !!row.totp_enabled };
+}
+
+export async function twoFactorSetup({ request, env, user, body }) {
+  const row = await verifyAdminPassword(env, user, body);
+  if (row.totp_enabled) throw adminError(400, 'Two-factor authentication is already on. Disable it first to set a new key.');
+  const secret = generateTotpSecret();
+  await run(env, "UPDATE users SET totp_pending = ?, totp_secret = '' WHERE id = ?", secret, row.id);
+  await audit(env, null, row, 'admin.2fa.setup_started', 'user', row.id, 'Started two-factor authentication setup', requestIp(request));
+  return { secret, otpauthUrl: otpauthUrl(row.email, secret) };
+}
+
+export async function twoFactorEnable({ request, env, user, body }) {
+  const row = await adminRow(env, user);
+  const fresh = await one(env, 'SELECT totp_pending, totp_enabled FROM users WHERE id = ?', row.id);
+  if (fresh?.totp_enabled) throw adminError(400, 'Two-factor authentication is already on.');
+  if (!fresh?.totp_pending) throw adminError(400, 'Start two-factor authentication setup first.');
+  const code = String(body?.code || '').trim();
+  if (!(await verifyTotp(fresh.totp_pending, code))) throw adminError(400, 'That code is not valid. Check your authenticator app and try again.');
+  await run(env, "UPDATE users SET totp_secret = totp_pending, totp_pending = '', totp_enabled = 1 WHERE id = ?", row.id);
+  await audit(env, null, row, 'admin.2fa.enabled', 'user', row.id, 'Turned on two-factor authentication', requestIp(request));
+  return { ok: true, enabled: true };
+}
+
+export async function twoFactorDisable({ request, env, user, body }) {
+  const row = await verifyAdminPassword(env, user, body);
+  if (!row.totp_enabled) throw adminError(400, 'Two-factor authentication is not on.');
+  const code = String(body?.code || '').trim();
+  if (!(await verifyTotp(row.totp_secret, code))) throw adminError(400, 'That code is not valid. Check your authenticator app and try again.');
+  await run(env, "UPDATE users SET totp_secret = '', totp_pending = '', totp_enabled = 0 WHERE id = ?", row.id);
+  await audit(env, null, row, 'admin.2fa.disabled', 'user', row.id, 'Turned off two-factor authentication', requestIp(request));
+  return { ok: true, enabled: false };
+}

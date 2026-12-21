@@ -20,12 +20,18 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL COLLATE NOCASE UNIQUE,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  disabled INTEGER NOT NULL DEFAULT 0,
+  totp_secret TEXT NOT NULL DEFAULT '',
+  totp_pending TEXT NOT NULL DEFAULT '',
+  totp_enabled INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'user',
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -155,6 +161,23 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  email TEXT NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  delivered_at INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS feedback_rate (
+  key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id);
@@ -171,6 +194,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_workflow_id ON runs(workflow_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_alert ON runs(alert_id);
 CREATE INDEX IF NOT EXISTS idx_card_submissions_alert ON card_submissions(alert_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_feedback_pending ON feedback(delivered_at, created_at);
 `);
 
 function ensureColumn(table, column, ddl) {
@@ -180,6 +204,13 @@ function ensureColumn(table, column, ddl) {
 ensureColumn('workflows', 'secret_hash', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('workflows', 'require_header', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('workflows', 'header_secret_hash', "TEXT NOT NULL DEFAULT ''");
+// Admin role, account status and TOTP fields. Existing users start as 'user'.
+ensureColumn('users', 'role', "TEXT NOT NULL DEFAULT 'user'");
+ensureColumn('users', 'disabled', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'totp_secret', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'totp_pending', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('sessions', 'role', "TEXT NOT NULL DEFAULT 'user'");
 
 function getOrCreateConfig(key, makeValue) {
   const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(key);

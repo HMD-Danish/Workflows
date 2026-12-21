@@ -14,10 +14,50 @@ import {
   Avatar, Button, IconButton, Modal, PopMenu, Spinner, ThemeToggle,
 } from '../components/ui.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
+import Credits from '../components/Credits.jsx';
+import FeedbackSheet from '../components/FeedbackSheet.jsx';
 import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
+import AdminPage from './AdminPage.jsx';
 import { Logo } from '../components/ui.jsx';
+
+// Admins without 2FA see a strong prompt after sign-in (once per browser session).
+function AdminTwoFactorPrompt() {
+  const { user } = useApp();
+  const navigate = useNavigate();
+  const [dismissed, setDismissed] = useState(() => {
+    try { return sessionStorage.getItem('ft_admin_2fa_prompt') === '1'; } catch { return false; }
+  });
+  const visible = user?.role === 'admin' && !user.twoFactorEnabled && !dismissed;
+  if (!visible) return null;
+  const dismiss = () => {
+    try { sessionStorage.setItem('ft_admin_2fa_prompt', '1'); } catch { /* private mode */ }
+    setDismissed(true);
+  };
+  const setup = () => {
+    try { sessionStorage.setItem('ft_admin_2fa_prompt', '1'); } catch { /* private mode */ }
+    setDismissed(true);
+    navigate('/app/settings/admin?tab=security');
+  };
+  return (
+    <Modal
+      open
+      onClose={dismiss}
+      title="Protect your admin account"
+      subtitle="Two-factor authentication is strongly recommended for admins."
+      size="sm"
+      footer={(
+        <>
+          <Button variant="secondary" onClick={dismiss}>Not now</Button>
+          <Button variant="primary" onClick={setup}>Set up 2FA</Button>
+        </>
+      )}
+    >
+      <p className="admin-2fa-prompt-text">Add a 6-digit code from an authenticator app when you sign in. This keeps the Admin area safe even if your password is exposed.</p>
+    </Modal>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Gliding nav indicator (rail + mobile tabs)
@@ -300,6 +340,7 @@ export default function Workspace() {
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [createTeamOrigin, setCreateTeamOrigin] = useState(null);
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
   const [createChannelOrigin, setCreateChannelOrigin] = useState(null);
@@ -731,9 +772,16 @@ export default function Workspace() {
               />
             )}
           />
+          <Route
+            path="settings/admin"
+            element={user?.role === 'admin' ? <AdminPage /> : <Navigate to="/app/settings" replace />}
+          />
           <Route path="*" element={<Navigate to="/app/alerts" replace />} />
         </Routes>
         </div>
+        <footer className="app-foot">
+          <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
+        </footer>
       </main>
 
       <GlideNav items={mobileItems} orientation="horizontal" className="mobile-tabs glass" label="Mobile navigation" />
@@ -751,6 +799,9 @@ export default function Workspace() {
         onCreateChannel={openCreateChannel}
         onCreateTeam={openCreateTeam}
       />
+
+      <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
+      <AdminTwoFactorPrompt />
 
       <CreateTeamDialog
         open={createTeamOpen}

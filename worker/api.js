@@ -15,6 +15,9 @@ import {
   clearLoginFailures,
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
+import { processFeedback as relayFeedback } from './feedback.js';
+import * as adminApi from './admin.js';
+import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
 
 const errorMessages = {
@@ -116,7 +119,14 @@ function mapChannel(channel, access) {
 }
 
 function userOut(user) {
-  return { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    createdAt: user.createdAt,
+    role: user.role === 'admin' ? 'admin' : 'user',
+    twoFactorEnabled: Boolean(user.twoFactorEnabled ?? user.totp_enabled),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +258,10 @@ async function signup({ request, env }) {
     }
     throw error;
   }
-  const cookie = await createSession(env, request, id);
+  // Sign-up always creates a normal user session, never an admin.
+  const cookie = await createSession(env, request, id, 'user');
   await audit(env, null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(request));
-  return json({ user: { id, email, name, createdAt: now } }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+  return json({ user: userOut({ id, email, name, createdAt: now, role: 'user' }) }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
 async function login({ request, env }) {
@@ -268,9 +279,20 @@ async function login({ request, env }) {
     await noteLoginFailure(env, ip, email);
     throw httpError(401, 'Email or password is incorrect.');
   }
+  if (user.disabled) throw httpError(403, 'This account has been disabled.');
+  if (user.role === 'admin' && user.totp_enabled) {
+    const totp = typeof body?.totp === 'string' ? body.totp.trim() : '';
+    if (!totp) {
+      return json({ error: 'Enter the 6-digit code from your authenticator app.', twoFactorRequired: true }, 401, { 'Cache-Control': 'no-store' });
+    }
+    if (!(await verifyTotp(user.totp_secret, totp))) {
+      await noteLoginFailure(env, ip, email);
+      return json({ error: 'The authenticator code is incorrect.', twoFactorRequired: true }, 401, { 'Cache-Control': 'no-store' });
+    }
+  }
   await clearLoginFailures(env, ip, email);
-  const cookie = await createSession(env, request, user.id);
-  await audit(env, null, user, 'auth.signin', 'user', user.id, 'Signed in', ip);
+  const cookie = await createSession(env, request, user.id, user.role === 'admin' ? 'admin' : 'user');
+  await audit(env, null, user, 'auth.signin', 'user', user.id, user.role === 'admin' ? 'Signed in as admin' : 'Signed in', ip);
   return json({ user: userOut(user) }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
@@ -282,6 +304,15 @@ async function logout({ request, env, user }) {
 
 async function me({ user }) {
   return json({ user: userOut(user) }, 200, { 'Cache-Control': 'no-store' });
+}
+
+// Public feedback relay: validate, rate-limit, store, forward to FEEDBACK_WEBHOOK_URL.
+async function submitFeedback({ request, env }) {
+  const body = await readJson(request, 8192);
+  const result = await relayFeedback(env, { body, ip: requestIp(request) });
+  const headers = { 'Cache-Control': 'no-store' };
+  if (result.status === 429 && result.retryAfter) headers['Retry-After'] = String(result.retryAfter);
+  return json(result.body, result.status, headers);
 }
 
 async function bootstrapFor(env, user) {
@@ -341,7 +372,7 @@ async function changePassword({ request, env, user }) {
   const passwordHash = await hashPassword(next);
   await run(env, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
   await run(env, 'DELETE FROM sessions WHERE user_id = ?', user.id);
-  const cookie = await createSession(env, request, user.id);
+  const cookie = await createSession(env, request, user.id, user.role === 'admin' ? 'admin' : 'user');
   return json({ ok: true }, 200, { 'Set-Cookie': cookie });
 }
 
@@ -943,6 +974,51 @@ function route(method, pattern, handler, { auth = true } = {}) {
   routes.push({ method, pattern, regex, keys, handler, auth });
 }
 
+// Admin routes: session role and database role are checked on the server. Non-admins get a
+// generic 403 with no detail. Requests are rate limited per IP.
+function adminRoute(handler) {
+  return async (ctx) => {
+    const { request, env, user } = ctx;
+    if (!user || user.role !== 'admin') {
+      return json({ error: 'You do not have permission to do that.' }, 403, { 'Cache-Control': 'no-store' });
+    }
+    const limit = Number(env.ADMIN_RATE_LIMIT) > 0 ? Number(env.ADMIN_RATE_LIMIT) : 180;
+    const rate = await checkAuthRate(env, requestIp(request), 'admin', limit, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return json({ error: 'Too many admin requests. Please wait a moment and try again.' }, 429, { 'Cache-Control': 'no-store', 'Retry-After': '900' });
+    }
+    const method = request.method.toUpperCase();
+    const body = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? await readJson(request) : {};
+    const result = await handler({ ...ctx, body });
+    if (result instanceof Response) return result;
+    return json(result, 200, { 'Cache-Control': 'no-store' });
+  };
+}
+route('GET', '/api/admin/overview', adminRoute(adminApi.getOverview));
+route('GET', '/api/admin/users', adminRoute(adminApi.listUsers));
+route('PATCH', '/api/admin/users/:id', adminRoute(adminApi.updateUser));
+route('GET', '/api/admin/workflows', adminRoute(adminApi.listWorkflows));
+route('POST', '/api/admin/workflows/:id/toggle', adminRoute(adminApi.toggleWorkflow));
+route('POST', '/api/admin/workflows/:id/regenerate', adminRoute(adminApi.regenerateWorkflow));
+route('GET', '/api/admin/feedback', adminRoute(adminApi.listFeedback));
+route('GET', '/api/admin/feedback.csv', adminRoute(async (ctx) => {
+  const { csv, filename } = await adminApi.loadFeedbackCsv(ctx);
+  return new Response(csv, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}));
+route('GET', '/api/admin/audit', adminRoute(adminApi.listAudit));
+route('GET', '/api/admin/2fa/status', adminRoute(adminApi.twoFactorStatus));
+route('POST', '/api/admin/2fa/setup', adminRoute(adminApi.twoFactorSetup));
+route('POST', '/api/admin/2fa/enable', adminRoute(adminApi.twoFactorEnable));
+route('POST', '/api/admin/2fa/disable', adminRoute(adminApi.twoFactorDisable));
+
+route('POST', '/api/feedback', submitFeedback, { auth: false });
 route('POST', '/api/auth/signup', signup, { auth: false });
 route('POST', '/api/auth/login', login, { auth: false });
 route('POST', '/api/auth/logout', logout);
@@ -1026,8 +1102,8 @@ export async function handleApi(request, env) {
     return null;
   }
 
-  // CSRF guard for state-changing API requests.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+  // CSRF guard for state-changing API requests. The public feedback endpoint uses no session cookie.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback') {
     const headerOk = request.headers.get('x-requested-with') === 'FlowTeams';
     let originOk = false;
     const origin = request.headers.get('origin');

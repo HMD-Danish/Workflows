@@ -1,6 +1,17 @@
 # Changelog
 
-All changes to FlowTeams, in order. Dates are 19–20 December 2026.
+All changes to FlowTeams, in order. Dates are 19–21 December 2026.
+
+## Admin area, 2FA, feedback and credits (20–21 December 2026)
+
+- **Admin role:** `users.role` (`admin` / `user`), `users.disabled`, TOTP fields and a role snapshot on sessions. Sign-up always creates a Member; role changes end the user's sessions so the next sign-in carries the new role; disabling or forced sign-out ends sessions at once. Sign-up and `PATCH /api/me` ignore role fields. `scripts/promote-admin.mjs` promotes an existing account after confirming it exists, is idempotent and does not touch the password or other data.
+- **Promotion:** production account `danudanishhmd@gmail.com` promoted once from `user` to `admin` (password and data unchanged, sessions ended, `admin.promoted_by_migration` audit row).
+- **Admin API and UI:** `/api/admin/*` for Overview, Users, Workflows, Feedback, Audit log and 2FA. Server-side role check on every route, generic 403 for non-admins, per-IP rate limit (429). Workflows show only the last 4 characters of the webhook URL secret; full URLs and signatures are never returned. Password re-authentication for role changes, disable/enable, sign-out, URL regeneration and 2FA changes. Last enabled admin cannot be demoted or disabled. Feedback views and exports are logged; CSV export is formula-safe.
+- **2FA:** TOTP (HMAC-SHA1, 30 s, 6 digits, ±1 step) in Node and Worker; admin login asks for a code when enabled; admins without 2FA get a strong prompt after sign-in; setup/enable/disable in Settings → Admin → Security.
+- **Feedback and credits:** credits on login footer, Settings → About and app footer, with LinkedIn link and share; feedback sheet with star rating, e-mail, optional comment, honeypot and time-to-submit check; `POST /api/feedback` validates, rate-limits, stores, forwards an Adaptive Card to `FEEDBACK_WEBHOOK_URL` and retries failed forwards. `tests/feedback-test.mjs` covers local forwarding and retries.
+- **Tests:** `tests/admin-test.mjs` (65 checks) and `tests/feedback-test.mjs` (23 local checks). Live API suite passes 78/78 on local Node, preview Worker and production Worker.
+
+## Security hardening and review (20 December 2026)
 
 ## Security hardening and review (20 December 2026)
 

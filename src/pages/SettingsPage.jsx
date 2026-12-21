@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  Check, Clock, Copy, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users, X,
+  Check, ChevronRight, Clock, Copy, Info, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
@@ -9,8 +10,12 @@ import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
 import {
   Avatar, Button, ConfirmDialog, CopyButton, IconButton, Spinner,
 } from '../components/ui.jsx';
+import Credits from '../components/Credits.jsx';
+import FeedbackSheet from '../components/FeedbackSheet.jsx';
 
-function NoTeamsSettings({ onCreateTeam }) {
+function NoTeamsSettings({ onCreateTeam, user }) {
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const navigate = useNavigate();
   return (
     <div className="page-center">
       <section className="empty-hero glass">
@@ -25,6 +30,32 @@ function NoTeamsSettings({ onCreateTeam }) {
           <Button variant="primary" size="lg" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
         </div>
       </section>
+      {user?.role === 'admin' && (
+        <section className="settings-card glass admin-entry" aria-labelledby="settings-admin-title">
+          <div className="settings-card-head">
+            <span className="settings-card-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+            <div>
+              <h2 id="settings-admin-title">Admin</h2>
+              <p>Manage users, workflows, feedback and security.</p>
+            </div>
+          </div>
+          <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/admin')}>
+            <span>Open Admin</span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>
+        </section>
+      )}
+      <section className="settings-card glass no-teams-about" aria-labelledby="settings-about-title">
+        <div className="settings-card-head">
+          <span className="settings-card-icon"><Info size={19} aria-hidden="true" /></span>
+          <div>
+            <h2 id="settings-about-title">About</h2>
+            <p>FlowTeams · version 1.0.0</p>
+          </div>
+        </div>
+        <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
+      </section>
+      <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
     </div>
   );
 }
@@ -32,6 +63,7 @@ function NoTeamsSettings({ onCreateTeam }) {
 export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refreshBoot, onCreateTeam }) {
   const { user } = useApp();
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   const [settings, setSettings] = useState(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -58,6 +90,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
   const [auditsHasMore, setAuditsHasMore] = useState(false);
   const [auditsLoading, setAuditsLoading] = useState(false);
   const [auditsError, setAuditsError] = useState('');
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [auditsMoreBusy, setAuditsMoreBusy] = useState(false);
 
   const teamId = activeTeam?.id || '';
@@ -129,7 +162,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
     refreshBoot({ silent: true }).catch(() => {});
   };
 
-  if (teams.length === 0) return <NoTeamsSettings onCreateTeam={onCreateTeam} />;
+  if (teams.length === 0) return <NoTeamsSettings onCreateTeam={onCreateTeam} user={user} />;
 
   const members = settings?.members || [];
   const owners = members.filter((member) => member.role === 'Owner');
@@ -280,6 +313,21 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
       )}
 
       <div className="settings-grid">
+        {user?.role === 'admin' && (
+          <section className="settings-card glass admin-entry" aria-labelledby="settings-admin-title">
+            <div className="settings-card-head">
+              <span className="settings-card-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+              <div>
+                <h2 id="settings-admin-title">Admin</h2>
+                <p>Manage users, workflows, feedback and security.</p>
+              </div>
+            </div>
+            <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/admin')}>
+              <span>Open Admin</span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </section>
+        )}
         <section className="settings-card glass" aria-labelledby="settings-team-title">
           <div className="settings-card-head">
             <span className="settings-card-icon"><Users size={19} aria-hidden="true" /></span>
@@ -558,7 +606,20 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             )}
           </section>
         )}
+
+        <section className="settings-card glass settings-about" aria-labelledby="settings-about-title">
+          <div className="settings-card-head">
+            <span className="settings-card-icon"><Info size={19} aria-hidden="true" /></span>
+            <div>
+              <h2 id="settings-about-title">About</h2>
+              <p>FlowTeams · version 1.0.0</p>
+            </div>
+          </div>
+          <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
+        </section>
       </div>
+
+      <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
 
       <ConfirmDialog
         open={Boolean(confirm)}

@@ -1,0 +1,365 @@
+import { db, decryptSecret } from './db.js';
+import { audit } from './access.js';
+import { verifyPassword, requestIp } from './security.js';
+import { newWebhookSecret } from './ingest.js';
+import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
+
+function adminError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  error.expose = true;
+  return error;
+}
+
+function adminRow(req) {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!row || row.role !== 'admin' || row.disabled) throw adminError(403, 'You do not have permission to do that.');
+  return row;
+}
+
+function verifyAdminPassword(req) {
+  const row = adminRow(req);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!password || password.length > 200 || !verifyPassword(password, row.password_hash)) {
+    throw adminError(403, 'Your password is incorrect.');
+  }
+  return row;
+}
+
+function clampInt(value, min, max, fallback) {
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, number));
+}
+
+function likeValue(value) {
+  return `%${String(value).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`;
+}
+
+function enabledAdminCount() {
+  return db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0").get().n;
+}
+
+function publicAdminUser(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role === 'admin' ? 'admin' : 'user',
+    disabled: !!row.disabled,
+    twoFactorEnabled: !!row.totp_enabled,
+    teamCount: row.teamCount ?? 0,
+    createdAt: row.created_at ?? row.createdAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+export function getOverview(req) {
+  adminRow(req);
+  const todayStart = new Date();
+  todayStart.setUTCHours(0, 0, 0, 0);
+  const count = (sql, ...params) => db.prepare(sql).get(...params).n;
+  return {
+    users: count('SELECT COUNT(*) AS n FROM users'),
+    teams: count('SELECT COUNT(*) AS n FROM teams'),
+    channels: count('SELECT COUNT(*) AS n FROM channels'),
+    workflows: count('SELECT COUNT(*) AS n FROM workflows'),
+    alertsToday: count('SELECT COUNT(*) AS n FROM alerts WHERE created_at >= ?', todayStart.getTime()),
+    webhookFailures: count("SELECT COUNT(*) AS n FROM runs WHERE source = 'webhook' AND status_code >= 400"),
+    admins: count("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0"),
+    disabledUsers: count('SELECT COUNT(*) AS n FROM users WHERE disabled = 1'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+
+export function listUsers(req) {
+  adminRow(req);
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const limit = clampInt(req.query.limit, 1, 100, 50);
+  const offset = clampInt(req.query.offset, 0, 100000, 0);
+  let where = '';
+  const params = [];
+  if (q) {
+    where = "WHERE lower(email) LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\'";
+    params.push(likeValue(q), likeValue(q));
+  }
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM users ${where}`).get(...params).n;
+  const rows = db.prepare(`
+    SELECT u.*, (SELECT COUNT(*) FROM team_members tm WHERE tm.user_id = u.id) AS teamCount
+    FROM users u ${where.replace(/email/g, 'u.email').replace(/name/g, 'u.name')}
+    ORDER BY u.created_at DESC LIMIT ? OFFSET ?
+  `).all(...params, limit, offset);
+  return { users: rows.map(publicAdminUser), total, limit, offset };
+}
+
+export function updateUser(req) {
+  const admin = verifyAdminPassword(req);
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(String(req.params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const action = req.body?.action;
+  const ip = requestIp(req);
+
+  if (action === 'role') {
+    const role = req.body?.role === 'admin' ? 'admin' : req.body?.role === 'user' ? 'user' : '';
+    if (!role) throw adminError(400, 'Choose the admin or user role.');
+    if (target.role === 'admin' && role === 'user') {
+      if (enabledAdminCount() <= 1) throw adminError(400, 'You cannot demote the last remaining admin.');
+      if (target.id === admin.id) throw adminError(400, 'You cannot change your own admin role.');
+    }
+    if (role === 'admin' && target.disabled) throw adminError(400, 'Enable the account before making it an admin.');
+    if (target.role !== role) {
+      db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, target.id);
+      // Role changes take effect on the next sign-in; existing sessions are ended.
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+      audit(null, admin, 'admin.user.role_changed', 'user', target.id, `Changed ${target.email} from ${target.role} to ${role}`, ip);
+    }
+    return { ok: true, user: { id: target.id, role, disabled: !!target.disabled } };
+  }
+
+  if (action === 'disable') {
+    if (target.id === admin.id) throw adminError(400, 'You cannot disable your own account.');
+    if (target.role === 'admin' && enabledAdminCount() <= 1) throw adminError(400, 'You cannot disable the last remaining admin.');
+    db.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(target.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+    audit(null, admin, 'admin.user.disabled', 'user', target.id, `Disabled ${target.email}`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: true } };
+  }
+
+  if (action === 'enable') {
+    db.prepare('UPDATE users SET disabled = 0 WHERE id = ?').run(target.id);
+    audit(null, admin, 'admin.user.enabled', 'user', target.id, `Enabled ${target.email}`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: false } };
+  }
+
+  if (action === 'signout') {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+    audit(null, admin, 'admin.user.signed_out', 'user', target.id, `Forced ${target.email} to sign out`, ip);
+    return { ok: true, user: { id: target.id, role: target.role === 'admin' ? 'admin' : 'user', disabled: !!target.disabled } };
+  }
+
+  throw adminError(400, 'Choose what to do with this account.');
+}
+
+// ---------------------------------------------------------------------------
+// Workflows (never return full URLs or secrets; only the last 4 characters)
+// ---------------------------------------------------------------------------
+
+export function listWorkflows(req) {
+  adminRow(req);
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const limit = clampInt(req.query.limit, 1, 100, 50);
+  const offset = clampInt(req.query.offset, 0, 100000, 0);
+  let where = '';
+  const params = [];
+  if (q) {
+    where = "WHERE lower(w.name) LIKE ? ESCAPE '\\' OR lower(t.name) LIKE ? ESCAPE '\\' OR lower(c.name) LIKE ? ESCAPE '\\'";
+    params.push(likeValue(q), likeValue(q), likeValue(q));
+  }
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM workflows w JOIN teams t ON t.id = w.team_id JOIN channels c ON c.id = w.channel_id ${where}`).get(...params).n;
+  const rows = db.prepare(`
+    SELECT w.id, w.name, w.active, w.secret, w.require_header AS requireHeader, w.created_at AS createdAt,
+      w.updated_at AS updatedAt, w.last_run_at AS lastRunAt, t.name AS teamName, c.name AS channelName,
+      c.visibility AS channelVisibility,
+      (SELECT COUNT(*) FROM alerts a WHERE a.workflow_id = w.id) AS alertCount
+    FROM workflows w JOIN teams t ON t.id = w.team_id JOIN channels c ON c.id = w.channel_id
+    ${where} ORDER BY w.updated_at DESC LIMIT ? OFFSET ?
+  `).all(...params, limit, offset);
+  const workflows = rows.map((row) => {
+    const plain = decryptSecret(row.secret);
+    const { secret: _secret, ...rest } = row;
+    return {
+      ...rest,
+      active: !!row.active,
+      requireHeader: !!row.requireHeader,
+      secretLast4: plain ? plain.slice(-4) : '',
+    };
+  });
+  return { workflows, total, limit, offset };
+}
+
+export function toggleWorkflow(req) {
+  const admin = adminRow(req);
+  const workflow = db.prepare('SELECT * FROM workflows WHERE id = ?').get(String(req.params.id || ''));
+  if (!workflow) throw adminError(404, 'Workflow not found.');
+  const next = workflow.active ? 0 : 1;
+  db.prepare('UPDATE workflows SET active = ?, updated_at = ? WHERE id = ?').run(next, Date.now(), workflow.id);
+  audit(workflow.team_id, admin, next ? 'admin.workflow.turned_on' : 'admin.workflow.turned_off', 'workflow', workflow.id, `Admin ${next ? 'turned on' : 'turned off'} workflow "${workflow.name}"`, requestIp(req));
+  return { ok: true, workflow: { id: workflow.id, active: !!next } };
+}
+
+export function regenerateWorkflow(req) {
+  const admin = verifyAdminPassword(req);
+  const workflow = db.prepare('SELECT * FROM workflows WHERE id = ?').get(String(req.params.id || ''));
+  if (!workflow) throw adminError(404, 'Workflow not found.');
+  const { secret, stored, hash } = newWebhookSecret();
+  db.prepare('UPDATE workflows SET secret = ?, secret_hash = ?, updated_at = ? WHERE id = ?').run(stored, hash, Date.now(), workflow.id);
+  audit(workflow.team_id, admin, 'admin.workflow.url_regenerated', 'workflow', workflow.id, `Admin regenerated the webhook URL for "${workflow.name}"`, requestIp(req));
+  return { ok: true, workflow: { id: workflow.id, secretLast4: secret.slice(-4) } };
+}
+
+// ---------------------------------------------------------------------------
+// Feedback (admin access to this content is logged)
+// ---------------------------------------------------------------------------
+
+function feedbackFilter(query) {
+  const clauses = [];
+  const params = [];
+  const rating = Number(query.rating);
+  if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+    clauses.push('rating = ?');
+    params.push(rating);
+  }
+  const q = String(query.q || '').trim().slice(0, 100);
+  if (q) {
+    clauses.push("(lower(email) LIKE ? ESCAPE '\\' OR lower(comment) LIKE ? ESCAPE '\\')");
+    params.push(likeValue(q), likeValue(q));
+  }
+  const from = Number(query.from);
+  if (Number.isFinite(from) && from > 0) {
+    clauses.push('created_at >= ?');
+    params.push(from);
+  }
+  const to = Number(query.to);
+  if (Number.isFinite(to) && to > 0) {
+    clauses.push('created_at <= ?');
+    params.push(to);
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };
+}
+
+function filterSummary(query) {
+  const parts = [];
+  if (query.rating) parts.push(`rating=${query.rating}`);
+  if (query.q) parts.push('search');
+  if (query.from) parts.push('from');
+  if (query.to) parts.push('to');
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+export function listFeedback(req) {
+  const admin = adminRow(req);
+  const { where, params } = feedbackFilter(req.query || {});
+  const limit = clampInt(req.query.limit, 1, 100, 50);
+  const offset = clampInt(req.query.offset, 0, 100000, 0);
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM feedback ${where}`).get(...params).n;
+  const rows = db.prepare(`
+    SELECT id, rating, email, comment, created_at AS createdAt, delivered_at AS deliveredAt, attempts
+    FROM feedback ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?
+  `).all(...params, limit, offset);
+  audit(null, admin, 'admin.feedback.viewed', 'feedback', '', `Viewed feedback list${filterSummary(req.query || {})}`, requestIp(req));
+  return {
+    feedback: rows.map((row) => ({ ...row, delivered: !!row.deliveredAt })),
+    total, limit, offset,
+  };
+}
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  // Stop spreadsheet formula execution when a cell starts with = + - @.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function loadFeedbackCsv(req) {
+  const admin = adminRow(req);
+  const { where, params } = feedbackFilter(req.query || {});
+  const rows = db.prepare(`
+    SELECT id, rating, email, comment, created_at AS createdAt, delivered_at AS deliveredAt, attempts
+    FROM feedback ${where} ORDER BY created_at DESC LIMIT 10000
+  `).all(...params);
+  const lines = ['id,created_at_utc,rating,email,comment,delivered,attempts'];
+  for (const row of rows) {
+    lines.push([
+      csvCell(row.id),
+      csvCell(new Date(row.createdAt).toISOString()),
+      csvCell(row.rating),
+      csvCell(row.email),
+      csvCell(row.comment),
+      csvCell(row.deliveredAt ? 'yes' : 'no'),
+      csvCell(row.attempts),
+    ].join(','));
+  }
+  audit(null, admin, 'admin.feedback.exported', 'feedback', '', `Exported feedback CSV${filterSummary(req.query || {})}`, requestIp(req));
+  const date = new Date().toISOString().slice(0, 10);
+  return { csv: `${lines.join('\r\n')}\r\n`, filename: `flowteams-feedback-${date}.csv`, count: rows.length };
+}
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+export function listAudit(req) {
+  adminRow(req);
+  const category = String(req.query.category || 'all');
+  const clauses = [];
+  const params = [];
+  const categorySql = {
+    signin: "action LIKE 'auth.signin%'",
+    role: "action LIKE '%role_changed%'",
+    delete: "action LIKE '%deleted%'",
+    url: "action LIKE '%url_regenerated%'",
+    admin: "action LIKE 'admin.%'",
+  };
+  if (categorySql[category]) clauses.push(categorySql[category]);
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  if (q) {
+    clauses.push('(lower(actor_name) LIKE ? ESCAPE \'\\\' OR lower(detail) LIKE ? ESCAPE \'\\\' OR lower(action) LIKE ? ESCAPE \'\\\')');
+    params.push(likeValue(q), likeValue(q), likeValue(q));
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const limit = clampInt(req.query.limit, 1, 200, 100);
+  const offset = clampInt(req.query.offset, 0, 100000, 0);
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM audits ${where}`).get(...params).n;
+  const entries = db.prepare(`
+    SELECT id, team_id AS teamId, actor_name AS actorName, action, target_type AS targetType,
+      target_id AS targetId, detail, ip, created_at AS createdAt
+    FROM audits ${where} ORDER BY id DESC LIMIT ? OFFSET ?
+  `).all(...params, limit, offset);
+  return { entries, total, limit, offset };
+}
+
+// ---------------------------------------------------------------------------
+// Two-factor authentication (TOTP) for admins
+// ---------------------------------------------------------------------------
+
+export function twoFactorStatus(req) {
+  const row = adminRow(req);
+  return { enabled: !!row.totp_enabled };
+}
+
+export function twoFactorSetup(req) {
+  const row = verifyAdminPassword(req);
+  if (row.totp_enabled) throw adminError(400, 'Two-factor authentication is already on. Disable it first to set a new key.');
+  const secret = generateTotpSecret();
+  db.prepare("UPDATE users SET totp_pending = ?, totp_secret = '' WHERE id = ?").run(secret, row.id);
+  audit(null, row, 'admin.2fa.setup_started', 'user', row.id, 'Started two-factor authentication setup', requestIp(req));
+  return { secret, otpauthUrl: otpauthUrl(row.email, secret) };
+}
+
+export function twoFactorEnable(req) {
+  const row = adminRow(req);
+  const fresh = db.prepare('SELECT totp_pending, totp_enabled FROM users WHERE id = ?').get(row.id);
+  if (fresh?.totp_enabled) throw adminError(400, 'Two-factor authentication is already on.');
+  if (!fresh?.totp_pending) throw adminError(400, 'Start two-factor authentication setup first.');
+  const code = String(req.body?.code || '').trim();
+  if (!verifyTotp(fresh.totp_pending, code)) throw adminError(400, 'That code is not valid. Check your authenticator app and try again.');
+  db.prepare("UPDATE users SET totp_secret = totp_pending, totp_pending = '', totp_enabled = 1 WHERE id = ?").run(row.id);
+  audit(null, row, 'admin.2fa.enabled', 'user', row.id, 'Turned on two-factor authentication', requestIp(req));
+  return { ok: true, enabled: true };
+}
+
+export function twoFactorDisable(req) {
+  const row = verifyAdminPassword(req);
+  if (!row.totp_enabled) throw adminError(400, 'Two-factor authentication is not on.');
+  const code = String(req.body?.code || '').trim();
+  if (!verifyTotp(row.totp_secret, code)) throw adminError(400, 'That code is not valid. Check your authenticator app and try again.');
+  db.prepare("UPDATE users SET totp_secret = '', totp_pending = '', totp_enabled = 0 WHERE id = ?").run(row.id);
+  audit(null, row, 'admin.2fa.disabled', 'user', row.id, 'Turned off two-factor authentication', requestIp(req));
+  return { ok: true, enabled: false };
+}

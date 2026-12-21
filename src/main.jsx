@@ -9,6 +9,8 @@ import './styles/base.css';
 import './styles/auth.css';
 import './styles/app.css';
 import './styles/cards.css';
+import './styles/feedback.css';
+import './styles/admin.css';
 
 // Specular edge light: every frosted panel tracks the pointer with CSS variables.
 if (typeof window !== 'undefined') {

@@ -21,6 +21,9 @@ import {
   verifyWebhookHeader, verifyWebhookSecret, webhookIpLocked,
 } from './ingest.js';
 import { attachRealtime, broadcastChannel, broadcastTeam, broadcastTeams, closeRealtime, connectionCount } from './realtime.js';
+import { processFeedback, retryPendingFeedback } from './feedback.js';
+import * as adminApi from './admin.js';
+import { verifyTotp } from './totp.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -251,6 +254,8 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // Public feedback endpoint: no session cookie is used, so CSRF does not apply.
+  if (req.path === '/feedback') return next();
   const headerOk = req.get('x-requested-with') === 'FlowTeams';
   let originOk = false;
   const origin = req.get('origin');
@@ -284,6 +289,49 @@ const authLimiter = rateLimit({
 });
 app.use('/api', apiLimiter);
 
+// Public feedback relay: validate, rate-limit, store, forward to FEEDBACK_WEBHOOK_URL.
+app.post('/api/feedback', async (req, res) => {
+  const result = await processFeedback({ body: req.body, ip: requestIp(req) });
+  res.set('Cache-Control', 'no-store');
+  if (result.status === 429 && result.retryAfter) res.set('Retry-After', String(result.retryAfter));
+  res.status(result.status).json(result.body);
+});
+
+// Admin area. Every route is checked against the session role and the database role on the
+// server; non-admins get a generic 403 and no admin data. Requests are rate limited.
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.ADMIN_RATE_LIMIT) > 0 ? Number(process.env.ADMIN_RATE_LIMIT) : 180,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many admin requests. Please wait a moment and try again.' },
+});
+function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: errorMessages.auth });
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'You do not have permission to do that.' });
+  res.set('Cache-Control', 'no-store');
+  return next();
+}
+app.use('/api/admin', adminLimiter, requireAdmin);
+app.get('/api/admin/overview', (req, res) => res.json(adminApi.getOverview(req)));
+app.get('/api/admin/users', (req, res) => res.json(adminApi.listUsers(req)));
+app.patch('/api/admin/users/:id', (req, res) => res.json(adminApi.updateUser(req)));
+app.get('/api/admin/workflows', (req, res) => res.json(adminApi.listWorkflows(req)));
+app.post('/api/admin/workflows/:id/toggle', (req, res) => res.json(adminApi.toggleWorkflow(req)));
+app.post('/api/admin/workflows/:id/regenerate', (req, res) => res.json(adminApi.regenerateWorkflow(req)));
+app.get('/api/admin/feedback', (req, res) => res.json(adminApi.listFeedback(req)));
+app.get('/api/admin/feedback.csv', (req, res) => {
+  const { csv, filename } = adminApi.loadFeedbackCsv(req);
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(csv);
+});
+app.get('/api/admin/audit', (req, res) => res.json(adminApi.listAudit(req)));
+app.get('/api/admin/2fa/status', (req, res) => res.json(adminApi.twoFactorStatus(req)));
+app.post('/api/admin/2fa/setup', (req, res) => res.json(adminApi.twoFactorSetup(req)));
+app.post('/api/admin/2fa/enable', (req, res) => res.json(adminApi.twoFactorEnable(req)));
+app.post('/api/admin/2fa/disable', (req, res) => res.json(adminApi.twoFactorDisable(req)));
+
 function requireAuth(req, res, next) {
   if (!req.user) return res.status(401).json({ error: errorMessages.auth });
   return next();
@@ -294,7 +342,14 @@ function requireAuth(req, res, next) {
 // ---------------------------------------------------------------------------
 
 function userOut(user) {
-  return { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    createdAt: user.createdAt,
+    role: user.role === 'admin' ? 'admin' : 'user',
+    twoFactorEnabled: Boolean(user.twoFactorEnabled ?? user.totp_enabled),
+  };
 }
 
 // Failed sign-in lockout with backoff. Keyed by IP + e-mail hash; expires after 15 minutes.
@@ -347,9 +402,10 @@ app.post('/api/auth/signup', authLimiter, (req, res) => {
     }
     throw error;
   }
-  createSession(req, res, id);
+  // Sign-up always creates a normal user session, never an admin.
+  createSession(req, res, id, 'user');
   audit(null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(req));
-  res.status(201).json({ user: { id, email, name, createdAt: now } });
+  res.status(201).json({ user: userOut({ id, email, name, createdAt: now, role: 'user' }) });
 });
 
 app.post('/api/auth/login', authLimiter, (req, res) => {
@@ -365,9 +421,20 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
     noteLoginFailure(key);
     throw httpError(401, 'Email or password is incorrect.');
   }
+  if (user.disabled) throw httpError(403, 'This account has been disabled.');
+  if (user.role === 'admin' && user.totp_enabled) {
+    const totp = typeof req.body?.totp === 'string' ? req.body.totp.trim() : '';
+    if (!totp) {
+      return res.status(401).json({ error: 'Enter the 6-digit code from your authenticator app.', twoFactorRequired: true });
+    }
+    if (!verifyTotp(user.totp_secret, totp)) {
+      noteLoginFailure(key);
+      return res.status(401).json({ error: 'The authenticator code is incorrect.', twoFactorRequired: true });
+    }
+  }
   loginFailures.delete(key);
-  createSession(req, res, user.id);
-  audit(null, user, 'auth.signin', 'user', user.id, 'Signed in', requestIp(req));
+  createSession(req, res, user.id, user.role === 'admin' ? 'admin' : 'user');
+  audit(null, user, 'auth.signin', 'user', user.id, user.role === 'admin' ? 'Signed in as admin' : 'Signed in', requestIp(req));
   res.json({ user: userOut(user) });
 });
 
@@ -447,7 +514,7 @@ app.post('/api/me/password', requireAuth, authLimiter, (req, res) => {
   if (!row || !verifyPassword(current, row.password_hash)) throw httpError(400, 'Your current password is incorrect.');
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), req.user.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.user.id);
-  createSession(req, res, req.user.id);
+  createSession(req, res, req.user.id, req.user.role === 'admin' ? 'admin' : 'user');
   res.json({ ok: true });
 });
 
@@ -1069,6 +1136,14 @@ if (process.env.NODE_ENV !== 'test') {
   attachRealtime(server);
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 70000;
+
+  // Retry feedback forwards that failed while the webhook was unreachable.
+  const feedbackRetryMs = Number(process.env.FEEDBACK_RETRY_MS) > 0 ? Number(process.env.FEEDBACK_RETRY_MS) : 60000;
+  const feedbackRetryTimer = setInterval(() => {
+    retryPendingFeedback(3).catch(() => {});
+  }, feedbackRetryMs);
+  feedbackRetryTimer.unref?.();
+  retryPendingFeedback(5).catch(() => {});
 
   const shutdown = (signal) => {
     console.log(`FlowTeams received ${signal}. Closing.`);

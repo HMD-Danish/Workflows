@@ -26,16 +26,17 @@ function isHttps(request) {
   }
 }
 
-export async function createSession(env, request, userId) {
+export async function createSession(env, request, userId, role = 'user') {
   const token = newToken(32);
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
   const tokenHash = await sha256(token);
+  const sessionRole = role === 'admin' ? 'admin' : 'user';
   // Session rotation: remove any session token the browser already had.
   const previous = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE];
   if (previous) await run(env, 'DELETE FROM sessions WHERE token_hash = ?', await sha256(previous));
   await run(env, 'DELETE FROM sessions WHERE expires_at < ?', now);
-  await run(env, 'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', tokenHash, userId, now, expiresAt);
+  await run(env, 'INSERT INTO sessions (token_hash, user_id, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', tokenHash, userId, sessionRole, now, expiresAt);
   const parts = [
     `${SESSION_COOKIE}=${token}`,
     'Path=/',
@@ -53,7 +54,8 @@ export async function userFromRequest(env, request) {
   if (!token) return null;
   const tokenHash = await sha256(token);
   const row = await one(env, `
-    SELECT u.id, u.email, u.name, u.created_at AS createdAt, s.expires_at AS expiresAt
+    SELECT u.id, u.email, u.name, u.created_at AS createdAt, u.role AS userRole, u.disabled AS userDisabled,
+      u.totp_enabled AS totpEnabled, s.role AS sessionRole, s.expires_at AS expiresAt
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
   `, tokenHash);
@@ -62,7 +64,20 @@ export async function userFromRequest(env, request) {
     await run(env, 'DELETE FROM sessions WHERE token_hash = ?', tokenHash);
     return null;
   }
-  return { id: row.id, email: row.email, name: row.name, createdAt: row.createdAt };
+  if (row.userDisabled) {
+    await run(env, 'DELETE FROM sessions WHERE token_hash = ?', tokenHash);
+    return null;
+  }
+  // A session carries the role it was created with. A role change requires a fresh sign-in.
+  if ((row.userRole || 'user') !== (row.sessionRole || 'user')) {
+    await run(env, 'DELETE FROM sessions WHERE token_hash = ?', tokenHash);
+    return null;
+  }
+  return {
+    id: row.id, email: row.email, name: row.name, createdAt: row.createdAt,
+    role: row.userRole === 'admin' ? 'admin' : 'user',
+    twoFactorEnabled: !!row.totpEnabled,
+  };
 }
 
 export async function destroySession(env, request) {

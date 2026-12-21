@@ -9,6 +9,8 @@ import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, ThemeToggle } from '../components/ui.jsx';
 import StoryPlayer from '../components/StoryPlayer.jsx';
+import Credits from '../components/Credits.jsx';
+import FeedbackSheet from '../components/FeedbackSheet.jsx';
 
 export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const { status, signIn, signUp, refreshBoot } = useApp();
@@ -22,8 +24,11 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [totp, setTotp] = useState('');
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const errorRef = useRef(null);
   const isCreate = mode === 'create';
 
@@ -40,6 +45,8 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
     setMode(nextMode);
     setError('');
     setShowPassword(false);
+    setTotp('');
+    setTwoFactorRequired(false);
   };
 
   const handleSubmit = async (event) => {
@@ -63,13 +70,17 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
       setError('Your password must have at least 8 characters.');
       return;
     }
+    if (!isCreate && twoFactorRequired && !/^\d{6}$/.test(totp.trim())) {
+      setError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
 
     setBusy(true);
     try {
       if (isCreate) {
         await signUp(name, cleanEmail, password);
       } else {
-        await signIn(cleanEmail, password);
+        await signIn(cleanEmail, password, totp.trim());
       }
 
       if (joinToken) {
@@ -87,6 +98,10 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
       }
       navigate(joinToken ? '/app/alerts' : next, { replace: true });
     } catch (failure) {
+      if (failure?.data?.twoFactorRequired) {
+        setTwoFactorRequired(true);
+        setTotp('');
+      }
       setError(errorText(failure, 'We could not complete that request. Please try again.'));
     } finally {
       setBusy(false);
@@ -227,6 +242,33 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               </div>
             </div>
 
+            {!isCreate && twoFactorRequired && (
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="field-label" htmlFor="auth-totp">Authenticator code</label>
+                  <span className="field-hint">6 digits</span>
+                </div>
+                <div className="input-shell">
+                  <Lock size={17} aria-hidden="true" />
+                  <input
+                    id="auth-totp"
+                    name="totp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
+                    placeholder="123456"
+                    value={totp}
+                    onChange={(event) => { setTotp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
+                    disabled={busy}
+                    maxLength={6}
+                    autoCapitalize="none"
+                    spellCheck="false"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className={cx('form-error-slot', error && 'has-error')} aria-live="assertive">
               {error && (
                 <div className="form-error" role="alert" ref={errorRef} tabIndex={-1}>
@@ -259,11 +301,16 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
         <StoryPlayer />
       </main>
 
-      <footer className="auth-foot">
-        <span>FlowTeams</span>
-        <span className="auth-foot-dot" aria-hidden="true">•</span>
-        <span>Channels and webhook alerts only. No noise.</span>
+      <footer className="auth-foot auth-foot-credits">
+        <span className="auth-foot-tag">FlowTeams <span className="auth-foot-dot" aria-hidden="true">•</span> Channels and webhook alerts only. No noise.</span>
+        <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
       </footer>
+
+      <FeedbackSheet
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        defaultEmail={email.trim()}
+      />
     </div>
   );
 }

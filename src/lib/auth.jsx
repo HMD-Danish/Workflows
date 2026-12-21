@@ -35,8 +35,10 @@ export function AppProvider({ children }) {
     refreshBoot().catch(() => {});
   }, [refreshBoot]);
 
-  const signIn = useCallback(async (email, password) => {
-    const data = await api('/auth/login', { method: 'POST', body: { email, password } });
+  const signIn = useCallback(async (email, password, totp) => {
+    const body = { email, password };
+    if (totp) body.totp = totp;
+    const data = await api('/auth/login', { method: 'POST', body });
     await refreshBoot();
     return data.user;
   }, [refreshBoot]);

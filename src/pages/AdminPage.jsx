@@ -1,0 +1,1046 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle, Check, Clock, Download, KeyRound, LayoutDashboard, Lock, MessageSquare, Power,
+  RefreshCw, ScrollText, Search, ShieldCheck, Star, UserCheck, UserX, Users, Workflow as WorkflowIcon, X,
+} from 'lucide-react';
+import { api } from '../lib/api.js';
+import { useApp } from '../lib/auth.jsx';
+import { useToast } from '../lib/context.jsx';
+import { cx, errorText, formatDateTime } from '../lib/utils.js';
+import { Button, Spinner } from '../components/ui.jsx';
+
+const TABS = [
+  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'users', label: 'Users', icon: Users },
+  { key: 'workflows', label: 'Workflows', icon: WorkflowIcon },
+  { key: 'feedback', label: 'Feedback', icon: MessageSquare },
+  { key: 'audit', label: 'Audit log', icon: ScrollText },
+  { key: 'security', label: 'Security', icon: ShieldCheck },
+];
+
+const ROLE_LABEL = { admin: 'Admin', user: 'Member' };
+
+function Sheet({ open, onClose, title, subtitle, children }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape') onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div
+      className="admin-sheet-backdrop"
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}
+    >
+      <div className="admin-sheet glass" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="admin-sheet-grab" aria-hidden="true" />
+        <div className="admin-sheet-head">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <button type="button" className="admin-sheet-close" onClick={onClose} aria-label="Close">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DoneMark({ label = 'Done' }) {
+  return (
+    <span className="admin-done" role="status">
+      <span className="admin-check" aria-hidden="true"><Check size={22} strokeWidth={3} /></span>
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function EmptyRow({ colSpan, children }) {
+  return (
+    <tr className="admin-empty-row">
+      <td colSpan={colSpan}>{children}</td>
+    </tr>
+  );
+}
+
+function LoadError({ message, onRetry }) {
+  return (
+    <div className="admin-error" role="alert">
+      <AlertTriangle size={16} aria-hidden="true" />
+      <span>{message}</span>
+      {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+function OverviewPanel() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setData(await api('/admin/overview'));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load the overview.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading && !data) {
+    return <div className="admin-loading" role="status"><Spinner size={18} /> Loading overview…</div>;
+  }
+  if (error && !data) return <LoadError message={error} onRetry={load} />;
+
+  const cards = [
+    { key: 'users', label: 'Users', value: data.users, hint: `${data.admins} admin${data.admins === 1 ? '' : 's'} · ${data.disabledUsers} disabled` },
+    { key: 'teams', label: 'Teams', value: data.teams, hint: 'Across all accounts' },
+    { key: 'channels', label: 'Channels', value: data.channels, hint: 'Public and private' },
+    { key: 'workflows', label: 'Workflows', value: data.workflows, hint: 'Incoming webhooks' },
+    { key: 'alertsToday', label: 'Alerts today', value: data.alertsToday, hint: 'Since 00:00 UTC' },
+    { key: 'webhookFailures', label: 'Webhook failures', value: data.webhookFailures, hint: 'Rejected or failed runs' },
+  ];
+
+  return (
+    <div className="admin-overview">
+      <div className="admin-overview-head">
+        <p className="admin-note"><ShieldCheck size={15} aria-hidden="true" /> Overview counts only. It shows no private message or alert content.</p>
+        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button>
+      </div>
+      {error && <LoadError message={error} onRetry={load} />}
+      <div className="admin-stat-grid">
+        {cards.map((card) => (
+          <section key={card.key} className="admin-stat glass" aria-label={card.label}>
+            <span className="admin-stat-label">{card.label}</span>
+            <strong className="admin-stat-value">{Number(card.value || 0).toLocaleString()}</strong>
+            <span className="admin-stat-hint">{card.hint}</span>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+
+function UsersPanel() {
+  const { refreshBoot, user: me } = useApp();
+  const { toast } = useToast();
+  const [q, setQ] = useState('');
+  const [data, setData] = useState({ users: [], total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const [roleChoice, setRoleChoice] = useState('user');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sheetError, setSheetError] = useState('');
+  const [done, setDone] = useState(false);
+
+  const load = useCallback(async (search) => {
+    setError('');
+    try {
+      const result = await api(`/admin/users?limit=100&q=${encodeURIComponent(search)}`);
+      setData(result);
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load users.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { load(q.trim()); }, 220);
+    return () => clearTimeout(timer);
+  }, [q, load]);
+
+  const openSheet = (kind, target) => {
+    setSheet({ kind, target });
+    setRoleChoice(target.role === 'admin' ? 'admin' : 'user');
+    setPassword('');
+    setSheetError('');
+    setDone(false);
+  };
+
+  const closeSheet = () => {
+    if (busy) return;
+    setSheet(null);
+    setDone(false);
+  };
+
+  const submit = async () => {
+    if (!sheet) return;
+    if (!password) {
+      setSheetError('Enter your password to confirm this change.');
+      return;
+    }
+    setBusy(true);
+    setSheetError('');
+    try {
+      const { kind, target } = sheet;
+      if (kind === 'role') {
+        await api(`/admin/users/${target.id}`, { method: 'PATCH', body: { action: 'role', role: roleChoice, password } });
+      } else {
+        await api(`/admin/users/${target.id}`, { method: 'PATCH', body: { action: kind, password } });
+      }
+      setDone(true);
+      const messages = {
+        role: `${target.name} is now ${ROLE_LABEL[roleChoice]}. Their next sign-in uses the new role.`,
+        disable: `${target.name} is disabled and signed out.`,
+        enable: `${target.name} is enabled again.`,
+        signout: `${target.name} was signed out on all browsers.`,
+      };
+      toast(messages[kind], 'success');
+      await load(q.trim());
+      if (target.id === me?.id && kind === 'signout') refreshBoot().catch(() => {});
+      setTimeout(() => { setSheet(null); setDone(false); }, 950);
+    } catch (failure) {
+      setSheetError(errorText(failure, 'That change could not be saved.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sheetTitles = {
+    role: ['Change role', sheet?.target ? `${sheet.target.name} · ${sheet.target.email}` : ''],
+    disable: ['Disable account', sheet?.target ? `Disable ${sheet.target.name}?` : ''],
+    enable: ['Enable account', sheet?.target ? `Enable ${sheet.target.name}?` : ''],
+    signout: ['Force sign-out', sheet?.target ? `Sign out ${sheet.target.name} everywhere?` : ''],
+  };
+  const sheetLabels = { role: 'Save role', disable: 'Disable account', enable: 'Enable account', signout: 'Force sign-out' };
+  const sheetDescriptions = {
+    disable: 'The account cannot sign in, and all active sessions end. Teams and data stay in place.',
+    enable: 'The account can sign in again.',
+    signout: 'All active sessions for this account end now.',
+    role: 'Role changes need your password. The user must sign in again to get the new role.',
+  };
+
+  return (
+    <div className="admin-panel-inner">
+      <div className="admin-toolbar">
+        <label className="admin-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search by name or email"
+            aria-label="Search users"
+            maxLength={100}
+          />
+        </label>
+        <span className="admin-count">{data.total} user{data.total === 1 ? '' : 's'}</span>
+      </div>
+      {error && <LoadError message={error} onRetry={() => load(q.trim())} />}
+      <div className="admin-table-wrap glass">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>2FA</th>
+              <th>Teams</th>
+              <th className="admin-col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && data.users.length === 0 ? (
+              <EmptyRow colSpan={6}><span className="admin-loading"><Spinner size={17} /> Loading users…</span></EmptyRow>
+            ) : data.users.length === 0 ? (
+              <EmptyRow colSpan={6}>No users match this search.</EmptyRow>
+            ) : data.users.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <div className="admin-user-cell">
+                    <strong>{row.name}</strong>
+                    <span>{row.email}</span>
+                  </div>
+                </td>
+                <td><span className={cx('admin-pill', row.role === 'admin' ? 'is-admin' : 'is-member')}>{ROLE_LABEL[row.role]}</span></td>
+                <td><span className={cx('admin-pill', row.disabled ? 'is-off' : 'is-on')}>{row.disabled ? 'Disabled' : 'Active'}</span></td>
+                <td>{row.twoFactorEnabled ? <span className="admin-pill is-on">On</span> : <span className="admin-muted">Off</span>}</td>
+                <td>{row.teamCount}</td>
+                <td className="admin-col-actions">
+                  <div className="admin-row-actions">
+                    <button type="button" className="admin-action-btn" onClick={() => openSheet('role', row)}>
+                      <KeyRound size={14} aria-hidden="true" /> Role
+                    </button>
+                    {row.disabled ? (
+                      <button type="button" className="admin-action-btn" onClick={() => openSheet('enable', row)}>
+                        <UserCheck size={14} aria-hidden="true" /> Enable
+                      </button>
+                    ) : (
+                      <button type="button" className="admin-action-btn is-danger" onClick={() => openSheet('disable', row)}>
+                        <UserX size={14} aria-hidden="true" /> Disable
+                      </button>
+                    )}
+                    <button type="button" className="admin-action-btn" onClick={() => openSheet('signout', row)}>
+                      <Power size={14} aria-hidden="true" /> Sign out
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="admin-note"><Lock size={14} aria-hidden="true" /> Role changes, disabling and sign-out need your password again. An admin cannot remove or demote the last admin.</p>
+
+      <Sheet
+        open={Boolean(sheet)}
+        onClose={closeSheet}
+        title={sheetTitles[sheet?.kind]?.[0] || ''}
+        subtitle={sheetTitles[sheet?.kind]?.[1] || ''}
+      >
+        {sheet && (
+          <div className="admin-sheet-body">
+            <p className="admin-sheet-copy">{sheetDescriptions[sheet.kind]}</p>
+            {sheet.kind === 'role' && (
+              <div className="admin-role-pick" role="radiogroup" aria-label="Role">
+                {['user', 'admin'].map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    role="radio"
+                    aria-checked={roleChoice === role}
+                    className={cx('admin-role-option', roleChoice === role && 'is-active')}
+                    onClick={() => setRoleChoice(role)}
+                    disabled={busy || done}
+                  >
+                    <strong>{ROLE_LABEL[role]}</strong>
+                    <span>{role === 'admin' ? 'Can open the Admin area and manage the whole workspace.' : 'Uses teams, channels and workflows.'}</span>
+                    <span className="admin-role-radio" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+            <label className="admin-field">
+              <span>Your password</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => { setPassword(event.target.value); if (sheetError) setSheetError(''); }}
+                autoComplete="current-password"
+                placeholder="Enter your password to confirm"
+                disabled={busy || done}
+                maxLength={200}
+              />
+            </label>
+            {sheetError && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{sheetError}</span></div>}
+            <div className="admin-sheet-actions">
+              {done ? <DoneMark label="Saved" /> : (
+                <>
+                  <Button variant="secondary" onClick={closeSheet} disabled={busy}>Cancel</Button>
+                  <Button variant={sheet.kind === 'disable' || sheet.kind === 'signout' ? 'danger' : 'primary'} loading={busy} onClick={submit}>
+                    {sheetLabels[sheet.kind]}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </Sheet>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workflows
+// ---------------------------------------------------------------------------
+
+function WorkflowsPanel() {
+  const { toast } = useToast();
+  const [q, setQ] = useState('');
+  const [data, setData] = useState({ workflows: [], total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const [password, setPassword] = useState('');
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetError, setSheetError] = useState('');
+  const [done, setDone] = useState(false);
+
+  const load = useCallback(async (search) => {
+    setError('');
+    try {
+      setData(await api(`/admin/workflows?limit=100&q=${encodeURIComponent(search)}`));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load workflows.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { load(q.trim()); }, 220);
+    return () => clearTimeout(timer);
+  }, [q, load]);
+
+  const toggle = async (workflow) => {
+    setBusyId(workflow.id);
+    setError('');
+    try {
+      const result = await api(`/admin/workflows/${workflow.id}/toggle`, { method: 'POST', body: {} });
+      toast(`Workflow "${workflow.name}" is now ${result.workflow.active ? 'on' : 'off'}.`, 'success');
+      await load(q.trim());
+    } catch (failure) {
+      setError(errorText(failure, 'Could not change the workflow.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const openRegenerate = (workflow) => {
+    setSheet(workflow);
+    setPassword('');
+    setSheetError('');
+    setDone(false);
+  };
+
+  const regenerate = async () => {
+    if (!password) {
+      setSheetError('Enter your password to regenerate the URL.');
+      return;
+    }
+    setSheetBusy(true);
+    setSheetError('');
+    try {
+      const result = await api(`/admin/workflows/${sheet.id}/regenerate`, { method: 'POST', body: { password } });
+      setDone(true);
+      toast(`A new webhook URL is active. It ends in ${result.workflow.secretLast4}.`, 'success');
+      await load(q.trim());
+      setTimeout(() => { setSheet(null); setDone(false); }, 950);
+    } catch (failure) {
+      setSheetError(errorText(failure, 'Could not regenerate the URL.'));
+    } finally {
+      setSheetBusy(false);
+    }
+  };
+
+  return (
+    <div className="admin-panel-inner">
+      <div className="admin-toolbar">
+        <label className="admin-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search workflows, teams or channels"
+            aria-label="Search workflows"
+            maxLength={100}
+          />
+        </label>
+        <span className="admin-count">{data.total} workflow{data.total === 1 ? '' : 's'}</span>
+      </div>
+      {error && <LoadError message={error} onRetry={() => load(q.trim())} />}
+      <div className="admin-table-wrap glass">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Workflow</th>
+              <th>Team / channel</th>
+              <th>Status</th>
+              <th>Webhook URL ends in</th>
+              <th>Alerts</th>
+              <th className="admin-col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && data.workflows.length === 0 ? (
+              <EmptyRow colSpan={6}><span className="admin-loading"><Spinner size={17} /> Loading workflows…</span></EmptyRow>
+            ) : data.workflows.length === 0 ? (
+              <EmptyRow colSpan={6}>No workflows match this search.</EmptyRow>
+            ) : data.workflows.map((workflow) => (
+              <tr key={workflow.id}>
+                <td>
+                  <div className="admin-user-cell">
+                    <strong>{workflow.name}</strong>
+                    <span>{workflow.requireHeader ? 'Header secret required' : 'URL secret only'}</span>
+                  </div>
+                </td>
+                <td>
+                  <div className="admin-user-cell">
+                    <strong>{workflow.teamName}</strong>
+                    <span>{workflow.channelName} · {workflow.channelVisibility === 'private' ? 'Private' : 'Public'}</span>
+                  </div>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className={cx('admin-toggle', workflow.active && 'is-on')}
+                    role="switch"
+                    aria-checked={workflow.active}
+                    aria-label={`Turn ${workflow.name} ${workflow.active ? 'off' : 'on'}`}
+                    onClick={() => toggle(workflow)}
+                    disabled={busyId === workflow.id}
+                  >
+                    <span className="admin-toggle-knob" aria-hidden="true" />
+                  </button>
+                  <span className="admin-toggle-label">{workflow.active ? 'On' : 'Off'}</span>
+                </td>
+                <td><code className="admin-secret-tail">•••• {workflow.secretLast4 || '????'}</code></td>
+                <td>{workflow.alertCount}</td>
+                <td className="admin-col-actions">
+                  <div className="admin-row-actions">
+                    <button type="button" className="admin-action-btn is-danger" onClick={() => openRegenerate(workflow)}>
+                      <RefreshCw size={14} aria-hidden="true" /> Regenerate URL
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="admin-note"><Lock size={14} aria-hidden="true" /> FlowTeams never shows full webhook URLs or signatures in the Admin area. Only the last 4 characters appear. A regenerated URL replaces the old URL at once.</p>
+
+      <Sheet
+        open={Boolean(sheet)}
+        onClose={() => { if (!sheetBusy) { setSheet(null); setDone(false); } }}
+        title="Regenerate webhook URL"
+        subtitle={sheet ? `${sheet.name} · ${sheet.teamName}` : ''}
+      >
+        {sheet && (
+          <div className="admin-sheet-body">
+            <p className="admin-sheet-copy">The old URL stops working at once. The current URL ends in <code className="admin-secret-tail">•••• {sheet.secretLast4 || '????'}</code>. Team owners can copy the new URL from their workflow page.</p>
+            <label className="admin-field">
+              <span>Your password</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => { setPassword(event.target.value); if (sheetError) setSheetError(''); }}
+                autoComplete="current-password"
+                placeholder="Enter your password to confirm"
+                disabled={sheetBusy || done}
+                maxLength={200}
+              />
+            </label>
+            {sheetError && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{sheetError}</span></div>}
+            <div className="admin-sheet-actions">
+              {done ? <DoneMark label="New URL active" /> : (
+                <>
+                  <Button variant="secondary" onClick={() => { setSheet(null); setDone(false); }} disabled={sheetBusy}>Cancel</Button>
+                  <Button variant="danger" loading={sheetBusy} onClick={regenerate}>Regenerate URL</Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </Sheet>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Feedback
+// ---------------------------------------------------------------------------
+
+function FeedbackPanel() {
+  const [rating, setRating] = useState('');
+  const [q, setQ] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [data, setData] = useState({ feedback: [], total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const queryString = useCallback(() => {
+    const params = new URLSearchParams();
+    if (rating) params.set('rating', rating);
+    if (q.trim()) params.set('q', q.trim());
+    if (fromDate) params.set('from', String(new Date(`${fromDate}T00:00:00`).getTime()));
+    if (toDate) params.set('to', String(new Date(`${toDate}T23:59:59.999`).getTime()));
+    return params.toString();
+  }, [rating, q, fromDate, toDate]);
+
+  const load = useCallback(async (qs) => {
+    setError('');
+    try {
+      setData(await api(`/admin/feedback?limit=100&${qs}`));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load feedback.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { load(queryString()); }, 250);
+    return () => clearTimeout(timer);
+  }, [queryString, load]);
+
+  const exportCsv = async () => {
+    setExporting(true);
+    setError('');
+    try {
+      const qs = queryString();
+      const response = await fetch(`/api/admin/feedback.csv${qs ? `?${qs}` : ''}`, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Could not export feedback.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `flowteams-feedback-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (failure) {
+      setError(errorText(failure, 'Could not export feedback.'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="admin-panel-inner">
+      <div className="admin-toolbar admin-toolbar-wrap">
+        <label className="admin-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search email or comment"
+            aria-label="Search feedback"
+            maxLength={100}
+          />
+        </label>
+        <label className="admin-filter">
+          <span>Rating</span>
+          <select value={rating} onChange={(event) => setRating(event.target.value)} aria-label="Filter by rating">
+            <option value="">All</option>
+            {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} star{value === 1 ? '' : 's'}</option>)}
+          </select>
+        </label>
+        <label className="admin-filter">
+          <span>From</span>
+          <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} aria-label="From date" />
+        </label>
+        <label className="admin-filter">
+          <span>To</span>
+          <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} aria-label="To date" />
+        </label>
+        <div className="admin-toolbar-end">
+          <span className="admin-count">{data.total} entr{data.total === 1 ? 'y' : 'ies'}</span>
+          <Button variant="secondary" size="sm" icon={Download} loading={exporting} onClick={exportCsv}>Export CSV</Button>
+        </div>
+      </div>
+      {error && <LoadError message={error} onRetry={() => load(queryString())} />}
+      <div className="admin-table-wrap glass">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Rating</th>
+              <th>Email</th>
+              <th>Comment</th>
+              <th>Time</th>
+              <th>Delivery</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && data.feedback.length === 0 ? (
+              <EmptyRow colSpan={5}><span className="admin-loading"><Spinner size={17} /> Loading feedback…</span></EmptyRow>
+            ) : data.feedback.length === 0 ? (
+              <EmptyRow colSpan={5}>No feedback matches these filters.</EmptyRow>
+            ) : data.feedback.map((entry) => (
+              <tr key={entry.id}>
+                <td>
+                  <span className="admin-stars" aria-label={`${entry.rating} out of 5 stars`}>
+                    <Star size={14} aria-hidden="true" />
+                    <strong>{entry.rating}/5</strong>
+                  </span>
+                </td>
+                <td>{entry.email}</td>
+                <td className="admin-comment-cell">{entry.comment || <span className="admin-muted">No comment</span>}</td>
+                <td className="admin-nowrap">{formatDateTime(entry.createdAt)}</td>
+                <td><span className={cx('admin-pill', entry.delivered ? 'is-on' : 'is-warn')}>{entry.delivered ? 'Delivered' : 'Not delivered'}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="admin-note"><ShieldCheck size={14} aria-hidden="true" /> Viewing and exporting feedback is recorded in the audit log. Use this content only to follow up on feedback.</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+const AUDIT_CATEGORIES = [
+  { key: 'all', label: 'All' },
+  { key: 'signin', label: 'Sign-ins' },
+  { key: 'role', label: 'Role changes' },
+  { key: 'delete', label: 'Deletes' },
+  { key: 'url', label: 'URL regenerations' },
+  { key: 'admin', label: 'Admin actions' },
+];
+
+function AuditPanel() {
+  const [category, setCategory] = useState('all');
+  const [q, setQ] = useState('');
+  const [data, setData] = useState({ entries: [], total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async (cat, search) => {
+    setError('');
+    try {
+      const params = new URLSearchParams({ limit: '200', category: cat });
+      if (search.trim()) params.set('q', search.trim());
+      setData(await api(`/admin/audit?${params.toString()}`));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load the audit log.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { load(category, q); }, 200);
+    return () => clearTimeout(timer);
+  }, [category, q, load]);
+
+  return (
+    <div className="admin-panel-inner">
+      <div className="admin-toolbar admin-toolbar-wrap">
+        <div className="admin-chips" role="group" aria-label="Audit filters">
+          {AUDIT_CATEGORIES.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={cx('admin-chip', category === item.key && 'is-active')}
+              aria-pressed={category === item.key}
+              onClick={() => setCategory(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <label className="admin-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search actor, action or detail"
+            aria-label="Search the audit log"
+            maxLength={100}
+          />
+        </label>
+        <span className="admin-count">{data.total} entr{data.total === 1 ? 'y' : 'ies'}</span>
+      </div>
+      {error && <LoadError message={error} onRetry={() => load(category, q)} />}
+      <div className="admin-table-wrap glass">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Target</th>
+              <th>Detail</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && data.entries.length === 0 ? (
+              <EmptyRow colSpan={6}><span className="admin-loading"><Spinner size={17} /> Loading audit entries…</span></EmptyRow>
+            ) : data.entries.length === 0 ? (
+              <EmptyRow colSpan={6}>No audit entries match these filters.</EmptyRow>
+            ) : data.entries.map((entry) => (
+              <tr key={entry.id}>
+                <td className="admin-nowrap">{formatDateTime(entry.createdAt)}</td>
+                <td>{entry.actorName || 'System'}</td>
+                <td><code className="admin-action-code">{entry.action}</code></td>
+                <td>{entry.targetType}{entry.targetId ? ` · ${entry.targetId}` : ''}</td>
+                <td className="admin-comment-cell">{entry.detail}</td>
+                <td className="admin-nowrap admin-muted">{entry.ip || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="admin-note"><Clock size={14} aria-hidden="true" /> The audit log records sign-ins, role changes, deletes, URL regenerations and admin actions.</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Security (TOTP 2FA)
+// ---------------------------------------------------------------------------
+
+function SecurityPanel() {
+  const { refreshBoot } = useApp();
+  const { toast } = useToast();
+  const [status, setStatus] = useState(null);
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [setup, setSetup] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setStatus(await api('/admin/2fa/status'));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load the two-factor status.'));
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const startSetup = async (event) => {
+    event.preventDefault();
+    if (!password) { setError('Enter your password to start setup.'); return; }
+    setBusy('setup');
+    setError('');
+    setDone('');
+    try {
+      const result = await api('/admin/2fa/setup', { method: 'POST', body: { password } });
+      setSetup(result);
+      setPassword('');
+      setCode('');
+      toast('Scan or add the key in your authenticator app, then enter its 6-digit code.', 'success');
+    } catch (failure) {
+      setError(errorText(failure, 'Could not start two-factor setup.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const enable = async (event) => {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(code.trim())) { setError('Enter the 6-digit code from your authenticator app.'); return; }
+    setBusy('enable');
+    setError('');
+    try {
+      await api('/admin/2fa/enable', { method: 'POST', body: { code: code.trim() } });
+      setStatus({ enabled: true });
+      setSetup(null);
+      setCode('');
+      setDone('Two-factor authentication is on. You will enter a code at your next sign-in.');
+      toast('Two-factor authentication is on.', 'success');
+      await refreshBoot();
+    } catch (failure) {
+      setError(errorText(failure, 'Could not turn on two-factor authentication.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const disable = async (event) => {
+    event.preventDefault();
+    if (!password) { setError('Enter your password.'); return; }
+    if (!/^\d{6}$/.test(code.trim())) { setError('Enter the current 6-digit code from your authenticator app.'); return; }
+    setBusy('disable');
+    setError('');
+    try {
+      await api('/admin/2fa/disable', { method: 'POST', body: { password, code: code.trim() } });
+      setStatus({ enabled: false });
+      setPassword('');
+      setCode('');
+      setDone('Two-factor authentication is off.');
+      toast('Two-factor authentication is off.', 'success');
+      await refreshBoot();
+    } catch (failure) {
+      setError(errorText(failure, 'Could not turn off two-factor authentication.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (!status && !error) {
+    return <div className="admin-loading" role="status"><Spinner size={18} /> Loading security…</div>;
+  }
+
+  return (
+    <div className="admin-security">
+      <section className="admin-security-card glass">
+        <div className="admin-security-head">
+          <span className="admin-security-icon"><ShieldCheck size={22} aria-hidden="true" /></span>
+          <div>
+            <h2>Two-factor authentication</h2>
+            <p>Use a 6-digit code from an authenticator app when you sign in as admin.</p>
+          </div>
+          <span className={cx('admin-pill', status?.enabled ? 'is-on' : 'is-warn')}>{status?.enabled ? 'On' : 'Off'}</span>
+        </div>
+        {done && (
+          <div className="admin-success" role="status">
+            <DoneMark label={done} />
+          </div>
+        )}
+        {error && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{error}</span></div>}
+
+        {!status?.enabled && !setup && (
+          <form className="admin-form" onSubmit={startSetup} noValidate>
+            <p className="admin-sheet-copy">Two-factor authentication is strongly recommended for admins. Start setup with your password, then add the key to your authenticator app.</p>
+            <label className="admin-field">
+              <span>Your password</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => { setPassword(event.target.value); if (error) setError(''); }}
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                disabled={busy === 'setup'}
+                maxLength={200}
+              />
+            </label>
+            <div className="admin-sheet-actions">
+              <Button type="submit" variant="primary" loading={busy === 'setup'} icon={KeyRound}>Set up 2FA</Button>
+            </div>
+          </form>
+        )}
+
+        {setup && (
+          <form className="admin-form" onSubmit={enable} noValidate>
+            <p className="admin-sheet-copy">Add this secret key to your authenticator app (manual entry). Keep it private.</p>
+            <div className="admin-secret-box">
+              <span>Secret key</span>
+              <code className="admin-secret">{setup.secret}</code>
+              <a className="admin-secret-link" href={setup.otpauthUrl}>Open in your authenticator app</a>
+            </div>
+            <label className="admin-field">
+              <span>6-digit code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                placeholder="123456"
+                value={code}
+                onChange={(event) => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
+                disabled={busy === 'enable'}
+                maxLength={6}
+              />
+            </label>
+            <div className="admin-sheet-actions">
+              <Button type="button" variant="secondary" onClick={() => { setSetup(null); setCode(''); setError(''); }} disabled={busy === 'enable'}>Cancel</Button>
+              <Button type="submit" variant="primary" loading={busy === 'enable'}>Turn on 2FA</Button>
+            </div>
+          </form>
+        )}
+
+        {status?.enabled && (
+          <form className="admin-form" onSubmit={disable} noValidate>
+            <p className="admin-sheet-copy">Two-factor authentication is on for your admin account. To turn it off, confirm your password and a current code.</p>
+            <div className="admin-form-grid">
+              <label className="admin-field">
+                <span>Your password</span>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => { setPassword(event.target.value); if (error) setError(''); }}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  disabled={busy === 'disable'}
+                  maxLength={200}
+                />
+              </label>
+              <label className="admin-field">
+                <span>Current 6-digit code</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]*"
+                  placeholder="123456"
+                  value={code}
+                  onChange={(event) => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
+                  disabled={busy === 'disable'}
+                  maxLength={6}
+                />
+              </label>
+            </div>
+            <div className="admin-sheet-actions">
+              <Button type="submit" variant="danger" loading={busy === 'disable'}>Turn off 2FA</Button>
+            </div>
+          </form>
+        )}
+      </section>
+      <p className="admin-note"><Lock size={14} aria-hidden="true" /> Admin routes are rate limited. People who are not admins get a generic permission error and see no admin data.</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
+export default function AdminPage() {
+  const { user } = useApp();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('tab');
+  const tab = TABS.some((item) => item.key === requested) ? requested : 'overview';
+
+  if (user?.role !== 'admin') return <Navigate to="/app/settings" replace />;
+
+  const setTab = (key) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', key);
+    setParams(next, { replace: true });
+  };
+
+  return (
+    <div className="admin-page">
+      <header className="admin-head glass">
+        <span className="admin-head-icon"><ShieldCheck size={24} aria-hidden="true" /></span>
+        <div className="admin-head-text">
+          <p className="admin-eyebrow">Settings</p>
+          <h1>Admin</h1>
+          <p>Manage users, workflows, feedback and security. Access to private content is logged.</p>
+        </div>
+      </header>
+
+      <nav className="admin-tabs glass" role="tablist" aria-label="Admin sections">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={cx('admin-tab', tab === key && 'is-active')}
+            onClick={() => setTab(key)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="admin-panel" role="tabpanel">
+        {tab === 'overview' && <OverviewPanel />}
+        {tab === 'users' && <UsersPanel />}
+        {tab === 'workflows' && <WorkflowsPanel />}
+        {tab === 'feedback' && <FeedbackPanel />}
+        {tab === 'audit' && <AuditPanel />}
+        {tab === 'security' && <SecurityPanel />}
+      </div>
+    </div>
+  );
+}

@@ -4,11 +4,17 @@ const SCHEMA = [
     email TEXT NOT NULL COLLATE NOCASE UNIQUE,
     name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    disabled INTEGER NOT NULL DEFAULT 0,
+    totp_secret TEXT NOT NULL DEFAULT '',
+    totp_pending TEXT NOT NULL DEFAULT '',
+    totp_enabled INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'user',
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
@@ -135,6 +141,21 @@ const SCHEMA = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    email TEXT NOT NULL,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    delivered_at INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS feedback_rate (
+    key TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id)',
@@ -151,6 +172,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS idx_runs_alert ON runs(alert_id)',
   'CREATE INDEX IF NOT EXISTS idx_card_submissions_alert ON card_submissions(alert_id, id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_feedback_pending ON feedback(delivered_at, created_at)',
 ];
 
 const enc = new TextEncoder();
@@ -248,12 +270,46 @@ async function migrateSecurity(env) {
   }
 }
 
+// Admin role, account status and TOTP fields on existing databases. This runs in its own
+// function so an unrelated workflow-secret migration can never skip these columns.
+async function migrateAdmin(env) {
+  const tableColumns = async (table) => {
+    const result = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    return new Set((result.results || []).map((c) => c.name));
+  };
+  const userCols = await tableColumns('users');
+  const userAdditions = [
+    ['role', "TEXT NOT NULL DEFAULT 'user'"],
+    ['disabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['totp_secret', "TEXT NOT NULL DEFAULT ''"],
+    ['totp_pending', "TEXT NOT NULL DEFAULT ''"],
+    ['totp_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ];
+  for (const [name, ddl] of userAdditions) {
+    if (userCols.has(name)) continue;
+    try {
+      await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${name} ${ddl}`).run();
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error?.message || ''))) throw error;
+    }
+  }
+  const sessionCols = await tableColumns('sessions');
+  if (!sessionCols.has('role')) {
+    try {
+      await env.DB.prepare("ALTER TABLE sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error?.message || ''))) throw error;
+    }
+  }
+}
+
 let schemaPromise = null;
 
 export function ensureSchema(env) {
   if (!schemaPromise) {
     schemaPromise = (async () => {
       await env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement)));
+      await migrateAdmin(env);
       await migrateSecurity(env);
     })().catch((error) => {
       schemaPromise = null;
