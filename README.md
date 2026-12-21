@@ -66,9 +66,9 @@ Screenshots were taken on 21 December 2026 from the new-logo build on the live p
 - **Adaptive Cards:** official `adaptivecards` v3 library, with text, images, FactSet, columns, containers, tables, inputs, OpenUrl, ShowCard, ToggleVisibility and Submit.
 - **Login page:** soft gradient with drifting colour blobs, frosted Sign in / Create account card, and a self-contained glass 16:9 LoginAd player (scoped styles, container-scaled type, app accent colours, captions, Pause/Play and Replay, autoplay only while visible, pausing when hidden or off-screen, and a still final scene with reduced motion; no external media or requests).
 - **Feedback and credits:** credits footer with LinkedIn link and share, an Apple-style feedback sheet (star rating, e-mail, optional comment), public `POST /api/feedback` with validation, honeypot, rate limits, database storage, retry and Adaptive Card delivery to the configured `FEEDBACK_WEBHOOK_URL`.
-- **Admin area (admins only):** Settings → Admin for Overview, Users, Workflows, Feedback and Audit log, plus TOTP 2FA. Roles are stored in the database and checked on the server; non-admins get a generic 403. See [docs/ADMIN.md](docs/ADMIN.md).
+- **Admin area (admins only):** Settings → Admin for Overview, System write-budget meter, Users, Workflows, Feedback and Audit log, plus TOTP 2FA. Roles are stored in the database and checked on the server; non-admins get a generic 403. See [docs/ADMIN.md](docs/ADMIN.md) and [docs/DB_WRITES.md](docs/DB_WRITES.md).
 - **Apple design:** system Apple font everywhere, iOS/macOS colours, glass materials, specular edges that follow the pointer, spring motion, light and dark mode, reduced-motion support, floating glass tab bar on mobile. See [docs/DESIGN.md](docs/DESIGN.md).
-- **Security:** hardened webhook endpoint (hashed secrets, constant-time compare, JSON-only with size/depth limits, per-workflow and per-IP rate limits with lockout, optional secret header), sanitised card content with only `http`/`https` links and no remote images, strict CSP and security headers, scrypt/PBKDF2 password hashing with weak-password checks, login/sign-up lockout, session rotation, CSRF guard, back-end authorisation, audit log, 30-day alert retention, `/api/health` health check, indexed schema, pagination and code-split bundles. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
+- **Security:** hardened webhook endpoint (hashed secrets, constant-time compare, JSON-only with size/depth limits, per-workflow and per-IP rate limits with lockout, optional secret header), sanitised card content with only `http`/`https` links and no remote images, strict CSP and security headers, scrypt/PBKDF2 password hashing with weak-password checks, login/sign-up lockout, session rotation, CSRF guard, back-end authorisation, audit log, daily batched 30-day retention, write budget with low-write and paused modes, `/api/health` read-only health check, indexed schema, pagination and code-split bundles. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
 ## Motion
 
@@ -177,6 +177,7 @@ render.yaml             Render Blueprint (Node alternative)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Testing](docs/TESTING.md)
 - [Audit and completion report](docs/AUDIT.md)
+- [Database writes and write budget](docs/DB_WRITES.md)
 - [Changelog](docs/CHANGELOG.md)
 - [Prompts used to build this project](docs/PROMPTS.md)
 - [Decisions](docs/DECISIONS.md)

@@ -11,15 +11,22 @@ function cookieOptions(req) {
   };
 }
 
+let lastSessionCleanup = 0;
+const SESSION_CLEANUP_MS = 15 * 60 * 1000;
+
 export function createSession(req, res, userId, role = 'user') {
   const token = newToken(32);
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
   const sessionRole = role === 'admin' ? 'admin' : 'user';
-  // Session rotation: remove any session token the browser already had.
+  // Session rotation: remove any session token the browser already had (sign-in only).
   const previous = req.cookies?.[SESSION_COOKIE];
   if (previous) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(previous));
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
+  // Expired-session cleanup runs at most every 15 minutes, never on page loads.
+  if (now - lastSessionCleanup >= SESSION_CLEANUP_MS) {
+    lastSessionCleanup = now;
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
+  }
   db.prepare('INSERT INTO sessions (token_hash, user_id, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(sha256(token), userId, sessionRole, now, expiresAt);
   res.cookie(SESSION_COOKIE, token, { ...cookieOptions(req), maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
   return token;
@@ -35,19 +42,11 @@ export function userFromToken(token) {
     WHERE s.token_hash = ?
   `).get(hash);
   if (!row) return null;
-  if (row.expiresAt <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
-    return null;
-  }
-  if (row.userDisabled) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
-    return null;
-  }
+  // Read-only session checks: invalid sessions are rejected without writing to the database.
+  if (row.expiresAt <= Date.now()) return null;
+  if (row.userDisabled) return null;
   // A session carries the role it was created with. A role change requires a fresh sign-in.
-  if ((row.userRole || 'user') !== (row.sessionRole || 'user')) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
-    return null;
-  }
+  if ((row.userRole || 'user') !== (row.sessionRole || 'user')) return null;
   return {
     id: row.id, email: row.email, name: row.name, createdAt: row.createdAt,
     role: row.userRole === 'admin' ? 'admin' : 'user',

@@ -178,23 +178,43 @@ CREATE TABLE IF NOT EXISTS feedback_rate (
   count INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS write_budget (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  day TEXT NOT NULL,
+  rows INTEGER NOT NULL DEFAULT 0,
+  writers TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alert_counters (
+  workflow_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  alert_id INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (workflow_id, fingerprint, window_start)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id);
-CREATE INDEX IF NOT EXISTS idx_invites_token ON team_invites(token);
 CREATE INDEX IF NOT EXISTS idx_channels_team ON channels(team_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_channel_members_user ON channel_members(user_id, channel_id);
-CREATE INDEX IF NOT EXISTS idx_channel_prefs_user ON channel_prefs(user_id, channel_id);
 CREATE INDEX IF NOT EXISTS idx_workflows_team ON workflows(team_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_workflows_channel ON workflows(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_alerts_channel_id ON alerts(channel_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_alerts_workflow ON alerts(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_runs_workflow_id ON runs(workflow_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_runs_alert ON runs(alert_id);
-CREATE INDEX IF NOT EXISTS idx_card_submissions_alert ON card_submissions(alert_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_feedback_pending ON feedback(delivered_at, created_at);
+
+-- Obsolete indexes from earlier versions. Each index adds a row write on insert/update.
+DROP INDEX IF EXISTS idx_sessions_expires;
+DROP INDEX IF EXISTS idx_invites_token;
+DROP INDEX IF EXISTS idx_channel_prefs_user;
+DROP INDEX IF EXISTS idx_alerts_workflow;
+DROP INDEX IF EXISTS idx_runs_alert;
+DROP INDEX IF EXISTS idx_card_submissions_alert;
+DROP INDEX IF EXISTS idx_audits_team_id;
+DROP INDEX IF EXISTS idx_feedback_pending;
 `);
 
 function ensureColumn(table, column, ddl) {

@@ -2,6 +2,9 @@ import { one, run, parseJson, hashSecret, encryptSecret } from './db.js';
 import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
 import { newToken, safeEqual } from './security.js';
+import { isLowWrite, noteD1Result } from './budget.js';
+import { runDailyRetention } from './retention.js';
+import { audit } from './access.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_DEPTH = 20;
@@ -39,27 +42,68 @@ export function validateWebhookJson(payload) {
   return '';
 }
 
-// Per-IP webhook rate limit and abuse lockout, stored in the auth_rate table.
+// Rate limits, IP counters and failed-login counters live in memory. A database
+// security event is written only when a threshold is actually crossed.
+const MAX_RATE_KEYS = 5000;
+const webhookIpBuckets = new Map();
+const webhookAbuse = new Map();
+const loginFailures = new Map();
+const authBuckets = new Map();
+const webhookRateBuckets = new Map();
+
+async function logSecurityEvent(env, action, detail, ip = '') {
+  try {
+    await audit(env, null, null, action, 'ip', '', detail, ip);
+  } catch { /* security logging must never block the response */ }
+}
+
+// Per-IP webhook rate limit and abuse lockout (in-memory).
 export async function checkWebhookIpRate(env, ip) {
-  return checkAuthRate(env, ip, 'hook-ip', 600, 60000);
+  const limit = 600;
+  const windowMs = 60000;
+  const now = Date.now();
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  let bucket = webhookIpBuckets.get(ip);
+  if (!bucket || bucket.windowStart !== windowStart) bucket = { windowStart, count: 0, eventSent: false };
+  bucket.count += 1;
+  webhookIpBuckets.set(ip, bucket);
+  if (bucket.count > limit && !bucket.eventSent) {
+    bucket.eventSent = true;
+    await logSecurityEvent(env, 'security.webhook_ip_rate_limited', 'Webhook IP rate limit reached', ip);
+  }
+  if (webhookIpBuckets.size > MAX_RATE_KEYS) {
+    for (const [key, value] of webhookIpBuckets) if (value.windowStart !== windowStart) webhookIpBuckets.delete(key);
+  }
+  return { allowed: bucket.count <= limit, retryAfter: Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)) };
 }
 
 export async function webhookIpLocked(env, ip) {
-  const row = await one(env, 'SELECT window_start, count FROM auth_rate WHERE key = ?', `hookfail:${ip || 'unknown'}`);
-  if (!row) return false;
-  if (Date.now() - (row.window_start || 0) > 15 * 60 * 1000) return false;
-  return (row.count || 0) >= 30;
+  const rec = webhookAbuse.get(ip);
+  if (!rec) return false;
+  const now = Date.now();
+  if (rec.lockedUntil && rec.lockedUntil > now) return true;
+  if (rec.windowStart + 15 * 60 * 1000 < now) webhookAbuse.delete(ip);
+  return false;
 }
 
 export async function noteWebhookAbuse(env, ip) {
-  const key = `hookfail:${ip || 'unknown'}`;
-  const windowStart = Math.floor(Date.now() / (15 * 60 * 1000)) * (15 * 60 * 1000);
-  await run(env, `
-    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
-    ON CONFLICT(key) DO UPDATE SET
-      window_start = excluded.window_start,
-      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END
-  `, key, windowStart);
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  let rec = webhookAbuse.get(ip);
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0, eventSent: false };
+  rec.count += 1;
+  if (rec.count >= 30) {
+    rec.lockedUntil = now + windowMs;
+    if (!rec.eventSent) {
+      rec.eventSent = true;
+      await logSecurityEvent(env, 'security.webhook_locked', 'Webhook failure threshold reached; address temporarily locked', ip);
+    }
+  }
+  webhookAbuse.set(ip, rec);
+  if (webhookAbuse.size > MAX_RATE_KEYS) {
+    for (const [key, value] of webhookAbuse) if (value.windowStart !== windowStart && !(value.lockedUntil > now)) webhookAbuse.delete(key);
+  }
 }
 
 // Secrets: the database holds only a SHA-256 hash for verification (and an encrypted copy for Owner display).
@@ -86,28 +130,43 @@ export async function newHeaderSecret() {
   return { secret, hash: await hashSecret(secret) };
 }
 
+async function loginKey(ip, email) {
+  return `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
+}
+
 export async function checkLoginFailures(env, ip, email) {
-  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
-  const row = await one(env, 'SELECT window_start, count FROM auth_rate WHERE key = ?', key);
-  if (!row) return 0;
-  if (Date.now() - (row.window_start || 0) > 15 * 60 * 1000) return 0;
-  return row.count || 0;
+  const key = await loginKey(ip, email);
+  const rec = loginFailures.get(key);
+  if (!rec) return 0;
+  if (Date.now() - rec.windowStart > 15 * 60 * 1000) {
+    loginFailures.delete(key);
+    return 0;
+  }
+  return rec.count || 0;
 }
 
 export async function noteLoginFailure(env, ip, email) {
-  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
-  const windowStart = Math.floor(Date.now() / (15 * 60 * 1000)) * (15 * 60 * 1000);
-  await run(env, `
-    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
-    ON CONFLICT(key) DO UPDATE SET
-      window_start = excluded.window_start,
-      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END
-  `, key, windowStart);
+  const key = await loginKey(ip, email);
+  const now = Date.now();
+  const windowStart = Math.floor(now / (15 * 60 * 1000)) * (15 * 60 * 1000);
+  let rec = loginFailures.get(key);
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0, eventSent: false };
+  rec.count += 1;
+  if (rec.count >= 5) {
+    rec.lockedUntil = now + Math.min(15 * 60 * 1000, 60000 * (2 ** Math.min(4, rec.count - 5)));
+    if (!rec.eventSent) {
+      rec.eventSent = true;
+      await logSecurityEvent(env, 'security.login_locked', 'Failed sign-in threshold reached; sign-in temporarily locked', ip);
+    }
+  }
+  loginFailures.set(key, rec);
+  if (loginFailures.size > MAX_RATE_KEYS) {
+    for (const [entryKey, value] of loginFailures) if (value.windowStart !== windowStart) loginFailures.delete(entryKey);
+  }
 }
 
 export async function clearLoginFailures(env, ip, email) {
-  const key = `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
-  await run(env, 'DELETE FROM auth_rate WHERE key = ?', key);
+  loginFailures.delete(await loginKey(ip, email));
 }
 
 export async function checkWebhookRate(env, workflowId) {
@@ -115,18 +174,21 @@ export async function checkWebhookRate(env, workflowId) {
   const limit = Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : 120;
   const now = Date.now();
   const windowStart = Math.floor(now / 60000) * 60000;
-  await run(env, `
-    INSERT INTO webhook_rate (workflow_id, window_start, count) VALUES (?, ?, 1)
-    ON CONFLICT(workflow_id) DO UPDATE SET
-      window_start = excluded.window_start,
-      count = CASE WHEN webhook_rate.window_start = excluded.window_start THEN webhook_rate.count + 1 ELSE 1 END
-  `, workflowId, windowStart);
-  const row = await one(env, 'SELECT window_start, count FROM webhook_rate WHERE workflow_id = ?', workflowId);
-  const count = row?.count ?? 1;
+  let bucket = webhookRateBuckets.get(workflowId);
+  if (!bucket || bucket.windowStart !== windowStart) bucket = { windowStart, count: 0, eventSent: false };
+  bucket.count += 1;
+  webhookRateBuckets.set(workflowId, bucket);
+  if (bucket.count > limit && !bucket.eventSent) {
+    bucket.eventSent = true;
+    await logSecurityEvent(env, 'security.webhook_rate_limited', 'Workflow webhook rate limit reached', '');
+  }
+  if (webhookRateBuckets.size > MAX_RATE_KEYS) {
+    for (const [key, value] of webhookRateBuckets) if (value.windowStart !== windowStart) webhookRateBuckets.delete(key);
+  }
   return {
-    allowed: count <= limit,
+    allowed: bucket.count <= limit,
     limit,
-    remaining: Math.max(0, limit - count),
+    remaining: Math.max(0, limit - bucket.count),
     retryAfter: Math.max(1, Math.ceil((windowStart + 60000 - now) / 1000)),
   };
 }
@@ -135,14 +197,18 @@ export async function checkAuthRate(env, ip, action, limit = 100, windowMs = 15 
   const key = `${action}:${ip || 'unknown'}`;
   const now = Date.now();
   const windowStart = Math.floor(now / windowMs) * windowMs;
-  await run(env, `
-    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
-    ON CONFLICT(key) DO UPDATE SET
-      window_start = excluded.window_start,
-      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END
-  `, key, windowStart);
-  const row = await one(env, 'SELECT count FROM auth_rate WHERE key = ?', key);
-  return { allowed: (row?.count ?? 1) <= limit };
+  let bucket = authBuckets.get(key);
+  if (!bucket || bucket.windowStart !== windowStart) bucket = { windowStart, count: 0, eventSent: false };
+  bucket.count += 1;
+  authBuckets.set(key, bucket);
+  if (bucket.count > limit && !bucket.eventSent) {
+    bucket.eventSent = true;
+    await logSecurityEvent(env, 'security.auth_rate_limited', `Rate limit reached for ${action}`, ip);
+  }
+  if (authBuckets.size > MAX_RATE_KEYS) {
+    for (const [entryKey, value] of authBuckets) if (value.windowStart !== windowStart) authBuckets.delete(entryKey);
+  }
+  return { allowed: bucket.count <= limit };
 }
 
 export function serializeAlertRow(row) {
@@ -180,7 +246,18 @@ export function serializeRunRow(row) {
   };
 }
 
+const failureSamples = new Map();
+
 export async function recordRun(env, workflowId, { alertId = null, source = 'webhook', method = 'POST', statusCode, payload = '', renderedCard = null, error = '', durationMs = 0 }) {
+  if (await isLowWrite(env)) return 0;
+  if (Number(statusCode) >= 400) {
+    const key = `${workflowId}|${statusCode}|${String(error || '').slice(0, 80)}`;
+    const now = Date.now();
+    const last = failureSamples.get(key) || 0;
+    if (now - last < 60 * 1000) return 0;
+    failureSamples.set(key, now);
+    if (failureSamples.size > 2000) failureSamples.clear();
+  }
   const result = await run(env, `
     INSERT INTO runs (workflow_id, alert_id, source, method, status_code, payload, rendered_card, error, duration_ms, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -219,6 +296,63 @@ export function serializeWorkflow(workflow, { includeUrl = null } = {}) {
   return out;
 }
 
+function alertFingerprint(workflowId, summary) {
+  const text = `${workflowId}|${summary.incidentNumber || ''}|${summary.title}|${summary.severity}|${summary.status}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+const alertCounters = new Map();
+
+async function flushAlertCounters(env, now = Date.now(), { force = false } = {}) {
+  const currentWindow = Math.floor(now / 60000) * 60000;
+  const stale = [];
+  for (const [key, rec] of alertCounters) {
+    if (force || rec.windowStart < currentWindow) {
+      if (rec.count >= 2) stale.push(rec);
+      alertCounters.delete(key);
+    }
+  }
+  if (!stale.length) return 0;
+  const sql = `
+    INSERT INTO alert_counters (workflow_id, fingerprint, window_start, count, alert_id, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(workflow_id, fingerprint, window_start) DO UPDATE SET
+      count = alert_counters.count + excluded.count,
+      alert_id = excluded.alert_id,
+      updated_at = excluded.updated_at
+  `;
+  const statements = stale.map((rec) => env.DB.prepare(sql).bind(rec.workflowId, rec.fingerprint, rec.windowStart, rec.count, rec.alertId, now));
+  const results = await env.DB.batch(statements);
+  let written = 0;
+  for (const result of results || []) written += Number(result?.meta?.rows_written ?? result?.meta?.changes ?? 1);
+  await noteD1Result(env, sql, { meta: { rows_written: written } });
+  return stale.length;
+}
+
+async function noteAlertCounter(env, workflowId, summary, alertId, now) {
+  const fingerprint = alertFingerprint(workflowId, summary);
+  const windowStart = Math.floor(now / 60000) * 60000;
+  const key = `${workflowId}|${fingerprint}|${windowStart}`;
+  const existing = alertCounters.get(key);
+  if (existing) {
+    existing.count += 1;
+    existing.alertId = alertId;
+  } else {
+    alertCounters.set(key, { workflowId, fingerprint, windowStart, count: 1, alertId });
+  }
+  await flushAlertCounters(env, now);
+  if (alertCounters.size > 5000) {
+    for (const [entryKey, rec] of alertCounters) if (rec.windowStart < windowStart) alertCounters.delete(entryKey);
+  }
+}
+
 /**
  * Store a valid alert and its successful run record, update the workflow, then notify live clients.
  */
@@ -226,6 +360,7 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   const started = Date.now();
   const summary = normalizeAlertPayload(parsedPayload, workflow.name);
   const createdAt = Date.now();
+  const incidentNumber = summary.incidentNumber || `ALT-${String(createdAt).slice(-6)}-${newToken(3).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)}`;
   const inserted = await run(env, `
     INSERT INTO alerts (channel_id, workflow_id, workflow_name, incident_number, status, title, severity, details, format, payload, card, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -233,7 +368,7 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   workflow.channel_id,
   workflow.id,
   workflow.name,
-  summary.incidentNumber || '',
+  incidentNumber,
   summary.status,
   summary.title,
   summary.severity,
@@ -243,11 +378,6 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   JSON.stringify(summary.card),
   createdAt);
   const alertId = Number(inserted?.meta?.last_row_id || 0);
-  let incidentNumber = summary.incidentNumber;
-  if (!incidentNumber) {
-    incidentNumber = `ALT-${String(alertId).padStart(6, '0')}`;
-    await run(env, 'UPDATE alerts SET incident_number = ? WHERE id = ?', incidentNumber, alertId);
-  }
   const runId = await recordRun(env, workflow.id, {
     alertId,
     source,
@@ -258,13 +388,9 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
     error: '',
     durationMs: Date.now() - started,
   });
-  await run(env, 'UPDATE workflows SET last_run_at = ? WHERE id = ?', createdAt, workflow.id);
-  // Automatic retention: old alerts, runs and their card submissions are removed.
-  const configuredRetention = Number(env.ALERT_RETENTION_DAYS);
-  const keepDays = Number.isFinite(configuredRetention) && configuredRetention > 0 ? configuredRetention : 30;
-  const cutoff = createdAt - keepDays * 86400000;
-  await run(env, 'DELETE FROM alerts WHERE created_at < ?', cutoff);
-  await run(env, 'DELETE FROM runs WHERE created_at < ?', cutoff);
+  await run(env, 'UPDATE workflows SET last_run_at = ? WHERE id = ? AND (last_run_at IS NULL OR last_run_at <= ?)', createdAt, workflow.id, createdAt - 60000);
+  await noteAlertCounter(env, workflow.id, summary, alertId, createdAt);
+  await runDailyRetention(env, createdAt);
   const row = await one(env, 'SELECT * FROM alerts WHERE id = ?', alertId);
   const alert = serializeAlertRow(row);
   await broadcastChannel(env, workflow.channel_id, {

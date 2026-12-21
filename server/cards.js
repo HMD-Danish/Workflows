@@ -534,9 +534,8 @@ function jsonFacts(payload) {
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
     const cleanKey = prettyKey(key);
-    let cleanValue = stripPlaceholders(cleanDisplay(text(value)));
+    const cleanValue = stripPlaceholders(cleanDisplay(text(value)));
     if (cleanValue === '' || cleanValue === '{}' || cleanValue === '[]') continue;
-    if (cleanValue.length > 700) cleanValue = cleanValue.slice(0, 699).trimEnd() + '…';
     facts.push([cleanKey, cleanValue]);
     if (facts.length >= 60) break;
   }

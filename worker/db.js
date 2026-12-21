@@ -1,3 +1,5 @@
+import { noteD1Result } from './budget.js';
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -156,23 +158,31 @@ const SCHEMA = [
     window_start INTEGER NOT NULL,
     count INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS write_budget (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    day TEXT NOT NULL,
+    rows INTEGER NOT NULL DEFAULT 0,
+    writers TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS alert_counters (
+    workflow_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    alert_id INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (workflow_id, fingerprint, window_start)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
-  'CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id)',
-  'CREATE INDEX IF NOT EXISTS idx_invites_token ON team_invites(token)',
   'CREATE INDEX IF NOT EXISTS idx_channels_team ON channels(team_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_channel_members_user ON channel_members(user_id, channel_id)',
-  'CREATE INDEX IF NOT EXISTS idx_channel_prefs_user ON channel_prefs(user_id, channel_id)',
   'CREATE INDEX IF NOT EXISTS idx_workflows_team ON workflows(team_id, updated_at)',
   'CREATE INDEX IF NOT EXISTS idx_workflows_channel ON workflows(channel_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_alerts_channel_id ON alerts(channel_id, id DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_alerts_workflow ON alerts(workflow_id)',
   'CREATE INDEX IF NOT EXISTS idx_runs_workflow_id ON runs(workflow_id, id DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_runs_alert ON runs(alert_id)',
-  'CREATE INDEX IF NOT EXISTS idx_card_submissions_alert ON card_submissions(alert_id, id DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_audits_team_id ON audits(team_id, id DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_feedback_pending ON feedback(delivered_at, created_at)',
 ];
 
 const enc = new TextEncoder();
@@ -303,14 +313,93 @@ async function migrateAdmin(env) {
   }
 }
 
+const SCHEMA_VERSION = '2026-12-21-writes-v1';
+const CORE_TABLES = [
+  'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
+  'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
+];
+const OBSOLETE_INDEXES = [
+  'idx_sessions_expires', 'idx_invites_token', 'idx_channel_prefs_user', 'idx_alerts_workflow',
+  'idx_runs_alert', 'idx_card_submissions_alert', 'idx_audits_team_id', 'idx_feedback_pending',
+];
+const EXTRA_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS write_budget (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    day TEXT NOT NULL,
+    rows INTEGER NOT NULL DEFAULT 0,
+    writers TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS alert_counters (
+    workflow_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    alert_id INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (workflow_id, fingerprint, window_start)
+  )`,
+];
+
 let schemaPromise = null;
+let schemaChecked = false;
+
+async function coreSchemaReady(env) {
+  try {
+    const marks = CORE_TABLES.map(() => '?').join(',');
+    const tableRow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${marks})`)
+      .bind(...CORE_TABLES).first();
+    if ((tableRow?.n || 0) < CORE_TABLES.length) return false;
+    const cols = async (table) => new Set(((await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results || []).map((c) => c.name));
+    const workflowCols = await cols('workflows');
+    if (!['secret_hash', 'require_header', 'header_secret_hash'].every((name) => workflowCols.has(name))) return false;
+    const userCols = await cols('users');
+    if (!['role', 'disabled', 'totp_secret', 'totp_pending', 'totp_enabled'].every((name) => userCols.has(name))) return false;
+    const sessionCols = await cols('sessions');
+    if (!sessionCols.has('role')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function prepareExistingSchema(env) {
+  const statements = [
+    ...EXTRA_SCHEMA.map((statement) => env.DB.prepare(statement)),
+    ...OBSOLETE_INDEXES.map((name) => env.DB.prepare(`DROP INDEX IF EXISTS ${name}`)),
+    env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(SCHEMA_VERSION),
+  ];
+  await env.DB.batch(statements);
+}
 
 export function ensureSchema(env) {
+  if (schemaChecked) return Promise.resolve();
   if (!schemaPromise) {
     schemaPromise = (async () => {
+      // One cheap read per cold isolate. Existing databases are checked for their
+      // columns and marked once instead of replaying the full DDL batch on every start.
+      let version = '';
+      try {
+        const row = await env.DB.prepare('SELECT value FROM app_config WHERE key = ?').bind('schema_version').first();
+        version = row?.value || '';
+      } catch { /* fresh database */ }
+      if (version === SCHEMA_VERSION) {
+        schemaChecked = true;
+        return;
+      }
+      if (await coreSchemaReady(env)) {
+        await prepareExistingSchema(env);
+        schemaChecked = true;
+        return;
+      }
       await env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement)));
       await migrateAdmin(env);
       await migrateSecurity(env);
+      await env.DB.batch([
+        ...OBSOLETE_INDEXES.map((name) => env.DB.prepare(`DROP INDEX IF EXISTS ${name}`)),
+        env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(SCHEMA_VERSION),
+      ]);
+      schemaChecked = true;
     })().catch((error) => {
       schemaPromise = null;
       throw error;
@@ -329,7 +418,9 @@ export async function many(env, sql, ...params) {
 }
 
 export async function run(env, sql, ...params) {
-  return env.DB.prepare(sql).bind(...params).run();
+  const result = await env.DB.prepare(sql).bind(...params).run();
+  await noteD1Result(env, sql, result);
+  return result;
 }
 
 export function parseJson(value, fallback = null) {

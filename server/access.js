@@ -1,4 +1,8 @@
 import { db, decryptSecret } from './db.js';
+import { isLowWrite } from './budget.js';
+
+let lowWriteAuditCounter = 0;
+const CRITICAL_AUDIT = /^(security\.|admin\.|auth\.(signin|signup|signout))/;
 
 export function teamMembership(teamId, userId) {
   return db.prepare('SELECT * FROM team_members WHERE team_id = ? AND user_id = ?').get(teamId, userId) || null;
@@ -70,6 +74,10 @@ export function workflowUrl(req, workflow) {
 }
 
 export function audit(teamId, actor, action, targetType, targetId, detail = '', ip = '') {
+  if (isLowWrite() && !CRITICAL_AUDIT.test(action)) {
+    lowWriteAuditCounter += 1;
+    if (lowWriteAuditCounter % 10 !== 0) return;
+  }
   db.prepare(`
     INSERT INTO audits (team_id, actor_user_id, actor_name, action, target_type, target_id, detail, ip, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Check, ChevronRight, Clock, Copy, Info, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Sun, Trash2, User, UserPlus, Users, X,
+  Check, ChevronRight, Clock, Copy, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Sun, Trash2, User, UserPlus, Users, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
@@ -11,8 +11,6 @@ import { useDropletTabs } from '../lib/motion.js';
 import {
   Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Segmented, Spinner,
 } from '../components/ui.jsx';
-import Credits from '../components/Credits.jsx';
-import FeedbackSheet from '../components/FeedbackSheet.jsx';
 
 function AppearanceCard() {
   const { themePref, setThemePref } = useTheme();
@@ -43,7 +41,6 @@ function AppearanceCard() {
 }
 
 function NoTeamsSettings({ onCreateTeam, user }) {
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const navigate = useNavigate();
   return (
     <div className="page-center">
@@ -75,17 +72,6 @@ function NoTeamsSettings({ onCreateTeam, user }) {
         </section>
       )}
       <AppearanceCard />
-      <section className="settings-card glass no-teams-about" aria-labelledby="settings-about-title">
-        <div className="settings-card-head">
-          <span className="settings-card-icon"><Info size={19} aria-hidden="true" /></span>
-          <div>
-            <h2 id="settings-about-title">About</h2>
-            <p>FlowTeams · version 1.0.0</p>
-          </div>
-        </div>
-        <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
-      </section>
-      <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
     </div>
   );
 }
@@ -121,7 +107,6 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
   const [auditsHasMore, setAuditsHasMore] = useState(false);
   const [auditsLoading, setAuditsLoading] = useState(false);
   const [auditsError, setAuditsError] = useState('');
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [auditsMoreBusy, setAuditsMoreBusy] = useState(false);
 
   const teamId = activeTeam?.id || '';
@@ -639,20 +624,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
         )}
 
         <AppearanceCard />
-
-        <section className="settings-card glass settings-about" aria-labelledby="settings-about-title">
-          <div className="settings-card-head">
-            <span className="settings-card-icon"><Info size={19} aria-hidden="true" /></span>
-            <div>
-              <h2 id="settings-about-title">About</h2>
-              <p>FlowTeams · version 1.0.0</p>
-            </div>
-          </div>
-          <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
-        </section>
       </div>
-
-      <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
 
       <ConfirmDialog
         open={Boolean(confirm)}

@@ -20,6 +20,7 @@ import { notifyNewAccount } from './newAccount.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
+import { isPaused, retryAfterSeconds } from './budget.js';
 
 const errorMessages = {
   internal: 'Something went wrong on our side. Please try again.',
@@ -136,6 +137,11 @@ function userOut(user) {
 
 async function handleWebhook({ request, env, params }) {
   const ip = requestIp(request) || 'unknown';
+  if (await isPaused(env)) {
+    return json({ error: 'Alert delivery is temporarily paused because the daily database write budget is full. Retry after the UTC reset.' }, 503, {
+      'Retry-After': String(retryAfterSeconds()), 'Cache-Control': 'no-store',
+    });
+  }
   if (await webhookIpLocked(env, ip)) {
     return json({ error: 'Too many failed attempts. Please try again later.' }, 429, { 'Retry-After': '900', 'Cache-Control': 'no-store' });
   }
@@ -211,7 +217,17 @@ async function handleWebhook({ request, env, params }) {
     if (timer) clearTimeout(timer);
   }
 
-  const result = await runWebhook(env, workflow, { raw, source: 'webhook', method: 'POST' });
+  let result;
+  try {
+    result = await runWebhook(env, workflow, { raw, source: 'webhook', method: 'POST' });
+  } catch (error) {
+    if (/quota|rows? written|daily|limit|exhaust/i.test(String(error?.message || ''))) {
+      return json({ error: 'Alert delivery is temporarily paused because the daily database write budget is full. Retry after the UTC reset.' }, 503, {
+        'Retry-After': String(retryAfterSeconds()), 'Cache-Control': 'no-store',
+      });
+    }
+    throw error;
+  }
   if (result.ok) {
     return json({
       ok: true, message: result.message, alertId: result.alert.id, runId: result.runId,
@@ -390,7 +406,7 @@ async function patchMe({ request, env, user }) {
   const body = await readJson(request);
   const name = cleanName(body?.name, 80);
   if (!name) throw httpError(400, 'Enter your name.');
-  await run(env, 'UPDATE users SET name = ? WHERE id = ?', name, user.id);
+  if (name !== user.name) await run(env, 'UPDATE users SET name = ? WHERE id = ?', name, user.id);
   return json({ user: { ...userOut(user), name } });
 }
 
@@ -652,6 +668,9 @@ async function updateChannelPrefs({ request, env, params, user }) {
   const current = (await one(env, 'SELECT muted, hidden FROM channel_prefs WHERE channel_id = ? AND user_id = ?', params.id, user.id)) || { muted: 0, hidden: 0 };
   const muted = body?.muted === undefined ? current.muted : body.muted ? 1 : 0;
   const hidden = body?.hidden === undefined ? current.hidden : body.hidden ? 1 : 0;
+  if (Number(current.muted) === Number(muted) && Number(current.hidden) === Number(hidden)) {
+    return json({ ok: true, muted: !!muted, hidden: !!hidden });
+  }
   await run(env, `
     INSERT INTO channel_prefs (user_id, channel_id, muted, hidden, updated_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, channel_id) DO UPDATE SET muted = excluded.muted, hidden = excluded.hidden, updated_at = excluded.updated_at
@@ -878,6 +897,11 @@ async function updateWorkflow({ request, env, params, user }) {
   }
   const nextAccess = await channelAccess(env, user.id, nextChannelId);
   if (!nextAccess || nextAccess.channel.team_id !== nextTeamId) throw httpError(404, 'That channel is not available in the selected team.');
+  if (nextTeamId === current.team_id && nextChannelId === current.channel_id && nextName === current.name) {
+    const unchanged = await workflowWithNames(env, current.id);
+    const unchangedOwner = await isTeamOwner(env, nextTeamId, user.id);
+    return json({ workflow: serializeWorkflow(unchanged, { includeUrl: { canManage: unchangedOwner, url: unchangedOwner ? await workflowUrl(env, request, unchanged) : null } }) });
+  }
   const now = Date.now();
   await run(env, 'UPDATE workflows SET team_id = ?, channel_id = ?, name = ?, updated_at = ? WHERE id = ?', nextTeamId, nextChannelId, nextName, now, current.id);
   await audit(env, nextTeamId, user, 'workflow.updated', 'workflow', current.id, `Updated workflow "${nextName}" for #${nextAccess.channel.name}`, requestIp(request));
@@ -1033,6 +1057,7 @@ function adminRoute(handler) {
   };
 }
 route('GET', '/api/admin/overview', adminRoute(adminApi.getOverview));
+route('GET', '/api/admin/system', adminRoute(adminApi.getSystem));
 route('GET', '/api/admin/users', adminRoute(adminApi.listUsers));
 route('PATCH', '/api/admin/users/:id', adminRoute(adminApi.updateUser));
 route('GET', '/api/admin/workflows', adminRoute(adminApi.listWorkflows));

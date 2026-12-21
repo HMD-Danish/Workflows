@@ -46,7 +46,8 @@ Settings shows an **Admin** card only to admins. It opens `/app/settings/admin` 
 | Overview | Counts only: users, teams, channels, workflows, alerts today (UTC), webhook failures, admins, disabled accounts. No private message or alert content. |
 | Users | List and search, change role, disable, enable, force sign-out. Role changes, disabling, enabling and sign-out need the admin password again. |
 | Workflows | All workflows with status, team/channel, alert count and only the **last 4 characters** of the webhook URL secret. Turn off/on, regenerate URL (password again). Full URLs, signatures and hashes are never returned. |
-| Feedback | Feedback list with rating, e-mail, comment, time and delivery state. Filters: rating, search text, from/to date. CSV export uses the same filters (formula-safe cells). Viewing and exporting are logged. |
+| System | Read-only database write budget: rows written today, daily limit, percent used, reset time, mode (normal/warning/low-write/paused) and top writer tables. See [DB_WRITES.md](DB_WRITES.md). |
+| Feedback | Feedback list with rating, e-mail, comment, time and delivery state. Filters: rating, search text, from/to date. CSV export uses the same filters (formula-safe cells). Viewing and exporting are logged at most once per admin per hour. |
 | Audit log | Sign-ins, role changes, deletes, URL regenerations and admin actions, with category filters and search. |
 | Security | Two-factor authentication (TOTP, 30 s, 6 digits, ±1 step drift). |
 
@@ -86,7 +87,7 @@ POST   /api/admin/2fa/disable          { password, code }
 Browser checks on the preview path (21 December 2026):
 
 - Normal user: no Admin text or card in Settings; `/app/settings/admin` redirects to `/app/settings`; `PATCH /api/admin/users/...` and `GET /api/admin/overview` from the browser return 403 with only the generic error.
-- Admin: 2FA prompt appears after sign-in; Settings shows Admin; Overview, Users, Workflows, Feedback, Audit log and Security tabs load; role-change sheet rejects a wrong password, accepts the right password and shows the confirmation checkmark; workflow toggle and URL regeneration work; feedback rating filter and CSV download work; audit filter works; 2FA setup/turn-on/turn-off works in the UI; light, dark, mobile (390 px, no horizontal page overflow) and reduced-motion checks pass.
+- Admin: 2FA prompt appears after sign-in; Settings shows Admin; Overview, System, Users, Workflows, Feedback, Audit log and Security tabs load; role-change sheet rejects a wrong password, accepts the right password and shows the confirmation checkmark; workflow toggle and URL regeneration work; feedback rating filter and CSV download work; audit filter works; 2FA setup/turn-on/turn-off works in the UI; light, dark, mobile (390 px, no horizontal page overflow) and reduced-motion checks pass.
 
 Live deployment checks: preview and production Worker suites passed **78/78** on 21 December 2026. A normal account created on production with `role: "admin"` in the sign-up body still got `role: "user"`, and admin routes returned 403. The production account was promoted once through the one-time migration endpoint (response: `ok: true`, `promoted: true`, `previousRole: "user"`, `role: "admin"`, `sessionsEnded: true`, `passwordChanged: false`, `otherDataChanged: false`); a second call returned `alreadyAdmin: true`. All temporary internal routes now return 404.
 

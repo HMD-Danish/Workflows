@@ -2,6 +2,12 @@
 
 All changes to FlowTeams, in order. Dates are 19–21 December 2026.
 
+## Database write budget and quota fixes (21 December 2026)
+
+- **Cause and fixes:** audited both `server/*` and `worker/*` write paths; moved rate limits, IP counters, login-failure counters and feedback limits to memory with one security event per threshold; made session checks read-only and expired-session cleanup max every 15 minutes; cached schema readiness with a version marker instead of replaying DDL per cold isolate; removed the second alert incident-number update; limited workflow `last_run_at` updates to once per minute; added a batched repeat counter; sampled failed runs; paused run history and sampled audits in low-write mode; capped runs at 200 per workflow; replaced inline retention with one daily batched job; removed eight unnecessary indexes while keeping webhook ID, email and channel feed lookups; bounded feedback retries to 3 with exponential backoff. See [docs/DB_WRITES.md](DB_WRITES.md).
+- **Write budget and UI:** added `server/budget.js` and `worker/budget.js` (in-memory daily count flushed to one row every 5 minutes, 70% warning with optional `#system-health` post, 90% low-write mode, 100% paused webhook 503 + `Retry-After`), `GET /api/admin/system`, and a Liquid Glass Admin → System meter with spring ring, warning glow, light/dark and reduced-motion support.
+- **Tests and cleanup:** added `tests/db-writes-test.mjs` (6/6), `tests/measure-writes.mjs` before/after harness and `scripts/cleanup-test-data.mjs`; existing suites pass 65/65 admin, 23/23 feedback, 12/12 new-account and 78/78 local API/webhook checks. Measured reductions: 50 alerts 500→204 est. D1 rows, 150 rapid failures 90→3, feedback 10→2, new account 22→15.
+
 ## FlowTeams logo (21 December 2026)
 
 - **One logo everywhere:** the rounded-square video logo is now the FlowTeams app logo. `src/lib/brand.js` holds the geometry and app-accent stops; `src/components/Logo.jsx` exports `LogoMark` (`color`, `mark`, `mono`; stroke 9, stroke 11 at 20 px and below; optional draw and glow) and `Logo`. `ui.jsx` re-exports both. The LoginAd player uses the same `LogoMark`, so the video and app logos match in light and dark mode.

@@ -403,24 +403,6 @@
   text-align: center;
 }
 
-.auth-foot {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  flex-shrink: 0;
-  padding-top: 6px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-.auth-foot-dot {
-  opacity: 0.7;
-}
-
 /* --------------------------------------------------------------------------
    Join page + splash
    -------------------------------------------------------------------------- */
@@ -661,11 +643,6 @@
     margin-bottom: 16px;
   }
 
-  .auth-foot {
-    font-size: 11px;
-    padding-bottom: 2px;
-  }
-
   .join-card {
     border-radius: 24px;
     padding: 24px 18px;
@@ -818,10 +795,6 @@
 
 .auth-small {
   font-size: 14px;
-}
-
-.auth-foot {
-  font-size: 12px;
 }
 
 .join-card h1 {

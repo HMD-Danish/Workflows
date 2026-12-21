@@ -3,6 +3,16 @@ import { audit } from './access.js';
 import { verifyPassword, requestIp } from './security.js';
 import { newWebhookSecret } from './ingest.js';
 import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
+import { snapshotBudget } from './budget.js';
+
+const feedbackAuditAt = new Map();
+function shouldAuditFeedback(actorId, kind) {
+  const key = `${actorId}|${kind}`;
+  const now = Date.now();
+  if (now - (feedbackAuditAt.get(key) || 0) < 60 * 60 * 1000) return false;
+  feedbackAuditAt.set(key, now);
+  return true;
+}
 
 function adminError(status, message) {
   const error = new Error(message);
@@ -72,6 +82,15 @@ export function getOverview(req) {
     admins: count("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0"),
     disabledUsers: count('SELECT COUNT(*) AS n FROM users WHERE disabled = 1'),
   };
+}
+
+// ---------------------------------------------------------------------------
+// System usage (read-only)
+// ---------------------------------------------------------------------------
+
+export function getSystem(req) {
+  adminRow(req);
+  return snapshotBudget();
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +271,7 @@ export function listFeedback(req) {
     SELECT id, rating, email, comment, created_at AS createdAt, delivered_at AS deliveredAt, attempts
     FROM feedback ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?
   `).all(...params, limit, offset);
-  audit(null, admin, 'admin.feedback.viewed', 'feedback', '', `Viewed feedback list${filterSummary(req.query || {})}`, requestIp(req));
+  if (shouldAuditFeedback(admin.id, 'viewed')) audit(null, admin, 'admin.feedback.viewed', 'feedback', '', `Viewed feedback list${filterSummary(req.query || {})}`, requestIp(req));
   return {
     feedback: rows.map((row) => ({ ...row, delivered: !!row.deliveredAt })),
     total, limit, offset,
@@ -285,7 +304,7 @@ export function loadFeedbackCsv(req) {
       csvCell(row.attempts),
     ].join(','));
   }
-  audit(null, admin, 'admin.feedback.exported', 'feedback', '', `Exported feedback CSV${filterSummary(req.query || {})}`, requestIp(req));
+  if (shouldAuditFeedback(admin.id, 'exported')) audit(null, admin, 'admin.feedback.exported', 'feedback', '', `Exported feedback CSV${filterSummary(req.query || {})}`, requestIp(req));
   const date = new Date().toISOString().slice(0, 10);
   return { csv: `${lines.join('\r\n')}\r\n`, filename: `flowteams-feedback-${date}.csv`, count: rows.length };
 }

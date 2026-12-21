@@ -9,8 +9,6 @@ import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, ThemeToggle } from '../components/ui.jsx';
 import LoginAd from '../components/LoginAd.jsx';
-import Credits from '../components/Credits.jsx';
-import FeedbackSheet from '../components/FeedbackSheet.jsx';
 
 export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const { status, signIn, signUp, refreshBoot } = useApp();
@@ -28,7 +26,6 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const errorRef = useRef(null);
   const isCreate = mode === 'create';
 
@@ -304,17 +301,6 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
 
         <LoginAd />
       </main>
-
-      <footer className="auth-foot auth-foot-credits">
-        <span className="auth-foot-tag">FlowTeams <span className="auth-foot-dot" aria-hidden="true">•</span> Channels and webhook alerts only. No noise.</span>
-        <Credits showFeedback onFeedback={() => setFeedbackOpen(true)} />
-      </footer>
-
-      <FeedbackSheet
-        open={feedbackOpen}
-        onClose={() => setFeedbackOpen(false)}
-        defaultEmail={email.trim()}
-      />
     </div>
   );
 }

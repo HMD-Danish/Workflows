@@ -1,162 +1,374 @@
 /* ==========================================================================
-   FlowTeams — credits, LinkedIn buttons, app footer and the feedback sheet
+   FlowTeams — More menu, About sheet, rail collapse and the feedback sheet
    ========================================================================== */
 
-.credits {
+/* More section: bottom of the desktop rail and the mobile menu drawer */
+
+.more-section {
+  flex-shrink: 0;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--stroke-2);
+}
+
+.more-title {
+  margin: 0 8px 6px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.more-list {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  text-align: center;
+  gap: 2px;
 }
 
-.credits-line {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.credits-line strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.credits-note {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-
-.credits-actions {
+.more-item {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 7px;
-}
-
-.credits-btn {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 13px;
-  border-radius: 999px;
-  border: 1px solid var(--stroke-2);
-  background: var(--glass);
-  color: var(--text);
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 550;
-  line-height: 1.2;
+  line-height: 1.3;
+  text-align: left;
   text-decoration: none;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
-  transition: transform 0.22s var(--spring-soft), background 0.2s ease, box-shadow 0.2s ease;
+  transition: background 0.22s ease, color 0.22s ease, transform 0.28s var(--spring);
 }
 
-.credits-btn svg {
-  color: var(--teal);
+.more-item:hover {
+  background: var(--glass-inset);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.more-item:active {
+  transform: scale(0.97);
+}
+
+.more-item:focus-visible {
+  outline: none;
+  color: var(--text);
+  background: var(--teal-soft);
+  box-shadow: 0 0 0 3px var(--teal-soft), inset 0 0 0 1px var(--teal-line);
+}
+
+.more-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--teal-deep);
+  transition: transform 0.28s var(--spring);
+}
+
+.more-item:hover .more-icon {
+  transform: scale(1.06);
+}
+
+.more-item:active .more-icon {
+  transform: scale(0.92);
+}
+
+.more-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-more {
+  margin-top: 18px;
+  padding-top: 14px;
+}
+
+/* Rail: scroll on short screens, More at the very bottom, collapsed icon rail */
+
+.rail {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stroke-2) transparent;
+}
+
+.rail > * {
   flex-shrink: 0;
 }
 
-.credits-btn:hover {
-  transform: translateY(-1px);
-  background: var(--glass-strong);
-  box-shadow: var(--shadow-sm);
+.rail-channels {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.rail-bottom {
+  margin-top: auto;
+}
+
+.rail-more {
+  margin-top: 2px;
+  padding-top: 12px;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rail-brand > .logo {
+  min-width: 0;
+}
+
+.rail-collapse-btn {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.26s var(--spring);
+}
+
+.rail-collapse-btn:hover {
+  border-color: var(--stroke-2);
+  background: var(--glass-inset);
+  color: var(--text);
+}
+
+.rail-collapse-btn:active {
+  transform: scale(0.92);
+}
+
+.rail-collapse-btn:focus-visible {
+  outline: none;
+  color: var(--text);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.rail.is-collapsed {
+  flex-basis: 76px;
+  width: 76px;
+  padding: 14px 10px 12px;
+}
+
+.rail.is-collapsed .rail-brand {
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 12px;
+}
+
+.rail.is-collapsed .rail-team {
+  margin-bottom: 8px;
+}
+
+.rail.is-collapsed .team-switch-btn {
+  justify-content: center;
+  gap: 0;
+  padding: 8px 6px;
+}
+
+.rail.is-collapsed .team-switch-text,
+.rail.is-collapsed .team-switch-btn > svg:last-child,
+.rail.is-collapsed .glide-label,
+.rail.is-collapsed .channel-item-name,
+.rail.is-collapsed .channel-item-muted,
+.rail.is-collapsed .rail-section-head > span,
+.rail.is-collapsed .rail-empty,
+.rail.is-collapsed .rail-empty-block p,
+.rail.is-collapsed .rail-user-text,
+.rail.is-collapsed .more-title,
+.rail.is-collapsed .more-label {
+  display: none;
+}
+
+.rail.is-collapsed .rail-nav {
+  gap: 4px;
+  padding: 2px;
+}
+
+.rail.is-collapsed .glide-item {
+  justify-content: center;
+  gap: 0;
+  padding: 11px 6px;
+}
+
+.rail.is-collapsed .glide-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.rail.is-collapsed .rail-section-head {
+  justify-content: center;
+  padding: 4px 0 6px;
+}
+
+.rail.is-collapsed .rail-channels {
+  margin-right: 0;
+  padding: 2px 0 0;
+}
+
+.rail.is-collapsed .channel-item {
+  position: relative;
+  justify-content: center;
+  gap: 0;
+  padding: 9px 6px;
+}
+
+.rail.is-collapsed .channel-item .unread-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.rail.is-collapsed .rail-empty-block {
+  margin: 8px 0;
+  padding: 10px 4px;
+}
+
+.rail.is-collapsed .rail-hidden-toggle {
+  justify-content: center;
+  padding: 8px 4px;
+}
+
+.rail.is-collapsed .rail-hidden-toggle > span:not(.rail-hidden-count),
+.rail.is-collapsed .rail-hidden-chevron,
+.rail.is-collapsed .rail-hidden-row .rail-hidden-name span {
+  display: none;
+}
+
+.rail.is-collapsed .rail-hidden-count {
+  margin-left: 0;
+}
+
+.rail.is-collapsed .rail-hidden-row {
+  flex-direction: column;
+  align-items: center;
+  padding-left: 0;
+}
+
+.rail.is-collapsed .rail-show-btn {
+  gap: 0;
+  font-size: 0;
+}
+
+.rail.is-collapsed .rail-bottom {
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.rail.is-collapsed .rail-user {
+  justify-content: center;
+  padding: 0;
+}
+
+.rail.is-collapsed .rail-user-actions {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.rail.is-collapsed .rail-more {
+  width: 100%;
+  margin-top: 2px;
+  padding-top: 10px;
+}
+
+.rail.is-collapsed .more-list {
+  align-items: center;
+  gap: 4px;
+}
+
+.rail.is-collapsed .more-item {
+  justify-content: center;
+  gap: 0;
+  width: 38px;
+  min-height: 38px;
+  height: 38px;
+  padding: 0;
+}
+
+/* About sheet */
+
+.about-sheet-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0 2px;
+  text-align: center;
+}
+
+.about-sheet-logo {
+  padding: 4px;
+  line-height: 0;
+}
+
+.about-credit {
+  max-width: 360px;
+  margin: 0;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.about-credit strong {
+  font-weight: 650;
+}
+
+.about-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.about-linkedin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
   text-decoration: none;
 }
 
-.credits-btn:active {
-  transform: scale(0.96);
+.about-linkedin:hover {
+  text-decoration: none;
 }
 
-.credits-btn-primary {
-  border-color: transparent;
-  background: linear-gradient(180deg, #0a84ff, #0071e3);
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(0, 113, 227, 0.28);
-}
-
-.credits-btn-primary svg {
-  color: #fff;
-}
-
-.credits-btn-primary:hover {
-  background: linear-gradient(180deg, #1b8cff, #0077ea);
-  color: #fff;
-}
-
-/* Login page footer */
-.auth-foot-credits {
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  padding-bottom: 4px;
-}
-
-.auth-foot-tag {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.auth-foot .credits {
-  margin-top: 0;
-}
-
-.auth-foot .credits-actions {
-  margin-top: 8px;
-}
-
-/* Settings > About */
-.settings-about .credits {
-  align-items: flex-start;
-  text-align: left;
-  padding: 2px 0 4px;
-}
-
-.settings-about .credits-actions {
-  justify-content: flex-start;
-}
-
-.settings-about .credits-line {
-  font-size: 13.5px;
-}
-
-.settings-about .credits-note {
-  font-size: 12px;
-}
-
-.no-teams-about {
-  width: min(560px, 100%);
-  margin: 22px auto 0;
-  padding: 22px 24px;
-  border-radius: 24px;
-}
-
-.no-teams-about .credits {
-  align-items: flex-start;
-  text-align: left;
-}
-
-.no-teams-about .credits-actions {
-  justify-content: flex-start;
-}
-
-/* App footer inside the workspace */
-.app-foot {
-  display: flex;
-  justify-content: center;
-  padding: 22px 20px 30px;
-}
-
-.app-foot .credits {
-  max-width: 720px;
-}
-
-.app-foot .credits-line {
-  font-size: 12px;
+.about-version {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 /* ==========================================================================
@@ -711,10 +923,6 @@
     width: 42px;
     height: 42px;
   }
-
-  .app-foot {
-    padding: 18px 14px 26px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -727,10 +935,15 @@
   .fb-error,
   .fb-done,
   .fb-done-mark,
-  .fb-star,
-  .fb-close,
-  .credits-btn {
+      .fb-star,
+    .fb-close {
     animation: none !important;
+    transition: none !important;
+  }
+
+  .more-item,
+  .more-icon,
+  .rail-collapse-btn {
     transition: none !important;
   }
 

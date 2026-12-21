@@ -22,7 +22,10 @@ import {
 } from './ingest.js';
 import { attachRealtime, broadcastChannel, broadcastTeam, broadcastTeams, closeRealtime, connectionCount } from './realtime.js';
 import { processFeedback, retryPendingFeedback } from './feedback.js';
-import { notifyNewAccount } from './newAccount.js';
+import { notifyNewAccount, notifySystemHealth } from './newAccount.js';
+import {
+  enableBudgetTracking, isPaused, retryAfterSeconds, snapshotBudget, takeBudgetNotice, flushBudget,
+} from './budget.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 
@@ -30,6 +33,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+
+enableBudgetTracking();
 
 export const app = express();
 app.disable('x-powered-by');
@@ -156,6 +161,11 @@ app.post('/api/hooks/:workflowId/:secret', async (req, res) => {
   const ip = requestIp(req) || 'unknown';
   res.set('Cache-Control', 'no-store');
 
+  if (isPaused()) {
+    res.set('Retry-After', String(retryAfterSeconds()));
+    return res.status(503).json({ error: 'Alert delivery is temporarily paused because the daily database write budget is full. Retry after the UTC reset.' });
+  }
+
   if (webhookIpLocked(ip)) {
     res.set('Retry-After', '900');
     return res.status(429).json({ error: 'Too many failed attempts. Please try again later.' });
@@ -218,7 +228,16 @@ app.post('/api/hooks/:workflowId/:secret', async (req, res) => {
     return res.status(400).json({ error: 'Could not read the request body.' });
   }
 
-  const result = runWebhook(workflow, { raw, source: 'webhook', method: 'POST' });
+  let result;
+  try {
+    result = runWebhook(workflow, { raw, source: 'webhook', method: 'POST' });
+  } catch (error) {
+    if (/quota|rows? written|daily|limit|exhaust/i.test(String(error?.message || ''))) {
+      res.set('Retry-After', String(retryAfterSeconds()));
+      return res.status(503).json({ error: 'Alert delivery is temporarily paused because the daily database write budget is full. Retry after the UTC reset.' });
+    }
+    throw error;
+  }
   if (result.ok) {
     return res.status(202).json({
       ok: true, message: result.message, alertId: result.alert.id, runId: result.runId,
@@ -239,6 +258,16 @@ app.all('/api/hooks/:workflowId/:secret', (req, res) => {
 // ---------------------------------------------------------------------------
 
 app.use('/api', express.json({ limit: '512kb' }));
+
+// A write-budget threshold notice is posted once after the response, never on GET.
+app.use('/api', (req, res, next) => {
+  res.on('finish', () => {
+    const notice = takeBudgetNotice();
+    if (!notice) return;
+    try { notifySystemHealth(notice); } catch { /* never affect the response */ }
+  });
+  next();
+});
 
 app.get('/api/health', (req, res) => {
   try {
@@ -315,6 +344,7 @@ function requireAdmin(req, res, next) {
 }
 app.use('/api/admin', adminLimiter, requireAdmin);
 app.get('/api/admin/overview', (req, res) => res.json(adminApi.getOverview(req)));
+app.get('/api/admin/system', (req, res) => res.json(adminApi.getSystem(req)));
 app.get('/api/admin/users', (req, res) => res.json(adminApi.listUsers(req)));
 app.patch('/api/admin/users/:id', (req, res) => res.json(adminApi.updateUser(req)));
 app.get('/api/admin/workflows', (req, res) => res.json(adminApi.listWorkflows(req)));
@@ -366,16 +396,26 @@ function loginLocked(key) {
   if (rec.windowStart + 15 * 60 * 1000 < now) loginFailures.delete(key);
   return false;
 }
-function noteLoginFailure(key) {
+function noteLoginFailure(key, req) {
   const now = Date.now();
   const windowMs = 15 * 60 * 1000;
   const windowStart = Math.floor(now / windowMs) * windowMs;
   let rec = loginFailures.get(key);
-  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0 };
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0, eventSent: false };
   rec.count += 1;
-  if (rec.count >= 5) rec.lockedUntil = now + Math.min(windowMs, 60000 * (2 ** Math.min(4, rec.count - 5)));
+  if (rec.count >= 5) {
+    rec.lockedUntil = now + Math.min(windowMs, 60000 * (2 ** Math.min(4, rec.count - 5)));
+    if (!rec.eventSent) {
+      rec.eventSent = true;
+      try {
+        audit(null, null, 'security.login_locked', 'ip', '', 'Failed sign-in threshold reached; sign-in temporarily locked', requestIp(req));
+      } catch { /* security logging must never block the response */ }
+    }
+  }
   loginFailures.set(key, rec);
-  if (loginFailures.size > 5000) loginFailures.clear();
+  if (loginFailures.size > 5000) {
+    for (const [entryKey, value] of loginFailures) if (value.windowStart !== windowStart) loginFailures.delete(entryKey);
+  }
 }
 
 app.post('/api/auth/signup', authLimiter, (req, res) => {
@@ -425,7 +465,7 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   }
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (!user || !verifyPassword(password, user.password_hash)) {
-    noteLoginFailure(key);
+    noteLoginFailure(key, req);
     throw httpError(401, 'Email or password is incorrect.');
   }
   if (user.disabled) throw httpError(403, 'This account has been disabled.');
@@ -435,7 +475,7 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
       return res.status(401).json({ error: 'Enter the 6-digit code from your authenticator app.', twoFactorRequired: true });
     }
     if (!verifyTotp(user.totp_secret, totp)) {
-      noteLoginFailure(key);
+      noteLoginFailure(key, req);
       return res.status(401).json({ error: 'The authenticator code is incorrect.', twoFactorRequired: true });
     }
   }
@@ -504,7 +544,7 @@ app.get('/api/bootstrap', requireAuth, (req, res) => {
 app.patch('/api/me', requireAuth, (req, res) => {
   const name = cleanName(req.body?.name, 80);
   if (!name) throw httpError(400, 'Enter your name.');
-  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+  if (name !== req.user.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
   res.json({ user: { ...userOut(req.user), name } });
 });
 
@@ -753,6 +793,9 @@ app.post('/api/channels/:id/prefs', requireAuth, (req, res) => {
   const current = db.prepare('SELECT muted, hidden FROM channel_prefs WHERE channel_id = ? AND user_id = ?').get(req.params.id, req.user.id) || { muted: 0, hidden: 0 };
   const muted = req.body?.muted === undefined ? current.muted : req.body.muted ? 1 : 0;
   const hidden = req.body?.hidden === undefined ? current.hidden : req.body.hidden ? 1 : 0;
+  if (Number(current.muted) === Number(muted) && Number(current.hidden) === Number(hidden)) {
+    return res.json({ ok: true, muted: !!muted, hidden: !!hidden });
+  }
   db.prepare(`
     INSERT INTO channel_prefs (user_id, channel_id, muted, hidden, updated_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, channel_id) DO UPDATE SET muted = excluded.muted, hidden = excluded.hidden, updated_at = excluded.updated_at
@@ -969,6 +1012,10 @@ app.patch('/api/workflows/:id', requireAuth, (req, res) => {
   }
   const nextAccess = channelAccess(req.user.id, nextChannelId);
   if (!nextAccess || nextAccess.channel.team_id !== nextTeamId) throw httpError(404, 'That channel is not available in the selected team.');
+  if (nextTeamId === current.team_id && nextChannelId === current.channel_id && nextName === current.name) {
+    const unchanged = workflowWithNames(current.id);
+    return res.json({ workflow: serializeWorkflow(unchanged, { includeUrl: { canManage: isTeamOwner(nextTeamId, req.user.id), url: isTeamOwner(nextTeamId, req.user.id) ? workflowUrl(req, unchanged) : null } }) });
+  }
   const now = Date.now();
   db.prepare('UPDATE workflows SET team_id = ?, channel_id = ?, name = ?, updated_at = ? WHERE id = ?').run(nextTeamId, nextChannelId, nextName, now, current.id);
   audit(nextTeamId, req.user, 'workflow.updated', 'workflow', current.id, `Updated workflow "${nextName}" for #${nextAccess.channel.name}`, requestIp(req));
@@ -1156,6 +1203,7 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`FlowTeams received ${signal}. Closing.`);
     closeRealtime();
     server.close(() => {
+      try { flushBudget(); } catch { /* ignore */ }
       try { db.close(); } catch { /* ignore */ }
       process.exit(0);
     });

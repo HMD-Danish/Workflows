@@ -1,4 +1,8 @@
 import { decryptSecret, many, one, run } from './db.js';
+import { isLowWrite } from './budget.js';
+
+let lowWriteAuditCounter = 0;
+const CRITICAL_AUDIT = /^(security\.|admin\.|auth\.(signin|signup|signout))/;
 
 export async function teamMembership(env, teamId, userId) {
   return (await one(env, 'SELECT * FROM team_members WHERE team_id = ? AND user_id = ?', teamId, userId)) || null;
@@ -74,6 +78,10 @@ export async function workflowUrl(env, request, workflow) {
 }
 
 export async function audit(env, teamId, actor, action, targetType, targetId, detail = '', ip = '') {
+  if (await isLowWrite(env) && !CRITICAL_AUDIT.test(action)) {
+    lowWriteAuditCounter += 1;
+    if (lowWriteAuditCounter % 10 !== 0) return;
+  }
   await run(env, `
     INSERT INTO audits (team_id, actor_user_id, actor_name, action, target_type, target_id, detail, ip, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

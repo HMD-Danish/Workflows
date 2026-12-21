@@ -2,6 +2,9 @@ import { db, parseJson, hashSecret, encryptSecret } from './db.js';
 import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
 import { newToken, safeEqual } from './security.js';
+import { isLowWrite } from './budget.js';
+import { runDailyRetention } from './retention.js';
+import { audit } from './access.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_DEPTH = 20;
@@ -73,9 +76,17 @@ export function noteWebhookAbuse(ip) {
   const windowMs = 15 * 60 * 1000;
   const windowStart = Math.floor(now / windowMs) * windowMs;
   let rec = webhookAbuse.get(ip);
-  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0 };
+  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0, eventSent: false };
   rec.count += 1;
-  if (rec.count >= 30) rec.lockedUntil = now + windowMs;
+  if (rec.count >= 30) {
+    rec.lockedUntil = now + windowMs;
+    if (!rec.eventSent) {
+      rec.eventSent = true;
+      try {
+        audit(null, null, 'security.webhook_locked', 'ip', '', 'Webhook failure threshold reached; address temporarily locked', ip);
+      } catch { /* security logging must never block the response */ }
+    }
+  }
   webhookAbuse.set(ip, rec);
   if (webhookAbuse.size > MAX_RATE_KEYS) {
     for (const [key, value] of webhookAbuse) if (value.windowStart !== windowStart && !(value.lockedUntil > now)) webhookAbuse.delete(key);
@@ -169,7 +180,20 @@ export function serializeRunRow(row) {
   };
 }
 
+const failureSamples = new Map();
+
 export function recordRun(workflowId, { alertId = null, source = 'webhook', method = 'POST', statusCode, payload = '', renderedCard = null, error = '', durationMs = 0 }) {
+  // Low-write mode pauses run-history detail; alert delivery continues.
+  if (isLowWrite()) return 0;
+  // Noisy failures are sampled: one row per workflow, status and minute.
+  if (Number(statusCode) >= 400) {
+    const key = `${workflowId}|${statusCode}|${String(error || '').slice(0, 80)}`;
+    const now = Date.now();
+    const last = failureSamples.get(key) || 0;
+    if (now - last < 60 * 1000) return 0;
+    failureSamples.set(key, now);
+    if (failureSamples.size > 2000) failureSamples.clear();
+  }
   const result = db.prepare(`
     INSERT INTO runs (workflow_id, alert_id, source, method, status_code, payload, rendered_card, error, duration_ms, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -209,6 +233,68 @@ export function serializeWorkflow(workflow, { includeUrl = null } = {}) {
   return out;
 }
 
+function alertFingerprint(workflowId, summary) {
+  const text = `${workflowId}|${summary.incidentNumber || ''}|${summary.title}|${summary.severity}|${summary.status}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+// Repeats of the same alert fingerprint are counted in memory. A counter row is
+// written at most once per minute per group, batched when stale groups flush.
+const alertCounters = new Map();
+
+export function flushAlertCounters(now = Date.now(), { force = false } = {}) {
+  const currentWindow = Math.floor(now / 60000) * 60000;
+  const stale = [];
+  for (const [key, rec] of alertCounters) {
+    if (force || rec.windowStart < currentWindow) {
+      if (rec.count >= 2) stale.push(rec);
+      alertCounters.delete(key);
+    }
+  }
+  if (!stale.length) return 0;
+  const write = db.transaction(() => {
+    let rows = 0;
+    for (const rec of stale) {
+      db.prepare(`
+        INSERT INTO alert_counters (workflow_id, fingerprint, window_start, count, alert_id, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(workflow_id, fingerprint, window_start) DO UPDATE SET
+          count = alert_counters.count + excluded.count,
+          alert_id = excluded.alert_id,
+          updated_at = excluded.updated_at
+      `).run(rec.workflowId, rec.fingerprint, rec.windowStart, rec.count, rec.alertId, now);
+      rows += 1;
+    }
+    return rows;
+  });
+  return write();
+}
+
+function noteAlertCounter(workflowId, summary, alertId, now) {
+  const fingerprint = alertFingerprint(workflowId, summary);
+  const windowStart = Math.floor(now / 60000) * 60000;
+  const key = `${workflowId}|${fingerprint}|${windowStart}`;
+  const existing = alertCounters.get(key);
+  if (existing) {
+    existing.count += 1;
+    existing.alertId = alertId;
+  } else {
+    alertCounters.set(key, { workflowId, fingerprint, windowStart, count: 1, alertId });
+  }
+  // Flush all groups from earlier minutes in one transaction.
+  flushAlertCounters(now);
+  if (alertCounters.size > 5000) {
+    for (const [entryKey, rec] of alertCounters) if (rec.windowStart < windowStart) alertCounters.delete(entryKey);
+  }
+}
+
 /**
  * Store a valid alert and its successful run record, update the workflow, then notify live clients.
  */
@@ -216,14 +302,10 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
   const started = Date.now();
   const summary = normalizeAlertPayload(parsedPayload, workflow.name);
   const createdAt = Date.now();
+  // Generate the incident number before the insert so no second UPDATE row is needed.
+  const incidentNumber = summary.incidentNumber || `ALT-${String(createdAt).slice(-6)}-${newToken(3).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)}`;
 
   const deliver = db.transaction(() => {
-    // Automatic retention: old alerts, runs and their card submissions are removed.
-    const configured = Number(process.env.ALERT_RETENTION_DAYS);
-    const keepDays = Number.isFinite(configured) && configured > 0 ? configured : 30;
-    const cutoff = createdAt - keepDays * 86400000;
-    db.prepare('DELETE FROM alerts WHERE created_at < ?').run(cutoff);
-    db.prepare('DELETE FROM runs WHERE created_at < ?').run(cutoff);
     const inserted = db.prepare(`
       INSERT INTO alerts (channel_id, workflow_id, workflow_name, incident_number, status, title, severity, details, format, payload, card, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -231,7 +313,7 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
       workflow.channel_id,
       workflow.id,
       workflow.name,
-      summary.incidentNumber || '',
+      incidentNumber,
       summary.status,
       summary.title,
       summary.severity,
@@ -242,11 +324,6 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
       createdAt,
     );
     const alertId = Number(inserted.lastInsertRowid);
-    let incidentNumber = summary.incidentNumber;
-    if (!incidentNumber) {
-      incidentNumber = `ALT-${String(alertId).padStart(6, '0')}`;
-      db.prepare('UPDATE alerts SET incident_number = ? WHERE id = ?').run(incidentNumber, alertId);
-    }
     const runId = recordRun(workflow.id, {
       alertId,
       source,
@@ -257,11 +334,15 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
       error: '',
       durationMs: Date.now() - started,
     });
-    db.prepare('UPDATE workflows SET last_run_at = ? WHERE id = ?').run(createdAt, workflow.id);
+    // Skip the workflow update when it was already touched in the last minute.
+    db.prepare('UPDATE workflows SET last_run_at = ? WHERE id = ? AND (last_run_at IS NULL OR last_run_at <= ?)').run(createdAt, workflow.id, createdAt - 60000);
     return { alertId, runId, incidentNumber };
   });
 
   const result = deliver();
+  noteAlertCounter(workflow.id, summary, result.alertId, createdAt);
+  // One daily batched retention pass; cheap in-memory check on every alert.
+  runDailyRetention(createdAt);
   const row = db.prepare('SELECT * FROM alerts WHERE id = ?').get(result.alertId);
   const alert = serializeAlertRow(row);
   broadcastChannel(workflow.channel_id, {

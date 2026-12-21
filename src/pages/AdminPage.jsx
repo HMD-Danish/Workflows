@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Check, Clock, Download, KeyRound, LayoutDashboard, Lock, MessageSquare, Power,
+  AlertTriangle, Check, Clock, Download, Gauge, KeyRound, LayoutDashboard, Lock, MessageSquare, Power,
   RefreshCw, ScrollText, Search, ShieldCheck, Star, UserCheck, UserX, Users, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -13,6 +13,7 @@ import { Button, Spinner } from '../components/ui.jsx';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'system', label: 'System', icon: Gauge },
   { key: 'users', label: 'Users', icon: Users },
   { key: 'workflows', label: 'Workflows', icon: WorkflowIcon },
   { key: 'feedback', label: 'Feedback', icon: MessageSquare },
@@ -164,6 +165,109 @@ function OverviewPanel() {
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// System usage meter
+// ---------------------------------------------------------------------------
+
+function SystemPanel() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setData(await api('/admin/system'));
+    } catch (failure) {
+      setError(errorText(failure, 'Could not load the write budget.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading && !data) {
+    return <div className="admin-loading" role="status"><Spinner size={18} /> Loading system usage…</div>;
+  }
+  if (error && !data) return <LoadError message={error} onRetry={load} />;
+
+  const percent = Math.min(100, Math.max(0, Number(data.percent) || 0));
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - percent / 100);
+  const mode = data.mode || 'normal';
+  const modeLabel = mode === 'paused' ? 'Paused' : mode === 'low' ? 'Low-write mode' : mode === 'warning' ? 'Warning' : 'Normal';
+  const warningText = mode === 'paused'
+    ? 'The daily write budget is full. Webhooks return 503 with Retry-After and alert delivery resumes after the UTC reset.'
+    : mode === 'low'
+      ? 'Low-write mode is on. Run-history detail, routine audit sampling and retry scans are paused; sign-in, alerts and webhooks keep working.'
+      : 'Writes are above 70% of the daily allowance. Non-essential writes pause automatically at 90%.';
+  const topWriters = Array.isArray(data.topWriters) ? data.topWriters : [];
+  const maxWriter = Math.max(1, ...topWriters.map((item) => Number(item.rows) || 0));
+
+  return (
+    <div className="admin-overview admin-system">
+      <div className="admin-overview-head">
+        <p className="admin-note"><Gauge size={15} aria-hidden="true" /> Rows written today, the daily allowance and the tables that wrote them. This view is read-only.</p>
+        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button>
+      </div>
+      {error && <LoadError message={error} onRetry={load} />}
+      <section className={cx('sys-meter glass', data.warning && 'is-warning', mode === 'low' && 'is-low', mode === 'paused' && 'is-paused')} aria-label="Database write budget">
+        <div className="sys-ring-wrap">
+          <svg className="sys-ring" viewBox="0 0 120 120" role="img" aria-label={`${percent}% of the daily database write budget used`}>
+            <circle className="sys-ring-track" cx="60" cy="60" r={radius} />
+            <circle
+              className="sys-ring-fill"
+              cx="60"
+              cy="60"
+              r={radius}
+              strokeDasharray={circumference}
+              strokeDashoffset={offset}
+            />
+          </svg>
+          <div className="sys-ring-center">
+            <strong>{Number(data.rowsWritten || 0).toLocaleString()}</strong>
+            <span>of {Number(data.limit || 0).toLocaleString()}</span>
+            <em>{modeLabel}</em>
+          </div>
+        </div>
+        <div className="sys-meter-body">
+          <p className="sys-eyebrow">Database write budget · {percent.toFixed(1)}%</p>
+          <h2>Rows written today</h2>
+          <p className="sys-reset">Resets {formatDateTime(new Date(data.resetsAt).getTime())} (00:00 UTC). Counter updates at most every 5 minutes.</p>
+          {data.warning && (
+            <div className={cx('sys-warning', mode === 'paused' && 'is-paused')} role="status">
+              <AlertTriangle size={17} aria-hidden="true" />
+              <div>
+                <strong>{mode === 'paused' ? 'Daily write budget reached' : mode === 'low' ? 'Low-write mode is active' : 'Write budget warning'}</strong>
+                <span>{warningText}</span>
+              </div>
+            </div>
+          )}
+          <div className="sys-writers">
+            <h3>Top writers</h3>
+            {topWriters.length === 0 ? (
+              <p className="sys-empty">No database writes counted today yet.</p>
+            ) : (
+              <ol>
+                {topWriters.map((item) => (
+                  <li key={item.name}>
+                    <span className="sys-writer-name">{item.name}</span>
+                    <span className="sys-writer-bar" aria-hidden="true"><i style={{ width: `${Math.max(4, Math.round(((Number(item.rows) || 0) / maxWriter) * 100))}%` }} /></span>
+                    <span className="sys-writer-rows">{Number(item.rows || 0).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -1068,6 +1172,7 @@ export default function AdminPage() {
 
       <div className="admin-panel" role="tabpanel">
         {tab === 'overview' && <OverviewPanel />}
+        {tab === 'system' && <SystemPanel />}
         {tab === 'users' && <UsersPanel />}
         {tab === 'workflows' && <WorkflowsPanel />}
         {tab === 'feedback' && <FeedbackPanel />}

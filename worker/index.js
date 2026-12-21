@@ -1,5 +1,7 @@
 import { ensureSchema } from './db.js';
 import { handleApi, HttpError, errorMessages } from './api.js';
+import { takeBudgetNotice } from './budget.js';
+import { notifySystemHealth } from './newAccount.js';
 
 const CSP = [
   "default-src 'self'",
@@ -72,6 +74,10 @@ export default {
         await ensureSchema(env);
         const response = await handleApi(request, env);
         if (response) {
+          const notice = takeBudgetNotice();
+          if (notice) {
+            try { await notifySystemHealth(env, notice); } catch { /* never affect the API response */ }
+          }
           applySecurityHeaders(response.headers);
           return response;
         }

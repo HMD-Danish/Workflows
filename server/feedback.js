@@ -7,7 +7,9 @@ export const FEEDBACK_EMAIL_LIMIT = 3;
 export const FEEDBACK_IP_LIMIT = 30;
 export const FEEDBACK_MIN_FILL_MS = 1500;
 export const FEEDBACK_MAX_AGE_MS = 2 * 60 * 60 * 1000;
-export const FEEDBACK_MAX_ATTEMPTS = 8;
+export const FEEDBACK_MAX_ATTEMPTS = 3;
+const feedbackBuckets = new Map();
+const feedbackRetryState = new Map();
 const ALLOWED_FIELDS = new Set(['rating', 'email', 'comment', 'website', 'startedAt']);
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
@@ -135,7 +137,8 @@ export function validateFeedback(body, now = Date.now()) {
 }
 
 /**
- * Per-IP and per-email rate limit stored in SQLite. Returns { allowed, retryAfter }.
+ * Per-IP and per-email rate limit kept in memory. No database row per request.
+ * Returns { allowed, retryAfter }.
  */
 export function checkFeedbackRate(ip, email, now = Date.now()) {
   const windowStart = Math.floor(now / FEEDBACK_WINDOW_MS) * FEEDBACK_WINDOW_MS;
@@ -144,24 +147,22 @@ export function checkFeedbackRate(ip, email, now = Date.now()) {
     { key: `fb:email:${shortHash(email)}`, limit: FEEDBACK_EMAIL_LIMIT },
   ];
   const retryAfter = Math.max(1, Math.ceil((windowStart + FEEDBACK_WINDOW_MS - now) / 1000));
-  const state = db.transaction(() => {
-    for (const item of keys) {
-      const row = db.prepare('SELECT window_start, count FROM feedback_rate WHERE key = ?').get(item.key);
-      const count = row && row.window_start === windowStart ? row.count : 0;
-      if (count >= item.limit) return { allowed: false };
-    }
-    for (const item of keys) {
-      db.prepare(`
-        INSERT INTO feedback_rate (key, window_start, count) VALUES (?, ?, 1)
-        ON CONFLICT(key) DO UPDATE SET
-          window_start = excluded.window_start,
-          count = CASE WHEN feedback_rate.window_start = excluded.window_start THEN feedback_rate.count + 1 ELSE 1 END
-      `).run(item.key, windowStart);
-    }
-    return { allowed: true };
-  });
-  const result = state();
-  return result.allowed ? { allowed: true } : { allowed: false, retryAfter };
+  for (const item of keys) {
+    const rec = feedbackBuckets.get(item.key);
+    const count = rec && rec.windowStart === windowStart ? rec.count : 0;
+    if (count >= item.limit) return { allowed: false, retryAfter };
+  }
+  for (const item of keys) {
+    const rec = feedbackBuckets.get(item.key);
+    feedbackBuckets.set(item.key, {
+      windowStart,
+      count: rec && rec.windowStart === windowStart ? rec.count + 1 : 1,
+    });
+  }
+  if (feedbackBuckets.size > 5000) {
+    for (const [key, value] of feedbackBuckets) if (value.windowStart !== windowStart) feedbackBuckets.delete(key);
+  }
+  return { allowed: true };
 }
 
 function webhookTarget() {
@@ -200,33 +201,44 @@ async function postFeedbackCard(card) {
   }
 }
 
+function retryDelayMs(attempts) {
+  return Math.min(60 * 60 * 1000, 60 * 1000 * (2 ** Math.max(0, attempts - 1)));
+}
+
 async function deliverStoredFeedback(row) {
   const card = buildFeedbackCard(row);
   const result = await postFeedbackCard(card);
   const now = Date.now();
+  const attempts = Number(row.attempts || 0) + 1;
   if (result.ok) {
+    feedbackRetryState.delete(row.id);
     db.prepare('UPDATE feedback SET delivered_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ?').run(now, '', row.id);
   } else {
+    if (attempts < FEEDBACK_MAX_ATTEMPTS) feedbackRetryState.set(row.id, now + retryDelayMs(attempts));
+    else feedbackRetryState.delete(row.id);
     db.prepare('UPDATE feedback SET attempts = attempts + 1, last_error = ? WHERE id = ?').run(String(result.error).slice(0, 300), row.id);
   }
   return result;
 }
 
 /** Retry feedback rows whose forward failed. Never throws; returns the number delivered. */
-export async function retryPendingFeedback(limit = 3, skipId = '') {
+export async function retryPendingFeedback(limit = 3, skipId = '', { force = false } = {}) {
   if (!webhookTarget()) return 0;
   let rows;
   try {
     rows = db.prepare(`
-      SELECT id, rating, email, comment, created_at FROM feedback
+      SELECT id, rating, email, comment, created_at, attempts FROM feedback
       WHERE delivered_at IS NULL AND attempts < ? AND id != ?
       ORDER BY created_at ASC LIMIT ?
     `).all(FEEDBACK_MAX_ATTEMPTS, skipId, Math.max(1, Math.min(10, limit)));
   } catch {
     return 0;
   }
+  const now = Date.now();
   let delivered = 0;
   for (const row of rows) {
+    const nextAt = feedbackRetryState.get(row.id);
+    if (!force && nextAt && nextAt > now) continue;
     try {
       const result = await deliverStoredFeedback(row);
       if (result.ok) delivered += 1;
@@ -255,16 +267,17 @@ export async function processFeedback({ body, ip, now = Date.now() }) {
 
   const id = `fb_${crypto.randomUUID()}`;
   db.prepare('INSERT INTO feedback (id, rating, email, comment, created_at) VALUES (?, ?, ?, ?, ?)').run(id, rating, email, comment, now);
-  const row = { id, rating, email, comment, created_at: now };
+  const row = { id, rating, email, comment, created_at: now, attempts: 0 };
 
   let forwarded = false;
-  try {
-    const result = await deliverStoredFeedback(row);
-    forwarded = result.ok;
-  } catch { /* stored; retry later */ }
-
-  // Opportunistic retry of older failed forwards.
-  try { await retryPendingFeedback(2, id); } catch { /* ignore */ }
+  if (webhookTarget()) {
+    try {
+      const result = await deliverStoredFeedback(row);
+      forwarded = result.ok;
+    } catch { /* stored; retry later */ }
+    // Opportunistic retry of older failed forwards (bounded by max attempts).
+    try { await retryPendingFeedback(2, id, { force: true }); } catch { /* ignore */ }
+  }
 
   return {
     status: 201,

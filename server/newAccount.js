@@ -52,6 +52,39 @@ export function findNewAccountWorkflow() {
  * Send the new-account alert after a successful sign-up. If the channel or workflow is
  * missing or turned off, skip quietly and let the sign-up succeed.
  */
+export function findSystemHealthWorkflow() {
+  return db.prepare(`
+    SELECT w.* FROM workflows w
+    JOIN channels c ON c.id = w.channel_id
+    WHERE lower(c.name) = 'system-health' AND w.active = 1
+    ORDER BY CASE WHEN lower(w.name) = 'system-health' THEN 0 ELSE 1 END, w.created_at ASC LIMIT 1
+  `).get();
+}
+
+/**
+ * Post one budget warning to the optional #system-health workflow. Returns without
+ * writing when no such workflow exists, so a warning never creates a write loop.
+ */
+export function notifySystemHealth(notice) {
+  if (!notice) return { ok: false, skipped: true, reason: 'no notice' };
+  const workflow = findSystemHealthWorkflow();
+  if (!workflow) return { ok: false, skipped: true, reason: 'system-health workflow not active' };
+  const day = new Date().toISOString().slice(0, 10);
+  const incidentNumber = `SYSTEM-WRITES-${day}`;
+  const existing = db.prepare('SELECT id FROM alerts WHERE workflow_id = ? AND incident_number = ? LIMIT 1').get(workflow.id, incidentNumber);
+  if (existing) return { ok: true, skipped: true, reason: 'already posted today' };
+  const payload = {
+    source: 'FlowTeams system health',
+    incident_number: incidentNumber,
+    incident_status: 'Triggered',
+    title: notice.kind === 'critical' ? 'Database writes are in low-write mode' : 'Database write warning',
+    severity: notice.kind === 'critical' ? 'High' : 'Warning',
+    message: `Daily database writes are at ${notice.percent}% of the daily allowance. ${notice.kind === 'critical' ? 'Non-essential writes are paused; alerts, webhooks and sign-in still work.' : 'Writes will pause non-essential features at 90%.'}`,
+  };
+  const result = runWebhook(workflow, { raw: JSON.stringify(payload), source: 'system_health' });
+  return { ok: Boolean(result?.ok), skipped: false, code: result?.code || 0, alertId: result?.alert?.id || null };
+}
+
 export function notifyNewAccount({ name, email, createdAt }) {
   const workflow = findNewAccountWorkflow();
   if (!workflow) return { ok: false, skipped: true, reason: 'new-account workflow not active' };

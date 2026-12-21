@@ -27,6 +27,23 @@ export function formatDateTime(timestamp) {
   });
 }
 
+export function formatFriendlyLocal(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(Number(timestamp));
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
+export function formatFullUtc(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(Number(timestamp));
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`;
+}
+
 export function formatTime(timestamp) {
   if (!timestamp) return '';
   return new Date(Number(timestamp)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
