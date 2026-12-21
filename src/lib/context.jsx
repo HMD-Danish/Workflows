@@ -4,28 +4,57 @@ import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 const ThemeContext = createContext(null);
 const ToastContext = createContext(null);
 
+const THEME_PREFS = ['auto', 'light', 'dark'];
+
+function normalizeTheme(value) {
+  return THEME_PREFS.includes(value) ? value : 'auto';
+}
+
 function initialTheme() {
   try {
     const saved = localStorage.getItem('ft:theme');
-    if (saved === 'light' || saved === 'dark') return saved;
+    if (THEME_PREFS.includes(saved)) return saved;
   } catch { /* storage can be blocked */ }
+  return 'auto';
+}
+
+function systemTheme() {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
   return 'light';
 }
 
 export function ThemeProvider({ children }) {
-  const [mode, setMode] = useState(initialTheme);
+  const [themePref, setThemePrefState] = useState(initialTheme);
+  const [system, setSystem] = useState(systemTheme);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event) => setSystem(event.matches ? 'dark' : 'light');
+    setSystem(query.matches ? 'dark' : 'light');
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+
+  const mode = themePref === 'auto' ? system : themePref;
 
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
+    document.documentElement.dataset.themePreference = themePref;
     document.documentElement.style.colorScheme = mode;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', mode === 'dark' ? '#0B0F12' : '#F5F5F7');
-    try { localStorage.setItem('ft:theme', mode); } catch { /* ignore */ }
-  }, [mode]);
+    try { localStorage.setItem('ft:theme', themePref); } catch { /* ignore */ }
+  }, [mode, themePref]);
 
-  const toggleTheme = useCallback(() => setMode((m) => (m === 'light' ? 'dark' : 'light')), []);
-  const value = useMemo(() => ({ mode, setMode, toggleTheme }), [mode, toggleTheme]);
+  const setThemePref = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
+  const setMode = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
+  const toggleTheme = useCallback(() => {
+    setThemePrefState((current) => (current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto'));
+  }, []);
+  const value = useMemo(() => ({
+    mode, themePref, setThemePref, setMode, toggleTheme,
+  }), [mode, themePref, setThemePref, setMode, toggleTheme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

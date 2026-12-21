@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Clock, Home, Layers, MoreHorizontal, Pencil, Play, Plus, Power, Search, Trash2, Workflow as WorkflowIcon,
+  Clock, Home, Layers, MoreHorizontal, Pencil, Play, Plus, Power, Search, Trash2, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
@@ -10,7 +10,7 @@ import {
   cx, errorText, formatDateTime, formatRelative, plural, pointerOrigin,
 } from '../lib/utils.js';
 import {
-  Button, ConfirmDialog, IconButton, MenuItem, PopMenu, Segmented, Spinner,
+  Button, ConfirmDialog, IconButton, MenuItem, PopMenu, RunSteps, Segmented, Spinner,
 } from '../components/ui.jsx';
 import {
   StatusPill, TemplateCard, WorkflowDetailDialog, WorkflowSetupDialog,
@@ -31,6 +31,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
   const [meltingIds, setMeltingIds] = useState(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(null); // { workflow, origin }
   const [deleting, setDeleting] = useState(false);
+  const [runReport, setRunReport] = useState(null);
 
   const [setup, setSetup] = useState(null); // { mode, initial, origin }
   const [detail, setDetail] = useState(null); // { workflowId, initialWorkflow, origin }
@@ -106,12 +107,32 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
     }
     if (runBusyId) return;
     setRunBusyId(workflow.id);
+    setRunReport({
+      workflowName: workflow.name,
+      channelName: workflow.channelName,
+      phase: 'running',
+      alert: false,
+    });
     try {
       const result = await api(`/workflows/${workflow.id}/run`, { method: 'POST' });
+      setRunReport({
+        workflowName: workflow.name,
+        channelName: workflow.channelName,
+        phase: 'ok',
+        alert: Boolean(result.alert),
+      });
       toast(result.alert ? `Test alert sent to #${workflow.channelName}.` : 'Test alert sent.', 'success');
       await loadWorkflows({ silent: true });
     } catch (failure) {
-      toast(errorText(failure, 'The workflow could not run.'), 'error');
+      const message = errorText(failure, 'The workflow could not run.');
+      setRunReport({
+        workflowName: workflow.name,
+        channelName: workflow.channelName,
+        phase: 'error',
+        alert: false,
+        error: message,
+      });
+      toast(message, 'error');
     } finally {
       setRunBusyId('');
     }
@@ -183,6 +204,41 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
           </Button>
         </div>
       </header>
+
+      {runReport && (() => {
+        const running = runReport.phase === 'running';
+        const ok = runReport.phase === 'ok';
+        const failed = runReport.phase === 'error';
+        const steps = [
+          { key: 'started', label: 'Workflow run started', state: running ? 'run' : 'ok' },
+          {
+            key: 'checked',
+            label: 'Workflow and channel checked',
+            state: running ? 'wait' : ok ? 'ok' : 'fail',
+            detail: failed ? runReport.error : '',
+          },
+          {
+            key: 'posted',
+            label: `Alert posted to #${runReport.channelName}`,
+            state: running ? 'wait' : ok ? (runReport.alert ? 'ok' : 'fail') : 'wait',
+            detail: ok && !runReport.alert ? 'The API returned no alert.' : '',
+          },
+        ];
+        return (
+          <section className="run-report glass" role="status" aria-live="polite">
+            <div className="run-report-head">
+              <div>
+                <p className="run-report-title">Run now · {runReport.workflowName}</p>
+                <p className="run-report-sub">Live results from the workflow run.</p>
+              </div>
+              <IconButton label="Close run results" className="run-report-close" onClick={() => setRunReport(null)}>
+                <X size={16} />
+              </IconButton>
+            </div>
+            <RunSteps label="Workflow run steps" steps={steps} />
+          </section>
+        );
+      })()}
 
       <div className="page-tabs-row">
         <Segmented
@@ -266,7 +322,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                     {filtered.map((workflow) => {
                       const melting = meltingIds.has(workflow.id);
                       return (
-                        <div key={workflow.id} className={cx('wf-row glass', melting && 'is-melting', runBusyId === workflow.id && 'is-busy')} role="row" data-testid="workflow-row" data-workflow-id={workflow.id}>
+                        <div key={workflow.id} className={cx('wf-row glass liquid-tilt', melting && 'is-melting', runBusyId === workflow.id && 'is-busy')} role="row" data-testid="workflow-row" data-workflow-id={workflow.id}>
                           <button
                             type="button"
                             className="wf-row-main"

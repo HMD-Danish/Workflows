@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, Check, Clock, Download, KeyRound, LayoutDashboard, Lock, MessageSquare, Power,
@@ -7,6 +7,7 @@ import {
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
+import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
 import { Button, Spinner } from '../components/ui.jsx';
 
@@ -22,11 +23,42 @@ const TABS = [
 const ROLE_LABEL = { admin: 'Admin', user: 'Member' };
 
 function Sheet({ open, onClose, title, subtitle, children }) {
+  const panelRef = useRef(null);
+  const previousFocus = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (event) => { if (event.key === 'Escape') onClose?.(); };
+    previousFocus.current = document.activeElement;
+    const timer = setTimeout(() => panelRef.current?.focus({ preventScroll: true }), 0);
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose?.();
+        return;
+      }
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusable = [...panelRef.current.querySelectorAll(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )].filter((node) => node.offsetParent !== null || node === document.activeElement);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+      if (previousFocus.current && typeof previousFocus.current.focus === 'function') {
+        try { previousFocus.current.focus({ preventScroll: true }); } catch { /* ignore */ }
+      }
+    };
   }, [open, onClose]);
   if (!open) return null;
   return (
@@ -35,7 +67,7 @@ function Sheet({ open, onClose, title, subtitle, children }) {
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}
     >
-      <div className="admin-sheet glass" role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={panelRef} className="admin-sheet glass" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="admin-sheet-grab" aria-hidden="true" />
         <div className="admin-sheet-head">
           <div>
@@ -125,7 +157,7 @@ function OverviewPanel() {
       {error && <LoadError message={error} onRetry={load} />}
       <div className="admin-stat-grid">
         {cards.map((card) => (
-          <section key={card.key} className="admin-stat glass" aria-label={card.label}>
+          <section key={card.key} className="admin-stat glass liquid-tilt" aria-label={card.label}>
             <span className="admin-stat-label">{card.label}</span>
             <strong className="admin-stat-value">{Number(card.value || 0).toLocaleString()}</strong>
             <span className="admin-stat-hint">{card.hint}</span>
@@ -997,6 +1029,7 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const tab = TABS.some((item) => item.key === requested) ? requested : 'overview';
+  const adminTabsRef = useDropletTabs(tab);
 
   if (user?.role !== 'admin') return <Navigate to="/app/settings" replace />;
 
@@ -1017,7 +1050,7 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <nav className="admin-tabs glass" role="tablist" aria-label="Admin sections">
+      <nav ref={adminTabsRef} className="admin-tabs glass droplet-tabs" role="tablist" aria-label="Admin sections">
         {TABS.map(({ key, label, icon: Icon }) => (
           <button
             key={key}

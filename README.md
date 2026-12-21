@@ -38,6 +38,22 @@ Screenshots were taken on 20 December 2026 from the compact-alert build. Account
 - **Apple design:** system Apple font everywhere, iOS/macOS colours, glass materials, specular edges that follow the pointer, spring motion, light and dark mode, reduced-motion support, floating glass tab bar on mobile. See [docs/DESIGN.md](docs/DESIGN.md).
 - **Security:** hardened webhook endpoint (hashed secrets, constant-time compare, JSON-only with size/depth limits, per-workflow and per-IP rate limits with lockout, optional secret header), sanitised card content with only `http`/`https` links and no remote images, strict CSP and security headers, scrypt/PBKDF2 password hashing with weak-password checks, login/sign-up lockout, session rotation, CSRF guard, back-end authorisation, audit log, 30-day alert retention, `/api/health` health check, indexed schema, pagination and code-split bundles. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
+## Motion
+
+The interface uses the Aurora motion kit, bound to FlowTeams tokens and colours in `src/styles/motion.css` and the reusable primitives in `src/components/ui.jsx` / `src/lib/motion.js`:
+
+- Spring press + ripple on buttons, and a copy-to-check morph for webhook, snippet, payload and invite copies.
+- Droplet tab indicators for workflow tabs, Settings team tabs, Admin tabs and the left rail / mobile rail.
+- Stretching switches, pointer-following liquid glass tilt on workflow rows, template cards, stats and Settings cards, and bloom menus with arrow-key/Esc keyboard support.
+- Bottom sheets with a grab handle on small screens, focus traps and Esc/backdrop close.
+- Real-result run steps for Run now, test alerts, workflow setup and run history details.
+- Live alerts drop in with a short blur-to-sharp shimmer (old alerts never animate, bursts are capped), and deleted workflow rows melt away.
+- Drifting accent-tinted blobs behind the glass on every screen, pausing when the tab is hidden.
+- Feedback stars pop in sequence with a glow, errors shake the form, and Send morphs to a checkmark on success.
+- Theme Auto / Light / Dark in Settings, remembered in `localStorage` under `ft:theme`.
+
+`prefers-reduced-motion` replaces movement with simple fades and removes tilt, blob drift and shimmer.
+
 ## Scope
 
 The left rail has only **Alerts**, **Workflows** and **Settings**. There is no chat, calendar, calls, file storage, apps, Copilot or AI, and no Microsoft logos. "Microsoft 365" appears only as text in the login story.

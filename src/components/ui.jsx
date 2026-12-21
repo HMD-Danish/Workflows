@@ -44,7 +44,7 @@ export function Spinner({ size = 16, className = '' }) {
 
 export function Button({
   children, variant = 'primary', size = 'md', className = '', loading = false, disabled = false,
-  icon: Icon = null, iconRight: IconRight = null, onClick, type = 'button', ...rest
+  icon: Icon = null, iconRight: IconRight = null, onClick, type = 'button', raw = false, ...rest
 }) {
   const [ripples, setRipples] = useState([]);
   const timers = useRef(new Set());
@@ -83,7 +83,9 @@ export function Button({
         <span key={ripple.id} className="ripple" style={{ left: ripple.x, top: ripple.y, width: ripple.size, height: ripple.size }} aria-hidden="true" />
       ))}
       {loading ? <Spinner size={16} /> : Icon ? <Icon size={size === 'sm' ? 15 : 17} aria-hidden="true" /> : null}
-      {children !== undefined && children !== null && <span className="btn-label">{children}</span>}
+      {raw
+        ? children
+        : (children !== undefined && children !== null && <span className="btn-label">{children}</span>)}
       {IconRight && !loading ? <IconRight size={size === 'sm' ? 15 : 17} aria-hidden="true" /> : null}
     </button>
   );
@@ -109,11 +111,44 @@ export function Avatar({ name, size = 'md', className = '' }) {
   );
 }
 
+export function AmbientBlobs({ className = '' }) {
+  return (
+    <div className={cx('auth-blobs', 'ambient-blobs', className)} aria-hidden="true">
+      <span className="auth-blob blob-one" />
+      <span className="auth-blob blob-two" />
+      <span className="auth-blob blob-three" />
+      <span className="auth-blob blob-four" />
+    </div>
+  );
+}
+
+export function RunSteps({ steps = [], className = '', label = 'Run steps' }) {
+  return (
+    <ol className={cx('run-steps', className)} aria-label={label}>
+      {steps.map((step) => (
+        <li key={step.key || step.label} className={cx('step', `is-${step.state || 'wait'}`)}>
+          <span className="step-dot" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          </span>
+          <span className="step-copy">
+            <span className="step-label">{step.label}</span>
+            {step.detail && <span className="step-detail">{step.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function ThemeToggle({ className = '' }) {
-  const { mode, toggleTheme } = useTheme();
+  const { mode, themePref, toggleTheme } = useTheme();
+  const next = themePref === 'auto' ? 'light' : themePref === 'light' ? 'dark' : 'auto';
+  const prefLabel = themePref.charAt(0).toUpperCase() + themePref.slice(1);
   return (
     <IconButton
-      label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      label={`Theme: ${prefLabel}. Switch to ${next}`}
       className={cx('theme-toggle', className)}
       onClick={toggleTheme}
     >
@@ -152,9 +187,9 @@ export function Modal({
         onCloseRef.current();
       }
       if (event.key === 'Tab' && panelRef.current) {
-        const focusable = panelRef.current.querySelectorAll(
-          'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
-        );
+        const focusable = [...panelRef.current.querySelectorAll(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )].filter((node) => node.offsetParent !== null || node === document.activeElement);
         if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
@@ -191,6 +226,7 @@ export function Modal({
         tabIndex={-1}
         style={{ '--rise-x': `${rise.x}px`, '--rise-y': `${rise.y}px` }}
       >
+        <span className="modal-grab" aria-hidden="true" />
         <header className="modal-head">
           <div className="modal-heading">
             {title && <h2 id={titleId}>{title}</h2>}
@@ -250,15 +286,19 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
       let left = align === 'end' ? anchor.right - menuWidth : anchor.left;
       left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, left));
       let top = anchor.bottom + 8;
-      let originY = 'top';
+      let originEdge = 'top';
       if (top + menuHeight > window.innerHeight - 8) {
         top = Math.max(8, anchor.top - menuHeight - 8);
-        originY = 'bottom';
+        originEdge = 'bottom';
       }
-      const originX = align === 'end' ? 'right' : 'left';
+      const originX = Math.max(0, Math.min(menuWidth, anchor.left + anchor.width / 2 - left));
+      const originY = originEdge === 'top'
+        ? Math.max(0, Math.min(menuHeight, anchor.bottom - top))
+        : Math.max(0, Math.min(menuHeight, anchor.top - top));
       setPos((current) => {
-        if (current && current.left === left && current.top === top && current.originY === originY) return current;
-        return { left, top, originY, originX };
+        if (current && current.left === left && current.top === top
+          && current.originX === originX && current.originY === originY) return current;
+        return { left, top, originX, originY };
       });
     };
     update();
@@ -284,7 +324,18 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
         event.preventDefault();
         onClose?.();
         anchorEl?.focus?.();
+        return;
       }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = [...(menuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || [])];
+      if (items.length === 0) return;
+      event.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      let nextIndex = 0;
+      if (event.key === 'End') nextIndex = items.length - 1;
+      else if (event.key === 'ArrowDown') nextIndex = index < 0 ? 0 : (index + 1) % items.length;
+      else if (event.key === 'ArrowUp') nextIndex = index <= 0 ? items.length - 1 : index - 1;
+      items[nextIndex]?.focus();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
@@ -293,6 +344,17 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open, anchorEl, onClose]);
+
+  useLayoutEffect(() => {
+    if (!open || !pos) return undefined;
+    const menu = menuRef.current;
+    if (!menu) return undefined;
+    const items = [...menu.querySelectorAll('[role="menuitem"]')];
+    items.forEach((item, index) => item.style.setProperty('--i', String(index)));
+    const first = items.find((item) => !item.disabled);
+    const timer = setTimeout(() => first?.focus({ preventScroll: true }), 0);
+    return () => clearTimeout(timer);
+  }, [open, pos]);
 
   if (!open) return null;
 
@@ -306,8 +368,8 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
         width,
-        '--menu-origin-x': pos?.originX === 'left' ? 'left' : 'right',
-        '--menu-origin-y': pos?.originY === 'bottom' ? 'bottom' : 'top',
+        '--menu-origin-x': pos ? `${pos.originX}px` : 'right',
+        '--menu-origin-y': pos ? `${pos.originY}px` : 'top',
       }}
     >
       {typeof children === 'function' ? children({ close: onClose }) : children}
@@ -353,6 +415,7 @@ export function CopyButton({
     <span className={cx('copy-wrap', className)}>
       <Button
         type="button"
+        raw
         variant={variant}
         size={iconOnly ? 'icon' : size}
         onClick={handleCopy}
@@ -361,11 +424,13 @@ export function CopyButton({
         aria-label={ariaLabel || (copied ? copiedLabel : label)}
         title={iconOnly ? label : undefined}
       >
-        <span className="copy-icon-slot" aria-hidden="true">
-          <Copy size={size === 'sm' ? 14 : 16} className={cx('copy-icon', 'copy-icon-copy', copied && 'is-hidden')} />
-          <Check size={size === 'sm' ? 15 : 17} className={cx('copy-icon', 'copy-icon-check', copied && 'is-visible')} />
+        <span className="copy-label" aria-hidden="true">
+          <Copy size={size === 'sm' ? 14 : 16} className="copy-glyph" />
+          {!iconOnly && <span className="copy-text">{label}</span>}
         </span>
-        {!iconOnly && <span className="btn-label">{label}</span>}
+        <svg className="copy-chk" viewBox="0 0 24 24" aria-hidden="true">
+          <path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
       </Button>
       {tooltip && copied && (
         <span className="copy-tooltip" role="status">{copiedLabel}</span>
@@ -517,30 +582,46 @@ export function SearchSelect({
 
 export function Segmented({ options, value, onChange, label, className = '' }) {
   const wrapRef = useRef(null);
+  const indicatorRef = useRef(null);
+  const prevRef = useRef(null);
   const [indicator, setIndicator] = useState({ left: 0, width: 0 });
 
-  const measure = useCallback(() => {
+  const measure = useCallback((animate = true) => {
     const wrap = wrapRef.current;
     if (!wrap) return;
     const active = wrap.querySelector('[aria-pressed="true"]');
     if (!active) return;
-    setIndicator({ left: active.offsetLeft, width: active.offsetWidth });
+    const next = { left: active.offsetLeft, width: active.offsetWidth };
+    const prev = prevRef.current;
+    if (animate && prev && !prefersReducedMotion() && (prev.left !== next.left || prev.width !== next.width)) {
+      const left = Math.min(prev.left, next.left);
+      const right = Math.max(prev.left + prev.width, next.left + next.width);
+      indicatorRef.current?.getAnimations?.().forEach((animation) => animation.cancel());
+      indicatorRef.current?.animate([
+        { left: `${prev.left}px`, width: `${prev.width}px` },
+        { left: `${left}px`, width: `${right - left}px`, offset: 0.45 },
+        { left: `${next.left}px`, width: `${next.width}px` },
+      ], { duration: 560, easing: 'cubic-bezier(.3,.9,.3,1)' });
+    }
+    prevRef.current = next;
+    setIndicator(next);
   }, []);
 
   useLayoutEffect(() => {
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(true);
+    const onResize = () => measure(false);
+    const observer = new ResizeObserver(onResize);
     if (wrapRef.current) observer.observe(wrapRef.current);
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', onResize);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', onResize);
     };
   }, [measure, value, options.length]);
 
   return (
     <div className={cx('segmented', className)} ref={wrapRef} role="group" aria-label={label}>
-      <span className="segmented-indicator" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }} aria-hidden="true" />
+      <span ref={indicatorRef} className="segmented-indicator" style={{ left: indicator.left, width: indicator.width }} aria-hidden="true" />
       {options.map((option) => (
         <button
           key={option.value}

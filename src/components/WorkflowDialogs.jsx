@@ -11,7 +11,7 @@ import {
   cx, errorText, formatDateTime, formatRelative, plural, pointerOrigin, prettyPayload, sourceLabel,
 } from '../lib/utils.js';
 import {
-  Button, ConfirmDialog, CopyButton, IconButton, Modal, SearchSelect, Spinner,
+  Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Spinner,
 } from './ui.jsx';
 import AdaptiveCardView from './AdaptiveCardView.jsx';
 
@@ -28,7 +28,7 @@ export function StatusPill({ active, large = false }) {
 
 export function TemplateCard({ onUse, disabled, compact = false }) {
   return (
-    <article className={cx('template-card glass-inset', compact && 'is-compact')}>
+    <article className={cx('template-card glass-inset liquid-tilt', compact && 'is-compact')}>
       <div className="template-art" aria-hidden="true">
         <span className="template-art-webhook"><Webhook size={22} /></span>
         <span className="template-art-line"><i /><i /><i /></span>
@@ -207,6 +207,20 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
         </>
       )}
 
+      <RunSteps
+        className="setup-steps"
+        label="Workflow setup progress"
+        steps={[
+          { key: 'team', label: 'Team selected', state: teamId ? 'ok' : loadingOptions ? 'run' : 'wait' },
+          { key: 'channel', label: 'Channel selected', state: channelId ? 'ok' : teamId ? 'run' : 'wait' },
+          {
+            key: 'ready',
+            label: mode === 'edit' ? 'Changes saved' : 'Workflow saved and active',
+            state: saving ? 'run' : error ? 'fail' : 'wait',
+          },
+        ]}
+      />
+
       {error && <div className="form-error" role="alert"><span>{error}</span></div>}
 
       <div className="wf-form-actions">
@@ -285,9 +299,37 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
 
       {open && (
         <div className="run-detail">
+          <RunSteps
+            className="run-detail-steps"
+            label="Run steps"
+            steps={[
+              { key: 'received', label: 'Webhook request received', state: 'ok' },
+              {
+                key: 'checked',
+                label: 'Payload checked and card rendered',
+                state: run.statusCode >= 200 && run.statusCode < 300 && !hasError ? 'ok' : 'fail',
+                detail: hasError ? run.error : `HTTP ${run.statusCode}${run.card ? ' · card rendered' : ' · no card content'}`,
+              },
+              {
+                key: 'posted',
+                label: `Alert posted to #${channelName || 'channel'}`,
+                state: run.statusCode >= 200 && run.statusCode < 300 && !hasError ? 'ok' : 'wait',
+              },
+            ]}
+          />
           <div className="run-meta">
             <span><Clock size={13} aria-hidden="true" /> {formatDateTime(run.createdAt)}</span>
-            <span>Run #{run.id}</span>
+            <span className="run-id">
+              Run #{run.id}
+              <CopyButton
+                iconOnly
+                value={String(run.id)}
+                label="Copy run ID"
+                copiedLabel="Run ID copied"
+                variant="ghost"
+                tooltip={false}
+              />
+            </span>
             {run.durationMs > 0 && <span>{run.durationMs} ms</span>}
           </div>
           {hasError && (

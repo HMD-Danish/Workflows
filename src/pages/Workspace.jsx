@@ -9,9 +9,9 @@ import { connectRealtime } from '../../freebuff-realtime/browser.js';
 import { on, emit } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
-import { cx, errorText, plural, pointerOrigin } from '../lib/utils.js';
+import { cx, errorText, plural, pointerOrigin, prefersReducedMotion } from '../lib/utils.js';
 import {
-  Avatar, Button, IconButton, Modal, PopMenu, Spinner, ThemeToggle,
+  AmbientBlobs, Avatar, Button, IconButton, Modal, PopMenu, Spinner, ThemeToggle,
 } from '../components/ui.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
 import Credits from '../components/Credits.jsx';
@@ -65,6 +65,8 @@ function AdminTwoFactorPrompt() {
 
 function GlideNav({ items, orientation = 'vertical', className = '', label }) {
   const ref = useRef(null);
+  const indicatorRef = useRef(null);
+  const prevRef = useRef(null);
   const [indicator, setIndicator] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const activeKey = items.find((item) => item.active)?.key || '';
 
@@ -73,12 +75,37 @@ function GlideNav({ items, orientation = 'vertical', className = '', label }) {
     if (!nav) return;
     const active = nav.querySelector('.glide-item.is-active');
     if (!active) return;
+    const next = { left: active.offsetLeft, top: active.offsetTop, width: active.offsetWidth, height: active.offsetHeight };
+    const prev = prevRef.current;
+    const moved = prev && (prev.left !== next.left || prev.top !== next.top
+      || prev.width !== next.width || prev.height !== next.height);
+    const el = indicatorRef.current;
+    if (moved && el && !prefersReducedMotion()) {
+      el.getAnimations?.().forEach((animation) => animation.cancel());
+      if (orientation === 'horizontal') {
+        const left = Math.min(prev.left, next.left);
+        const right = Math.max(prev.left + prev.width, next.left + next.width);
+        el.animate([
+          { transform: `translateX(${prev.left}px)`, width: `${prev.width}px` },
+          { transform: `translateX(${left}px)`, width: `${right - left}px`, offset: 0.45 },
+          { transform: `translateX(${next.left}px)`, width: `${next.width}px` },
+        ], { duration: 560, easing: 'cubic-bezier(.3,.9,.3,1)' });
+      } else {
+        const top = Math.min(prev.top, next.top);
+        const bottom = Math.max(prev.top + prev.height, next.top + next.height);
+        el.animate([
+          { transform: `translateY(${prev.top}px)`, height: `${prev.height}px` },
+          { transform: `translateY(${top}px)`, height: `${bottom - top}px`, offset: 0.45 },
+          { transform: `translateY(${next.top}px)`, height: `${next.height}px` },
+        ], { duration: 560, easing: 'cubic-bezier(.3,.9,.3,1)' });
+      }
+    }
+    prevRef.current = next;
     setIndicator((current) => {
-      const next = { left: active.offsetLeft, top: active.offsetTop, width: active.offsetWidth, height: active.offsetHeight };
       if (current.left === next.left && current.top === next.top && current.width === next.width && current.height === next.height) return current;
       return next;
     });
-  }, []);
+  }, [orientation]);
 
   useEffect(() => {
     measure();
@@ -94,6 +121,7 @@ function GlideNav({ items, orientation = 'vertical', className = '', label }) {
   return (
     <nav ref={ref} className={cx('glide-nav', `is-${orientation}`, className)} aria-label={label}>
       <span
+        ref={indicatorRef}
         className="glide-indicator"
         style={{
           '--ind-left': `${indicator.left}px`,
@@ -561,6 +589,7 @@ export default function Workspace() {
 
   return (
     <div className="app-shell">
+      <AmbientBlobs className="app-aurora" />
       <aside className="rail glass" aria-label="Sidebar">
         <div className="rail-brand">
           <Logo />

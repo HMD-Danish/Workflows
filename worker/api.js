@@ -16,6 +16,7 @@ import {
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
 import { processFeedback as relayFeedback } from './feedback.js';
+import { notifyNewAccount } from './newAccount.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
@@ -261,6 +262,12 @@ async function signup({ request, env }) {
   // Sign-up always creates a normal user session, never an admin.
   const cookie = await createSession(env, request, id, 'user');
   await audit(env, null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(request));
+  // Post the new-account alert to #new-accounts. A missing/disabled workflow must not block sign-up.
+  try {
+    await notifyNewAccount(env, { id, name, email, createdAt: now });
+  } catch (error) {
+    console.warn('[flowteams] new-account alert failed:', error?.message || 'error');
+  }
   return json({ user: userOut({ id, email, name, createdAt: now, role: 'user' }) }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 

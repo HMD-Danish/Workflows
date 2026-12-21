@@ -1,17 +1,46 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Check, ChevronRight, Clock, Copy, Info, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users, X,
+  Check, ChevronRight, Clock, Copy, Info, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Sun, Trash2, User, UserPlus, Users, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
-import { useToast } from '../lib/context.jsx';
+import { useTheme, useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
+import { useDropletTabs } from '../lib/motion.js';
 import {
-  Avatar, Button, ConfirmDialog, CopyButton, IconButton, Spinner,
+  Avatar, Button, ConfirmDialog, CopyButton, IconButton, Segmented, Spinner,
 } from '../components/ui.jsx';
 import Credits from '../components/Credits.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
+
+function AppearanceCard() {
+  const { themePref, setThemePref } = useTheme();
+  return (
+    <section className="settings-card glass liquid-tilt settings-appearance" aria-labelledby="settings-appearance-title">
+      <div className="settings-card-head">
+        <span className="settings-card-icon"><Sun size={19} aria-hidden="true" /></span>
+        <div>
+          <h2 id="settings-appearance-title">Appearance</h2>
+          <p>Follow the system or pick a theme. Saved on this device.</p>
+        </div>
+      </div>
+      <div className="settings-appearance-row">
+        <span>Theme</span>
+        <Segmented
+          label="Theme"
+          value={themePref}
+          onChange={setThemePref}
+          options={[
+            { value: 'auto', label: 'Auto' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+        />
+      </div>
+    </section>
+  );
+}
 
 function NoTeamsSettings({ onCreateTeam, user }) {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -45,6 +74,7 @@ function NoTeamsSettings({ onCreateTeam, user }) {
           </button>
         </section>
       )}
+      <AppearanceCard />
       <section className="settings-card glass no-teams-about" aria-labelledby="settings-about-title">
         <div className="settings-card-head">
           <span className="settings-card-icon"><Info size={19} aria-hidden="true" /></span>
@@ -64,6 +94,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
   const { user } = useApp();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const teamTabsRef = useDropletTabs(activeTeam?.id || '');
 
   const [settings, setSettings] = useState(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -287,7 +318,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
       </header>
 
       {teams.length > 1 && (
-        <div className="settings-team-chips" role="tablist" aria-label="Choose a team to manage">
+        <div ref={teamTabsRef} className="settings-team-chips droplet-tabs" role="tablist" aria-label="Choose a team to manage">
           {teams.map((team) => (
             <button
               key={team.id}
@@ -606,6 +637,8 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             )}
           </section>
         )}
+
+        <AppearanceCard />
 
         <section className="settings-card glass settings-about" aria-labelledby="settings-about-title">
           <div className="settings-card-head">

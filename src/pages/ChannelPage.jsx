@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom';
 import {
   Bell, BellOff, BellRing, Check, Code2, Copy, CornerDownRight, EyeOff, Hash, Link2, Lock,
-  MoreHorizontal, Send, Settings2, SmilePlus, Workflow as WorkflowIcon,
+  MoreHorizontal, Send, Settings2, SmilePlus, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
@@ -11,7 +11,7 @@ import { useToast } from '../lib/context.jsx';
 import {
   copyText, cx, errorText, formatDateTime, formatRelative, prefersReducedMotion, statusLabel, truncateMiddle,
 } from '../lib/utils.js';
-import { Avatar, Button, IconButton, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
+import { Avatar, Button, IconButton, MenuItem, PopMenu, RunSteps, Spinner } from '../components/ui.jsx';
 import AdaptiveCardView from '../components/AdaptiveCardView.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
@@ -254,6 +254,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [snippetsOrigin, setSnippetsOrigin] = useState(null);
   const [sendingTest, setSendingTest] = useState(false);
+  const [testRun, setTestRun] = useState(null);
 
   const scrollRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -264,10 +265,17 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const newPillRef = useRef(0);
   const pendingAdjustRef = useRef(null);
   const liveScrollRef = useRef(false);
+  const newIdTimersRef = useRef(new Set());
+  const animBudgetRef = useRef({ start: 0, count: 0 });
   const feedReadyRef = useRef('');
   const channelIdRef = useRef(channel.id);
   channelIdRef.current = channel.id;
   hasMoreRef.current = hasMore;
+
+  useEffect(() => () => {
+    for (const timer of newIdTimersRef.current) clearTimeout(timer);
+    newIdTimersRef.current.clear();
+  }, []);
   newPillRef.current = newPill;
   alertsRef.current = alerts;
 
@@ -282,6 +290,8 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     alertsRef.current = [];
     setNewIds(new Set());
     setNewPill(0);
+    setTestRun(null);
+    animBudgetRef.current = { start: 0, count: 0 };
     setError('');
     setLoading(true);
     setInitialized(false);
@@ -387,6 +397,38 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     setNewPill(0);
   }, []);
 
+  const markNewIds = useCallback((ids) => {
+    const unique = [...new Set(ids)].filter(Boolean);
+    if (unique.length === 0) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const budget = animBudgetRef.current;
+    if (now - budget.start > 1200) {
+      budget.start = now;
+      budget.count = 0;
+    }
+    // Cap animated arrivals during a burst so dozens of alerts never lag.
+    const allowed = unique.slice(0, Math.max(0, 6 - budget.count));
+    if (allowed.length === 0) return;
+    budget.count += allowed.length;
+    setNewIds((previous) => {
+      const next = new Set(previous);
+      allowed.forEach((id) => next.add(id));
+      return next;
+    });
+    for (const id of allowed) {
+      const timer = setTimeout(() => {
+        newIdTimersRef.current.delete(timer);
+        setNewIds((previous) => {
+          if (!previous.has(id)) return previous;
+          const next = new Set(previous);
+          next.delete(id);
+          return next;
+        });
+      }, 1400);
+      newIdTimersRef.current.add(timer);
+    }
+  }, []);
+
   const receiveAlert = useCallback((alert) => {
     if (!alert || alert.channelId !== channelIdRef.current) return;
     if (alertsRef.current.some((item) => item.id === alert.id)) return;
@@ -397,17 +439,13 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       alertsRef.current = next;
       return next;
     });
-    setNewIds((previous) => {
-      const next = new Set(previous);
-      next.add(alert.id);
-      return next;
-    });
+    markNewIds([alert.id]);
     if (wasAtBottom) {
       liveScrollRef.current = true;
     } else {
       setNewPill((count) => count + 1);
     }
-  }, []);
+  }, [markNewIds]);
 
   // Scroll after React commits the new alert, so the target includes its height.
   useEffect(() => {
@@ -437,17 +475,13 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         alertsRef.current = next;
         return next;
       });
-      setNewIds((previous) => {
-        const next = new Set(previous);
-        fresh.forEach((item) => next.add(item.id));
-        return next;
-      });
+      markNewIds(fresh.map((item) => item.id));
       if (wasAtBottom) liveScrollRef.current = true;
       else setNewPill((count) => count + fresh.length);
     } catch {
       // The next live alert or manual refresh will catch up.
     }
-  }), [scrollToLatest]);
+  }), [markNewIds]);
 
   const loadWorkflows = useCallback(async () => {
     const id = channelIdRef.current;
@@ -533,12 +567,16 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       return;
     }
     setSendingTest(true);
+    setTestRun({ phase: 'running', alert: false, error: '' });
     try {
       const result = await api(`/channels/${channelId}/test-alert`, { method: 'POST' });
       if (result.alert) receiveAlert(result.alert);
+      setTestRun({ phase: 'ok', alert: Boolean(result.alert), error: '' });
       toast('Test alert sent to the channel.', 'success');
     } catch (failure) {
-      toast(errorText(failure, 'Could not send the test alert.'), 'error');
+      const message = errorText(failure, 'Could not send the test alert.');
+      setTestRun({ phase: 'error', alert: false, error: message });
+      toast(message, 'error');
     } finally {
       setSendingTest(false);
     }
@@ -590,7 +628,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
               <Button
                 variant="secondary"
                 icon={Code2}
-                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setSnippetsOpen(true); }}
+                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setTestRun(null); setSnippetsOpen(true); }}
               >
                 Snippets
               </Button>
@@ -610,6 +648,39 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
           </IconButton>
         </div>
       </header>
+
+      {testRun && !snippetsOpen && (() => {
+        const running = testRun.phase === 'running';
+        const ok = testRun.phase === 'ok';
+        const steps = [
+          { key: 'request', label: 'Test request sent', state: running ? 'run' : 'ok' },
+          {
+            key: 'workflow',
+            label: 'Active workflow checked',
+            state: running ? 'wait' : ok ? 'ok' : 'fail',
+            detail: testRun.error || '',
+          },
+          {
+            key: 'alert',
+            label: `Alert posted to #${channel.name}`,
+            state: running ? 'wait' : ok && testRun.alert ? 'ok' : 'wait',
+          },
+        ];
+        return (
+          <section className="run-report channel-test-report glass" role="status" aria-live="polite">
+            <div className="run-report-head">
+              <div>
+                <p className="run-report-title">Send test alert</p>
+                <p className="run-report-sub">Live results from the test request.</p>
+              </div>
+              <IconButton label="Close test results" className="run-report-close" onClick={() => setTestRun(null)}>
+                <X size={16} />
+              </IconButton>
+            </div>
+            <RunSteps label="Test alert steps" steps={steps} />
+          </section>
+        );
+      })()}
 
       <div className="feed-wrap">
         <div className="feed-scroll" ref={scrollRef} onScroll={onScroll} data-testid="alert-feed">
@@ -731,6 +802,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         workflowsLoading={workflowsLoading}
         onSendTest={handleSendTest}
         sendingTest={sendingTest}
+        testRun={testRun}
         onOpenWorkflows={() => { setSnippetsOpen(false); setHubOpen(true); }}
         origin={snippetsOrigin}
       />

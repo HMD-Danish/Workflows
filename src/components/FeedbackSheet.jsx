@@ -16,6 +16,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
   const { toast } = useToast();
   const titleId = useId();
   const panelRef = useRef(null);
+  const formRef = useRef(null);
   const previousFocus = useRef(null);
   const timers = useRef(new Set());
 
@@ -29,6 +30,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
   const [doneView, setDoneView] = useState(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
+  const [popTick, setPopTick] = useState(0);
   const [ripples, setRipples] = useState([]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -50,6 +52,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
     setPhase('idle');
     setDoneView(false);
     setError('');
+    setPopTick(0);
     setRipples([]);
     previousFocus.current = document.activeElement;
     const focusTimer = setTimeout(() => {
@@ -94,6 +97,17 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, phase]);
+
+  useEffect(() => {
+    if (!open || !shakeKey) return undefined;
+    const form = formRef.current;
+    if (!form) return undefined;
+    form.classList.remove('is-shaking');
+    void form.offsetWidth;
+    form.classList.add('is-shaking');
+    const timer = setTimeout(() => form.classList.remove('is-shaking'), 520);
+    return () => clearTimeout(timer);
+  }, [open, shakeKey]);
 
   if (!open) return null;
 
@@ -197,7 +211,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
             <button type="button" className="fb-done-btn" onClick={() => onCloseRef.current?.()}>Done</button>
           </div>
         ) : (
-          <form className="fb-form" onSubmit={handleSend} noValidate>
+          <form ref={formRef} className="fb-form" onSubmit={handleSend} noValidate>
             <header className="fb-head">
               <p className="fb-eyebrow">FlowTeams</p>
               <h2 id={titleId}>Give feedback</h2>
@@ -231,10 +245,11 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                       onClick={() => {
                         setRating(star);
                         setHover(0);
+                        setPopTick((value) => value + 1);
                         if (error) setError('');
                       }}
                     >
-                      <Star size={32} className="fb-star-svg" strokeWidth={1.8} fill="currentColor" aria-hidden="true" />
+                      <Star key={`${star}-${popTick}`} size={32} className="fb-star-svg" strokeWidth={1.8} fill="currentColor" aria-hidden="true" />
                     </button>
                   );
                 })}
@@ -319,7 +334,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
               <span className="fb-send-label">{phase === 'sending' ? 'Sending…' : 'Send'}</span>
               <span className="fb-check" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 12.5l4.6 4.6L19 7.5" />
+                  <path pathLength="1" d="M5 12.5l4.6 4.6L19 7.5" />
                 </svg>
               </span>
             </button>

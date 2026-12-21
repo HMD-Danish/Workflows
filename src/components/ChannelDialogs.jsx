@@ -7,7 +7,7 @@ import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText, pointerOrigin } from '../lib/utils.js';
 import {
-  Button, ConfirmDialog, CopyButton, IconButton, Modal, SearchSelect, Segmented, Spinner,
+  Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Segmented, Spinner,
 } from './ui.jsx';
 
 // ---------------------------------------------------------------------------
@@ -475,7 +475,7 @@ function buildSnippets(url, channelName) {
 
 export function SnippetsDialog({
   open, onClose, channel, workflows = [], workflowsLoading = false, onSendTest, sendingTest = false,
-  onOpenWorkflows, origin = null,
+  testRun = null, onOpenWorkflows, origin = null,
 }) {
   const [tab, setTab] = useState('curl');
   const [selectedId, setSelectedId] = useState('');
@@ -493,6 +493,20 @@ export function SnippetsDialog({
   const selected = urlWorkflows.find((workflow) => workflow.id === selectedId) || urlWorkflows[0];
   const snippets = selected ? buildSnippets(selected.url, channel?.name) : null;
   const code = snippets ? snippets[tab] : '';
+  const testSteps = testRun ? [
+    { key: 'request', label: 'Test request sent', state: testRun.phase === 'running' ? 'run' : 'ok' },
+    {
+      key: 'workflow',
+      label: 'Active workflow checked',
+      state: testRun.phase === 'running' ? 'wait' : testRun.phase === 'ok' ? 'ok' : 'fail',
+      detail: testRun.error || '',
+    },
+    {
+      key: 'alert',
+      label: `Alert posted to #${channel?.name || 'channel'}`,
+      state: testRun.phase === 'ok' && testRun.alert ? 'ok' : 'wait',
+    },
+  ] : [];
   const tabLabel = { curl: 'curl', powershell: 'PowerShell', python: 'Python' }[tab];
 
   return (
@@ -554,6 +568,17 @@ export function SnippetsDialog({
               </div>
             )}
           </>
+        )}
+        {testRun && (
+          <div className="run-report test-run-report glass-inset" role="status" aria-live="polite">
+            <div className="run-report-head">
+              <div>
+                <p className="run-report-title">Send test alert</p>
+                <p className="run-report-sub">Live results from the test request.</p>
+              </div>
+            </div>
+            <RunSteps label="Test alert steps" steps={testSteps} />
+          </div>
         )}
         <div className="dialog-actions snippets-actions">
           <Button variant="secondary" onClick={onClose}>Close</Button>

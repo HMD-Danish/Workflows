@@ -22,6 +22,7 @@ import {
 } from './ingest.js';
 import { attachRealtime, broadcastChannel, broadcastTeam, broadcastTeams, closeRealtime, connectionCount } from './realtime.js';
 import { processFeedback, retryPendingFeedback } from './feedback.js';
+import { notifyNewAccount } from './newAccount.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 
@@ -405,6 +406,12 @@ app.post('/api/auth/signup', authLimiter, (req, res) => {
   // Sign-up always creates a normal user session, never an admin.
   createSession(req, res, id, 'user');
   audit(null, { id, name }, 'auth.signup', 'user', id, 'Account created', requestIp(req));
+  // Post the new-account alert to #new-accounts. A missing/disabled workflow must not block sign-up.
+  try {
+    notifyNewAccount({ id, name, email, createdAt: now });
+  } catch (error) {
+    console.warn('[flowteams] new-account alert failed:', error?.message || 'error');
+  }
   res.status(201).json({ user: userOut({ id, email, name, createdAt: now, role: 'user' }) });
 });
 
