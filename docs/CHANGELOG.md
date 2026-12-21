@@ -48,7 +48,7 @@ All changes to FlowTeams, in order. Dates are 19–21 December 2026.
 - **Alert feed:** all fields visible, statuses Triggered (red), Acknowledged (amber) and Resolved (green), hidden empty fields, truncated incident numbers with tap-to-copy, Send test alert, curl/PowerShell/Python snippets.
 - **Adaptive Cards:** official `adaptivecards` library with text, images, FactSet, columns, containers, tables, inputs, OpenUrl, ShowCard, ToggleVisibility and Submit; sanitised links.
 - **Security:** CSRF guard, security headers, CSRF-safe API writes, Owners-only webhook URLs, rate limits, audit log, `/api/health`.
-- **Login page:** soft gradient, drifting blobs, frosted card, Sign in / Create account toggle, 12-second canvas story player.
+- **Login page:** soft gradient, drifting blobs, frosted card, Sign in / Create account toggle, and the self-contained LoginAd player.
 - **UI:** "Aurora Frost" glass design, light and dark mode, spring motion, reduced-motion support, responsive layout with a floating mobile tab bar.
 - **Tests and deploy files:** `tests/live-test.mjs` live API suite, Render Blueprint (`render.yaml`), README and environment variable documentation.
 
@@ -73,7 +73,7 @@ All changes to FlowTeams, in order. Dates are 19–21 December 2026.
   - Pill buttons, 12–20 px radii, soft layered shadows; restyled buttons, toggles, tabs, menus, dialogs, tooltips, inputs, badges and scrollbars.
   - Status badges with SF-style SVG symbols: warning triangle, half-filled clock, filled check circle.
   - Spring motion everywhere: press squish and ripple, gliding nav indicator, menu bloom, sheet-style dialog rise, pointer-following specular edges, alert drop and shimmer, copy-to-check morph, row melt, page cross-fade. Reduced motion respected.
-- Replaced the login story with a 15-second Apple-advert-style canvas film: black or soft white stage, kinetic type, alert card flying through a glowing webhook link into a glass channel, "Every alert. One place." and "Sign in below". Captions always visible, Play/Pause and Replay, still poster with reduced motion. Text "Microsoft 365" only; no logos.
+- Replaced the login player with a self-contained `LoginAd` glass 16:9 frame adapted from the supplied FlowTeams ad: container-scaled kinetic type, word reveal, drawing logo, webhook demo, progress bar inside the frame, captions, Pause/Play and Replay, autoplay only while visible, pause when hidden or off-screen, and a still final scene with reduced motion. Text "Microsoft 365" only; no logos.
 - Fixed card rendering inside posts: fact rows inline and compact; hide the duplicate title inside the card (`dedupeTitle`).
 
 ## Compact alert posts (working tree, after `dc52436`)

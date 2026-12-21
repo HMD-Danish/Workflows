@@ -11,7 +11,7 @@ Remaining work and ideas for FlowTeams. Nothing here is committed; listed by pri
 
 ## Quality and tests
 
-5. **Automated browser tests in the repository.** Commit a small Playwright suite for the alert feed (compact layout, live arrival, pill, auto-scroll), login story controls, menus and dialogs, on desktop and mobile.
+5. **Automated browser tests in the repository.** Commit a small Playwright suite for the alert feed (compact layout, live arrival, pill, auto-scroll), login ad controls, menus and dialogs, on desktop and mobile.
 6. **Stabilise the rate-limit test.** Make the test wait for a fresh minute window before its 145-request burst, or assert on the `X-RateLimit-*` headers instead of relying on wall-clock timing.
 7. **Visual check of Acknowledged and Resolved badges.** The badges are verified by DOM counts but not by a recent screenshot review.
 8. **Shared server code.** Extract the webhook parsing, sanitising and access rules shared by `server/` and `worker/` into one module to avoid drift.
@@ -28,7 +28,7 @@ Remaining work and ideas for FlowTeams. Nothing here is committed; listed by pri
 16. **Accessibility audit.** Full keyboard pass on menus, modal focus trapping, screen-reader labels for new controls, and contrast check on dark mode.
 17. **Card and payload size feedback.** Show in the workflow run history when a realtime event was compacted (`cardOmitted`) and the browser fetched the card, to make the 16 KiB platform limit visible.
 18. **More payload helpers.** Webhook signature headers (HMAC) for senders that support them, in addition to the unguessable URL.
-19. **Localisation.** Translate the interface and the story captions; the layout already uses logical spacing and responsive breakpoints.
+19. **Localisation.** Translate the interface and the login ad captions; the layout already uses logical spacing and responsive breakpoints.
 
 ## Done (see CHANGELOG.md)
 
@@ -36,6 +36,6 @@ Remaining work and ideas for FlowTeams. Nothing here is committed; listed by pri
 - Workflows with webhook URLs, run history, regenerate, run now, resubmit.
 - Webhook formats: Adaptive Card, MessageCard, plain text, generic JSON, Splunk On-Call.
 - Live updates on Node WebSockets and Freebuff Sites realtime rooms.
-- Apple design system, 15-second login story, compact one-post-per-alert feed, auto-scroll fix.
+- Apple design system, LoginAd player, compact one-post-per-alert feed, auto-scroll fix.
 - Freebuff Sites deployment with D1 and realtime; Render Blueprint kept as an option.
 - Documentation set in `docs/`.

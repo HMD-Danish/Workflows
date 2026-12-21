@@ -7,6 +7,7 @@ import { AppProvider } from './lib/auth.jsx';
 import 'adaptivecards/lib/adaptivecards.css';
 import './styles/base.css';
 import './styles/auth.css';
+import './styles/login-ad.css';
 import './styles/app.css';
 import './styles/cards.css';
 import './styles/feedback.css';
@@ -73,7 +74,7 @@ if (typeof window !== 'undefined') {
       tilt
       || targetEl.closest('.glass')
       || targetEl.closest('.auth-card')
-      || targetEl.closest('.story-player')
+      || targetEl.closest('.fta-frame')
       || targetEl.closest('.join-card')
     ) : null;
     if (lastPanel && lastPanel !== panel) {

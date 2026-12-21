@@ -1,6 +1,6 @@
 # Design system: Apple Liquid Glass ("Aurora Frost")
 
-FlowTeams uses an Apple-style design system. The look is calm, light, translucent and precise, with iOS and macOS colours, an Apple system font stack, spring motion and compact alert cards. All tokens live in `src/styles/base.css`; the login page and story player styles are in `src/styles/auth.css`; layout and the alert feed are in `src/styles/app.css`; Adaptive Card overrides are in `src/styles/cards.css`.
+FlowTeams uses an Apple-style design system. The look is calm, light, translucent and precise, with iOS and macOS colours, an Apple system font stack, spring motion and compact alert cards. All tokens live in `src/styles/base.css`; the login page styles are in `src/styles/auth.css`; `LoginAd` styles are in `src/styles/login-ad.css`; layout and the alert feed are in `src/styles/app.css`; Adaptive Card overrides are in `src/styles/cards.css`.
 
 ## Fonts
 
@@ -15,7 +15,7 @@ FlowTeams uses an Apple-style design system. The look is calm, light, translucen
 - Captions and metadata: 12–13 px.
 - Compact alert text: 13 px with 18–20 px line height.
 - Tabular numbers are used for counters and times where needed.
-- The story player draws its type on a canvas with the same Apple font stack.
+- The login ad uses the same Apple font stack and scales its type with container query units inside its 16:9 frame.
 
 ## Colours
 
@@ -55,7 +55,7 @@ Shadows: layered and soft (`--shadow-sm`, `--shadow`, `--shadow-lift`); lift on 
 ```
 
 - `.glass::before` paints a 1.5 px inner border with a radial highlight at `--mx` / `--my`. JavaScript updates these custom properties on pointer move. On hover the edge shines (white in light mode, soft cyan in dark mode).
-- Menus, dialogs, toasts, tooltips, the rail, channel header, alert posts, the login card and the story player use the same glass language.
+- Menus, dialogs, toasts, tooltips, the rail, channel header, alert posts, the login card and the login ad frame use the same glass language.
 - Dialogs rise from the tapped control with `--rise-x` / `--rise-y` offsets.
 - Pointer-triggered ripple spans are added by `Button` on press.
 
@@ -94,30 +94,24 @@ All motion uses Apple-style springs and easing curves:
 | Skeleton loaders | Shimmer sweep | `skeleton-sweep` |
 | Login background | Four blurred colour blobs drift slowly | `blob-drift`, 24–34 s loops |
 
-Reduced motion: `prefers-reduced-motion: reduce` makes animations and transitions almost instant, disables ripple spans and blob drift, and turns the story player into a still poster. Scroll behaviour becomes `auto`.
+Reduced motion: `prefers-reduced-motion: reduce` makes animations and transitions almost instant, disables ripple spans and blob drift, and turns the login ad into its final scene as a still image with the Replay button. Scroll behaviour becomes `auto`.
 
-## Login page and story video
+## Login page and LoginAd
 
 The login page (`src/pages/LoginPage.jsx`) has:
 
 - A full-screen soft gradient with four blurred drifting blobs (teal, violet, peach, blue).
-- A frosted glass card with the FlowTeams logo, the eyebrow "Channels + workflow alerts", the title **"Welcome to FlowTeams"**, a Sign in / Create account segmented toggle with a sliding thumb, and a form that morphs smoothly when the mode changes.
-- A frosted story player beside the card on desktop and above it on mobile.
+- A frosted glass card with the FlowTeams logo, the eyebrow "Channels + workflow alerts", the title **"Welcome to FlowTeams"** as the page `h1`, a Sign in / Create account segmented toggle with a sliding thumb, and a form that morphs smoothly when the mode changes.
+- A self-contained `LoginAd` frame beside the card on desktop and above it on mobile.
 
-The story player (`src/components/StoryPlayer.jsx`) is built in the app with a canvas (no video file, no external requests):
+`LoginAd` (`src/components/LoginAd.jsx`, styles in `src/styles/login-ad.css`) is a scoped, container-query player with no media files and no external requests. Every class, keyframe and custom property is prefixed `fta-`.
 
-- Canvas: 960 × 600, rendered behind a 16:10 frame, **15 seconds** long, autoplays muted and loops. The still poster for reduced motion is taken at 12,000 ms (`POSTER_MS`).
-- Header: "15-SECOND STORY", title **"From webhook to channel"**, and a "Muted" badge.
-- Story stages and captions (always visible):
-  1. 0 s — "Don't have Microsoft 365?"
-  2. 2.5 s — "Don't worry."
-  3. 4.8 s — "Meet FlowTeams."
-  4. 7.0 s — "An alert glides from an app, through a glowing link, into a glass channel." An alert card travels from an app icon through a glowing webhook path into a glass channel window.
-  5. 11.0 s — "Every alert. One place." with feature pills.
-  6. 13.4 s — "FlowTeams. Sign in below." with the logo.
-- Visual style: black or soft white background, minimal centred kinetic typography in the Apple font, slow easing, a gentle glow, and blue gradient on "Microsoft 365?".
-- Controls: Play/Pause, Replay from the start, a progress line, and elapsed time (`0:02 / 0:15`).
-- Only the text "Microsoft 365" is used. There are no Microsoft logos or product icons.
+- Frame: glass 16:9 player with rounded corners, a hairline border and soft shadow. All type scales with container query units (`cqw`), not the viewport.
+- Scenes keep the original ad timing and dark / light / gray alternation, tinted with FlowTeams accent tokens: "Don't have a Microsoft 365 license for workflows?" (with emphasis on Microsoft 365 and license), "Don't worry.", logo and "FlowTeams", "Free." with "Workflow alerts, right inside FlowTeams.", "Just add a webhook." with the POST /webhook to Deploy finished demo, and the closing logo with "FlowTeams." and "Free workflow alerts for your team."
+- Motion: word-by-word reveal, logo path drawing itself, demo flow, progress bar inside the frame, and a Replay button. A small Pause/Play control is keyboard reachable.
+- Playback: starts after the page is interactive and only while visible; pauses when the tab is hidden or the frame is off-screen; uses one requestAnimationFrame loop with full cleanup on unmount.
+- Accessibility: the frame is a `role="region"` with an `aria-label` summary, the ad's headings are non-heading text, visible captions show the active scene's words, and the login form keeps the only `h1`. Only the plain text "Microsoft 365" is used; there are no Microsoft logos or endorsement marks.
+- Reduced motion: shows the final scene as a still image with the Replay button and skips all animations.
 
 ## Compact alert card specification
 

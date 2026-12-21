@@ -84,8 +84,8 @@ The compact-alert round (20 December 2026) tested the live site at 1440 × 900 a
 
 | Round | Result | Notes |
 | --- | --- | --- |
-| Build round: accounts, channels, workflows, webhook formats, Splunk lifecycle, menus, login video, desktop/mobile, light/dark | **PASS** | Tested on the live site and reported with pass/fail per check |
-| Apple restyle round: Apple fonts, colours, status symbols, spring motion, 15-second login story, menus and dialogs | **PASS** | Login poster with reduced motion, story controls, desktop and mobile screenshots |
+| Build round: accounts, channels, workflows, webhook formats, Splunk lifecycle, menus, login page, desktop/mobile, light/dark | **PASS** | Tested on the live site and reported with pass/fail per check |
+| Apple restyle round: Apple fonts, colours, status symbols, spring motion, menus and dialogs | **PASS** | Desktop and mobile light/dark screenshots; later login ad round verified reduced-motion still and controls |
 
 ### Known test limitations
 

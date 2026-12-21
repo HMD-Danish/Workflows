@@ -18,9 +18,9 @@ See [Known issues](#known-issues) for the difference between the two live hosts.
 | --- | --- |
 | ![Compact cards with empty fields hidden, an outlined action button and a Splunk On-Call alert](docs/screenshots/alert-feed-empty-button-splunk.png) | ![A long alert title and long fields wrap fully](docs/screenshots/alert-feed-long-text.png) |
 
-| Login page and story player | Mobile, light | Mobile, long text |
+| Login page and LoginAd | Mobile, light | Mobile, long text |
 | --- | --- | --- |
-| ![Login page with frosted card and 15-second story player](docs/screenshots/login-light.png) | ![Compact alert feed on a 390 px wide screen](docs/screenshots/alert-feed-mobile-light.png) | ![Long alert post on mobile](docs/screenshots/alert-feed-mobile-long.png) |
+| ![Login page with frosted card and LoginAd player](docs/screenshots/login-ad-light.png) | ![Compact alert feed on a 390 px wide screen](docs/screenshots/alert-feed-mobile-light.png) | ![Long alert post on mobile](docs/screenshots/alert-feed-mobile-long.png) |
 
 Screenshots were taken on 20 December 2026 from the compact-alert build. Account e-mail and test values are blurred. They show test data only.
 
@@ -32,7 +32,7 @@ Screenshots were taken on 20 December 2026 from the compact-alert build. Account
 - **Webhook endpoint:** `POST /api/hooks/:workflowId/:secret`, no login. Accepts Teams Adaptive Card wrappers, MessageCards, `{"text":"..."}` and any other JSON (shown as a fact list). Works with Splunk On-Call payloads, including empty routing keys and unresolved `${{...}}` placeholders. See [docs/WEBHOOKS.md](docs/WEBHOOKS.md).
 - **Alert feed:** one alert is one post. All content is visible at once, with no collapse or "Show card" control. Each post has a small avatar, "<workflow name> via Workflows", time, a dense card, and a React and Reply row. Triggered is red, Acknowledged is amber, Resolved is green. Opening a channel scrolls to the newest alert. New alerts arrive live. If you scroll up, a "New alerts" pill appears. Older alerts load on scroll.
 - **Adaptive Cards:** official `adaptivecards` v3 library, with text, images, FactSet, columns, containers, tables, inputs, OpenUrl, ShowCard, ToggleVisibility and Submit.
-- **Login page:** soft gradient with drifting colour blobs, frosted Sign in / Create account card, and a 15-second canvas story player (muted, looping, captions always visible, Play/Pause and Replay, still poster with reduced motion).
+- **Login page:** soft gradient with drifting colour blobs, frosted Sign in / Create account card, and a self-contained glass 16:9 LoginAd player (scoped styles, container-scaled type, app accent colours, captions, Pause/Play and Replay, autoplay only while visible, pausing when hidden or off-screen, and a still final scene with reduced motion; no external media or requests).
 - **Feedback and credits:** credits footer with LinkedIn link and share, an Apple-style feedback sheet (star rating, e-mail, optional comment), public `POST /api/feedback` with validation, honeypot, rate limits, database storage, retry and Adaptive Card delivery to the configured `FEEDBACK_WEBHOOK_URL`.
 - **Admin area (admins only):** Settings → Admin for Overview, Users, Workflows, Feedback and Audit log, plus TOTP 2FA. Roles are stored in the database and checked on the server; non-admins get a generic 403. See [docs/ADMIN.md](docs/ADMIN.md).
 - **Apple design:** system Apple font everywhere, iOS/macOS colours, glass materials, specular edges that follow the pointer, spring motion, light and dark mode, reduced-motion support, floating glass tab bar on mobile. See [docs/DESIGN.md](docs/DESIGN.md).
@@ -56,7 +56,7 @@ The interface uses the Aurora motion kit, bound to FlowTeams tokens and colours 
 
 ## Scope
 
-The left rail has only **Alerts**, **Workflows** and **Settings**. There is no chat, calendar, calls, file storage, apps, Copilot or AI, and no Microsoft logos. "Microsoft 365" appears only as text in the login story.
+The left rail has only **Alerts**, **Workflows** and **Settings**. There is no chat, calendar, calls, file storage, apps, Copilot or AI, and no Microsoft logos. "Microsoft 365" appears only as plain text in the login ad.
 
 ## Tech stack
 
@@ -121,8 +121,8 @@ worker/                 Cloudflare Worker back end (D1 + Freebuff Sites realtime
   cards.js, ingest.js, access.js, session.js, security.js, realtime.js
 src/                    React front end
   pages/                LoginPage, JoinPage, Workspace, ChannelPage, WorkflowsPage, SettingsPage
-  components/           ui, StoryPlayer, AdaptiveCardView, WorkflowDialogs, ChannelDialogs
-  styles/               base.css, auth.css, app.css, cards.css
+  components/           ui, LoginAd, AdaptiveCardView, WorkflowDialogs, ChannelDialogs
+  styles/               base.css, auth.css, login-ad.css, app.css, cards.css
   lib/                  api client, auth context, theme/toast context, event bus, utilities
 freebuff-realtime/      Browser and server helpers for Freebuff Sites realtime rooms
 public/                 favicon.svg

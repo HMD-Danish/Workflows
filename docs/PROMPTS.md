@@ -15,7 +15,7 @@ live updates. No mock data, no fake features, no Microsoft logos.
   me for a login or approval, ask once with direct links. Never ask for passwords or
   tokens in chat.
 - Build in this order: accounts and channels > webhook endpoint and card rendering >
-  workflow screens > login page and video > polish > tests > deploy > GitHub.
+  workflow screens > login page and login ad > polish > tests > deploy > GitHub.
 
 1. ACCOUNTS
 - Sign up, sign in, sign out, persistent sessions, hashed passwords. Create a team or
@@ -69,12 +69,12 @@ live updates. No mock data, no fake features, no Microsoft logos.
 6. LOGIN PAGE
 - Full-screen soft gradient with slowly drifting colour blobs. Centred frosted card:
   logo, "Welcome to FlowTeams", Sign in / Create account toggle that morphs smoothly.
-- Beside it (above on mobile) a small glass video player that autoplays muted and
-  loops: about 12 seconds, built in the app with SVG, CSS and canvas. Story: a
-  "Microsoft 365" license tag with a question mark, then "No Microsoft 365 license?",
-  then "Don't worry — FlowTeams will help you", then an alert card flying through a
-  webhook link into a channel. Captions always visible. Replay and pause buttons, a
-  still poster when reduced motion is on. Text only for "Microsoft 365", no logos.
+- Beside it (above on mobile) a small glass login ad player that autoplays only while
+  visible, built in the app with React, SVG and CSS and no media files. Story: a
+  "Microsoft 365" license question, then "Don't worry.", then the FlowTeams logo, then
+  "Free.", then the webhook demo and closing logo. Captions always visible. Pause/play
+  and Replay buttons, and a still final scene when reduced motion is on. Text only for
+  "Microsoft 365", no logos.
 
 7. APPLE LIQUID GLASS UI ("Aurora Frost")
 - Palette: white and soft grey (#F5F5F7), graphite text (#1D1D1F), one teal accent
@@ -97,7 +97,7 @@ live updates. No mock data, no fake features, no Microsoft logos.
 - Create team, channel, workflow; copy the URL; POST from outside with curl: Adaptive
   Card, text, MessageCard, bad JSON, wrong signature, workflow off, oversized payload.
 - A Splunk On-Call incident through trigger, acknowledge and resolve.
-- Scroll behaviour, the video, every menu item, desktop and mobile, light and dark.
+- Scroll behaviour, the login ad, every menu item, desktop and mobile, light and dark.
 - Report each test with expected result, actual result and pass or fail. Do not claim
   a pass without running it.
 
@@ -116,7 +116,7 @@ all tests passing.
 Publish the production site for FlowTeams at workflows-sl8yp6.freebuff.site and replace the preview deployment with this chat's version.
 ```
 
-## 3. Refine FlowTeams (one alert = one post, Apple restyle, 15-second story)
+## 3. Refine FlowTeams (one alert = one post, Apple restyle, login ad)
 
 ```text
 REFINE FlowTeams. Keep all data, webhook URLs and working features. Change only what
@@ -136,7 +136,7 @@ is listed. Everything must work for real.
   "Inter", system-ui, sans-serif; monospace: "SF Mono", ui-monospace, Menlo.
 - Apple type scale and weights: large titles 34 to 48 semibold with tight tracking,
   body 15 to 17, captions 12 to 13. Use it in dialogs, menus, cards, the login page and
-  the video. Remove every other font.
+  the login ad. Remove every other font.
 
 3. APPLE THEME FOR EVERY ELEMENT
 - Colours: system background #F5F5F7 and white, dark mode #000 and #1C1C1E, label
@@ -157,20 +157,20 @@ is listed. Everything must work for real.
 - Blur and specular edge highlights follow the pointer. Keep 60 fps and respect
   reduced motion.
 
-5. LOGIN VIDEO: APPLE-ADVERT STYLE
-- About 15 seconds, autoplay muted and loop, built in the app with SVG, CSS and canvas.
+5. LOGIN AD: APPLE-ADVERT STYLE
+- A self-contained login ad built in the app with React, SVG and CSS, with no media files.
   Black or soft white background, minimal, centred kinetic typography in the Apple
   font, slow confident easing and a gentle glow.
 - Story with big captions: "Don't have Microsoft 365?" > "Don't worry." > "Meet
   FlowTeams." > an alert card glides from an app through a glowing link into a glass
   channel > "Every alert. One place." > the logo with "Sign in below".
-- Captions are always visible. Play/pause and replay controls. A still poster when
+- Captions are always visible. Pause/play and replay controls. A still final scene when
   reduced motion is on. Use only the text "Microsoft 365", no logos.
 - The login card, toggle, fields and buttons follow the same Apple styling.
 
 6. TEST ON THE LIVE SITE
 - Alerts with many fields, empty fields and long text; scroll behaviour; every menu,
-  dialog and button; the video; light and dark; desktop and mobile. Report each result
+  dialog and button; the login ad; light and dark; desktop and mobile. Report each result
   as pass or fail with evidence.
 ```
 
@@ -228,7 +228,7 @@ Create:
 4. docs/SPLUNK_ONCALL.md: the outgoing webhook setup (Event: Any-Incident, POST,
    application/json) with the exact payload used, and troubleshooting.
 5. docs/DESIGN.md: the Apple Liquid Glass design system: fonts, colours, spacing,
-   components, animations, the login video, and the compact alert card spec.
+   components, animations, the login ad, and the compact alert card spec.
 6. docs/DEPLOYMENT.md: how it is hosted, how to redeploy, the hosting decisions and
    their limits, and the cost.
 7. docs/TESTING.md: the test checklist and the latest results as pass or fail.

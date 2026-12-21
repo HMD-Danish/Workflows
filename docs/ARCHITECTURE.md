@@ -56,18 +56,18 @@ Only one back end runs per deployment. The diagram shows both options side by si
   - `/app/workflows` → `Workspace` → `WorkflowsPage`
   - `/app/settings` → `Workspace` → `SettingsPage`
 - **Pages:**
-  - `LoginPage.jsx`: gradient and drifting blobs, frosted auth card, Sign in / Create account toggle, and `StoryPlayer`.
+  - `LoginPage.jsx`: gradient and drifting blobs, frosted auth card, Sign in / Create account toggle, and `LoginAd`.
   - `JoinPage.jsx`: invite link landing page.
   - `Workspace.jsx`: app shell, left rail (Alerts, Workflows, Settings), team and channel lists, unread badges, mobile sheet, and the live connection.
   - `ChannelPage.jsx`: channel header, alert feed, `AlertRow` posts, older-alert loading, "New alerts" pill, auto-scroll, and dialogs for workflows, channel management and snippets.
   - `WorkflowsPage.jsx`: Workflows Home, templates, workflow detail, run history.
   - `SettingsPage.jsx`: profile, team members, invites, audits, password change.
-- **Components:** `ui.jsx` (Logo, Button, IconButton, Avatar, ThemeToggle, Modal, ConfirmDialog, PopMenu, MenuItem, CopyButton, SearchSelect, Segmented), `AdaptiveCardView.jsx` (renders sanitised Adaptive Cards with the official library, dedupes the title, forwards Submit), `StoryPlayer.jsx` (canvas story), `WorkflowDialogs.jsx`, `ChannelDialogs.jsx`.
+- **Components:** `ui.jsx` (Logo, Button, IconButton, Avatar, ThemeToggle, Modal, ConfirmDialog, PopMenu, MenuItem, CopyButton, SearchSelect, Segmented), `AdaptiveCardView.jsx` (renders sanitised Adaptive Cards with the official library, dedupes the title, forwards Submit), `LoginAd.jsx` (scoped login ad player), `WorkflowDialogs.jsx`, `ChannelDialogs.jsx`.
 - **Libraries:** `src/lib/api.js` (fetch wrapper with `X-Requested-With: FlowTeams`), `auth.jsx` (session and boot context), `context.jsx` (theme and toast), `bus.js` (tiny event bus), `utils.js` (formatting, clipboard, reduced motion).
 - **Live updates:** `Workspace.jsx` opens one realtime connection per signed-in user through `freebuff-realtime/browser.js` with room `user:<userId>` and re-emits events on the bus: `alert.created`, `workflow.changed`, `workflow.run`, `channel.changed`, `team.changed`, `ws.open`, `ws.status`. If a live alert arrived without its card (because the event was larger than the realtime message limit), the client fetches `GET /api/alerts/:id` first.
 - **Alert post:** `AlertRow` renders the avatar, the sender line, time and severity, a card (`.alert-card` containing the title, status badge, optional details, `AdaptiveCardView`, and footer), then React and Reply controls. The card width fits its content; long IDs are truncated in the middle and copy the full value on click. Empty fields are hidden.
 - **Scroll behaviour:** opening a channel scrolls to the newest alert. A live alert scrolls to the bottom only when the reader is already at the bottom. Otherwise the "New alerts" pill counts new posts and scrolls down when tapped. The post-render scroll runs in a `requestAnimationFrame` effect so the target includes the new post height.
-- **Bundling:** Vite splits vendor code into `react` and `adaptivecards` chunks (`vite.config.js`). CSS load order is `base.css`, `auth.css`, `app.css`, then `cards.css`; the compact alert card overrides live at the end of `cards.css` so they win over earlier card rules.
+- **Bundling:** Vite splits vendor code into `react` and `adaptivecards` chunks (`vite.config.js`). CSS load order is `base.css`, `auth.css`, `login-ad.css`, `app.css`, then `cards.css`; the compact alert card overrides live at the end of `cards.css` so they win over earlier card rules.
 - **Themes:** `data-theme="light" | "dark"` on `<html>`, saved in `localStorage` key `ft:theme`.
 
 ## Back end (Node)

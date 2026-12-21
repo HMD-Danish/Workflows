@@ -97,13 +97,13 @@ Major decisions for FlowTeams, what was chosen, and why.
 
 **Events:** `alert.created`, `workflow.run`, `workflow.changed`, `channel.changed`, `team.changed`. On reconnect, the client refetches the bootstrap and the newest alerts to fill gaps. Large realtime events lose the card and are flagged with `cardOmitted: true`; the client fetches the full alert.
 
-## 9. Login story video
+## 9. Login ad
 
-**Decision:** Build the story inside the app with a canvas and React controls, not an external video file or third-party embed.
+**Decision:** Build the login ad as a self-contained `LoginAd` React component and scoped CSS file, adapted from the supplied `flowteams-ad.html`, with no media files or external requests.
 
-**Why:** No external requests, no autoplay-with-sound problems (muted by design), no video hosting or codec concerns, full control of the Apple typography and colour, and a deterministic still poster for reduced motion. The story is 15 seconds, loops, shows captions at all times, and has Play/Pause and Replay controls.
+**Why:** The ad stays inside its 16:9 glass frame, uses FlowTeams theme tokens in light and dark mode, scales type with container query units, and never clashes with app class names because every class and keyframe is prefixed `fta-`. Playback uses one requestAnimationFrame loop that starts after the page is interactive, runs only while visible, pauses when hidden or off-screen, and cleans up on unmount. Reduced motion shows the final scene as a still image with the Replay button.
 
-**Trade-off:** The animation is code in `StoryPlayer.jsx`, so changing the story means editing drawing code.
+**Trade-off:** Timing, scenes and captions are defined in `LoginAd.jsx` and `login-ad.css`, so changing the ad means editing those two files.
 
 ## 10. Testing approach
 

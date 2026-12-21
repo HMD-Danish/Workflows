@@ -8,7 +8,7 @@ import { useToast } from '../lib/context.jsx';
 import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, ThemeToggle } from '../components/ui.jsx';
-import StoryPlayer from '../components/StoryPlayer.jsx';
+import LoginAd from '../components/LoginAd.jsx';
 import Credits from '../components/Credits.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
 
@@ -298,7 +298,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
           </p>
         </section>
 
-        <StoryPlayer />
+        <LoginAd />
       </main>
 
       <footer className="auth-foot auth-foot-credits">
