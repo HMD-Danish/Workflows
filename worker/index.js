@@ -1,6 +1,7 @@
 import { ensureSchema } from './db.js';
 import { handleApi, HttpError, errorMessages } from './api.js';
-import { takeBudgetNotice } from './budget.js';
+import { takeBudgetNotice, noteInvocation, noteCpuMs } from './budget.js';
+import { takeCleanupNotices } from './cleanup.js';
 import { notifySystemHealth } from './newAccount.js';
 
 const CSP = [
@@ -58,6 +59,9 @@ async function serveStatic(request, env, url) {
     headers.set('Cache-Control', 'no-cache');
   } else if (url.pathname.startsWith('/assets/')) {
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  } else if (response.ok) {
+    // Logo, icons, manifest and OG image: cache for a week instead of re-fetching.
+    headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
   }
   return new Response(method === 'HEAD' ? null : response.body, {
     status: response.status,
@@ -68,6 +72,8 @@ async function serveStatic(request, env, url) {
 
 export default {
   async fetch(request, env) {
+    noteInvocation();
+    const startedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     const url = new URL(request.url);
     try {
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
@@ -77,6 +83,9 @@ export default {
           const notice = takeBudgetNotice();
           if (notice) {
             try { await notifySystemHealth(env, notice); } catch { /* never affect the API response */ }
+          }
+          for (const cleanupNotice of takeCleanupNotices()) {
+            try { await notifySystemHealth(env, cleanupNotice); } catch { /* never affect the API response */ }
           }
           applySecurityHeaders(response.headers);
           return response;
@@ -100,6 +109,9 @@ export default {
       }
       console.error('[flowteams] request failed:', error?.stack || error);
       return jsonError(500, errorMessages.internal);
+    } finally {
+      const endedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      noteCpuMs(endedAt - startedAt);
     }
   },
 };

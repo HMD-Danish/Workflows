@@ -42,7 +42,7 @@ Limits to know:
 | Realtime messages | At most 16 KiB per message. FlowTeams compacts larger alert events by removing the card (and then the payload) and sets `cardOmitted: true`; the browser fetches the full alert through `GET /api/alerts/:id`. |
 | Realtime tickets | Single-use tickets that expire in 30 seconds. Sockets reconnect about every 5 minutes and recheck access. |
 | Realtime publish rights | Tickets are issued with `publish: false, presence: false`; only the Worker publishes events. |
-| Static cache | `/assets/*` is cached as immutable for one year; HTML is `no-cache`. |
+| Static cache | `/assets/*` is cached as immutable for one year; logo, icons, manifest and OG image are cached for one week with stale-while-revalidate; HTML is `no-cache`. |
 | Node-only options | `API_RATE_LIMIT` (general API limit) and `TRUST_PROXY` are not applied on the Worker. `WEBHOOK_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `APP_SECRET` and `APP_ORIGIN` are read from the Worker environment. |
 | Preview isolation | Preview and production deployments are isolated. Data posted to preview is not in production. |
 

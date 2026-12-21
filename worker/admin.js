@@ -5,6 +5,8 @@ import { verifyPassword, requestIp } from './security.js';
 import { newWebhookSecret } from './ingest.js';
 import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
 import { budgetSnapshot } from './budget.js';
+import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
+import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -92,7 +94,54 @@ export async function getOverview({ env, user }) {
 
 export async function getSystem({ env, user }) {
   await adminRow(env, user);
-  return budgetSnapshot(env);
+  const snapshot = await budgetSnapshot(env);
+  const cleanup = await cleanupOverview(env);
+  return {
+    ...snapshot,
+    cleanup,
+    freebuff: buildFreebuffUsage({ usage: snapshot.usage, writeLimit: snapshot.limit, storage: cleanup.storage, env }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Data retention and safe automatic cleanup (Admin > System)
+// ---------------------------------------------------------------------------
+
+export async function getCleanup({ env, user }) {
+  await adminRow(env, user);
+  return cleanupOverview(env);
+}
+
+export async function previewCleanupAdmin({ env, user }) {
+  await adminRow(env, user);
+  return previewCleanup(env, Date.now());
+}
+
+export async function runCleanupAdmin({ request, env, user }) {
+  const admin = await adminRow(env, user);
+  const result = await runCleanupNow(env, Date.now(), { trigger: 'manual' });
+  if (result.ran) {
+    const detail = `Manual cleanup deleted ${result.totalDeleted} row(s) in ${result.mode} mode; used ${result.writesUsed}/${result.cleanupBudget} cleanup write(s)${result.stoppedReason ? `; ${result.stoppedReason}` : ''}`;
+    await audit(env, null, admin, 'admin.cleanup.run', 'system', 'cleanup', detail, requestIp(request));
+  }
+  return { result, overview: await cleanupOverview(env) };
+}
+
+export async function updateCleanupSettingsAdmin({ request, env, user, body }) {
+  const admin = await adminRow(env, user);
+  const source = body && typeof body === 'object' && body.settings && typeof body.settings === 'object' ? body.settings : (body || {});
+  const { before, settings } = await saveCleanupSettings(env, source);
+  const changed = Object.keys(settings).filter((key) => before[key] !== settings[key]);
+  const nonSwitchChanges = changed.filter((key) => key !== 'enabled');
+  const action = nonSwitchChanges.length === 0 && before.enabled !== settings.enabled ? 'admin.cleanup.kill_switch' : 'admin.cleanup.settings_updated';
+  const detail = `${settings.enabled ? 'Automatic cleanup on' : 'Automatic cleanup off'}; ${changed.length ? `changed ${changed.join(', ')}` : 'no changes'}`;
+  await audit(env, null, admin, action, 'system', 'cleanup', detail, requestIp(request));
+  return { settings, overview: await cleanupOverview(env) };
+}
+
+export async function exportCleanupAdmin({ env, user }) {
+  await adminRow(env, user);
+  return getCleanupExports(env);
 }
 
 // ---------------------------------------------------------------------------

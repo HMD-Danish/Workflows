@@ -238,3 +238,18 @@ This task did **not** upgrade anything, ask for a card, move data or start a pai
 - Rate-limit counters are per Node process or per Worker isolate. That matches Cloudflare Workers' distributed model and is intentional: losing a counter briefly costs at most a few requests, not database rows.
 - `write_budget` is a single row (`id = 1`), overwritten daily; it is excluded from its own writer ranking to avoid recursive accounting.
 - If the write counter shows `topWriters` dominated by `alerts`/`runs`, that is real alert traffic; if it shows `sessions` or `audits` unexpectedly high, investigate repeated sign-ins or an attacker crossing the lockout threshold (each incident logs one security event).
+
+
+## Hosting allowance follow-up (21 December 2026)
+
+The site briefly returned `This site has reached its hosting allowance.` after the write-budget pause. The signed-in Freebuff dashboard/request logs are not available inside this workspace, so the exact new allowance measurement could not be read directly. Last known account measurement: `dailyD1Writes` 20,041 / 20,000 and `dailyRequests` 3,601 / 20,000, with daily reset at **00:00 UTC on 22 December 2026**.
+
+Changes made without upgrading or bypassing limits:
+
+- Static cache: hashed `/assets/*` stay immutable for one year; logo, icons, manifest and OG image use a one-week public cache with stale-while-revalidate; HTML stays `no-cache`.
+- Live connection: one realtime socket per tab; reconnect backoff now starts at 1s, doubles and caps at **5 minutes** with jitter. Ticket renewal is still one reconnect shortly before ticket expiry; no polling timer was added.
+- Health check: `/api/health` remains a read-only `SELECT 1`; its response is cacheable for 10s to reduce repeated uptime-monitor requests.
+- Usage meter: Admin > System shows Freebuff daily and monthly allowances (invocations, rows written, estimated compute time, estimated row reads, database storage and unused S3 operations), with warning at **70%** and low-usage mode at **90%**. Daily write budget exhaustion still returns webhook `503` with `Retry-After`; alerts and sign-in keep working.
+- Cleanup: safe automatic cleanup is enabled with dry-run preview, kill switch, 5% write budget, 200-row batches, compact deleted-alert exports and audit/run logs. See `docs/CLEANUP.md`.
+
+Live tests, production cleanup of test rows and before/after usage measurements remain blocked until the site serves requests again and the dashboard is reachable.

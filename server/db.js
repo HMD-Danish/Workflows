@@ -196,6 +196,43 @@ CREATE TABLE IF NOT EXISTS alert_counters (
   PRIMARY KEY (workflow_id, fingerprint, window_start)
 );
 
+-- Cleanup bookkeeping and compact exports. Protected from cleanup by default;
+-- only old cleanup_exports rows are on the cleanable allow-list.
+CREATE TABLE IF NOT EXISTS cleanup_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ran_at INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  trigger TEXT NOT NULL DEFAULT 'daily',
+  mode TEXT NOT NULL DEFAULT 'daily',
+  rule TEXT NOT NULL,
+  table_name TEXT NOT NULL DEFAULT '',
+  rows_deleted INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '',
+  dry_run INTEGER NOT NULL DEFAULT 0,
+  writes_used INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ok'
+);
+
+CREATE TABLE IF NOT EXISTS cleanup_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  day TEXT NOT NULL DEFAULT '',
+  writes INTEGER NOT NULL DEFAULT 0,
+  last_run_at INTEGER,
+  last_status TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cleanup_exports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  rule TEXT NOT NULL DEFAULT '',
+  rows INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  format TEXT NOT NULL DEFAULT 'json',
+  payload TEXT NOT NULL DEFAULT '[]'
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id);

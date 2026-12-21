@@ -3,7 +3,7 @@ import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
 import { newToken, safeEqual } from './security.js';
 import { isLowWrite, noteD1Result } from './budget.js';
-import { runDailyRetention } from './retention.js';
+import { runDailyCleanup } from './cleanup.js';
 import { audit } from './access.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -390,7 +390,9 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   });
   await run(env, 'UPDATE workflows SET last_run_at = ? WHERE id = ? AND (last_run_at IS NULL OR last_run_at <= ?)', createdAt, workflow.id, createdAt - 60000);
   await noteAlertCounter(env, workflow.id, summary, alertId, createdAt);
-  await runDailyRetention(env, createdAt);
+  if (source !== 'system_health') {
+    try { await runDailyCleanup(env, createdAt, { trigger: 'auto' }); } catch { /* cleanup must not break alert delivery */ }
+  }
   const row = await one(env, 'SELECT * FROM alerts WHERE id = ?', alertId);
   const alert = serializeAlertRow(row);
   await broadcastChannel(env, workflow.channel_id, {

@@ -1058,6 +1058,21 @@ function adminRoute(handler) {
 }
 route('GET', '/api/admin/overview', adminRoute(adminApi.getOverview));
 route('GET', '/api/admin/system', adminRoute(adminApi.getSystem));
+route('GET', '/api/admin/cleanup', adminRoute(adminApi.getCleanup));
+route('POST', '/api/admin/cleanup/preview', adminRoute(adminApi.previewCleanupAdmin));
+route('POST', '/api/admin/cleanup/run', adminRoute(adminApi.runCleanupAdmin));
+route('PATCH', '/api/admin/cleanup/settings', adminRoute(adminApi.updateCleanupSettingsAdmin));
+route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
+  const payload = await adminApi.exportCleanupAdmin(ctx);
+  return new Response(JSON.stringify(payload, null, 2), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="flowteams-cleanup-exports.json"',
+      'Cache-Control': 'no-store',
+    },
+  });
+}));
 route('GET', '/api/admin/users', adminRoute(adminApi.listUsers));
 route('PATCH', '/api/admin/users/:id', adminRoute(adminApi.updateUser));
 route('GET', '/api/admin/workflows', adminRoute(adminApi.listWorkflows));
@@ -1155,7 +1170,7 @@ export async function handleApi(request, env) {
         status: 'ok', db: 'ok', time: new Date().toISOString(),
         uptime: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) / 1000),
         version: env.APP_VERSION || '1.0.0', realtime: 'freebuff-sites',
-      }, 200, { 'Cache-Control': 'no-store' });
+      }, 200, { 'Cache-Control': 'public, max-age=10, stale-while-revalidate=30' });
     } catch {
       return json({ status: 'error', db: 'unavailable', time: new Date().toISOString() }, 503, { 'Cache-Control': 'no-store' });
     }

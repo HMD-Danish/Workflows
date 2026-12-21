@@ -31,6 +31,11 @@ const INDEXED_COLUMNS = {
   audits: [],
   feedback: [],
   write_budget: [],
+  cleanup_runs: [],
+  cleanup_state: [],
+  cleanup_exports: [],
+  notification_log: [],
+  password_reset_tokens: [],
 };
 
 function limit() {
@@ -67,14 +72,21 @@ function readRow() {
 
 function ensureState(now = Date.now()) {
   const today = dayKey(now);
+  const month = today.slice(0, 7);
   if (state && state.day === today) return state;
   const row = readRow();
   const sameDay = row && row.day === today;
+  const sameMonth = row && String(row.day || '').slice(0, 7) === month;
+  const stored = row ? parseWriters(row.writers) : {};
+  const carried = sameDay ? stored : (sameMonth
+    ? Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith('@month') || key === '@month'))
+    : {});
+  const writers = { ...carried, '@month': month };
   state = {
     day: today,
     rows: sameDay ? Number(row.rows) || 0 : 0,
     local: 0,
-    writers: sameDay ? parseWriters(row.writers) : {},
+    writers,
     lastFlush: now,
     warned: false,
     lowNoted: false,
@@ -105,6 +117,17 @@ function estimateCost(sql, changes, table) {
   return changes * (1 + indexCountFor(table, sql));
 }
 
+// Public estimate used by the cleanup engine to stay inside its 5% write budget.
+export function tableWriteCost(table, changes = 1) {
+  const name = String(table || '').toLowerCase();
+  if (!name || !Number(changes) || changes <= 0) return 0;
+  return Number(changes) * (1 + (INDEXED_COLUMNS[name]?.length || 0));
+}
+
+export function dailyWriteLimit() {
+  return limit();
+}
+
 export function noteWriteCost(table, cost) {
   if (!cost || cost <= 0) return;
   const now = Date.now();
@@ -112,6 +135,7 @@ export function noteWriteCost(table, cost) {
   current.rows += cost;
   current.local += cost;
   if (table) current.writers[table] = (Number(current.writers[table]) || 0) + cost;
+  current.writers['@writes_month'] = (Number(current.writers['@writes_month']) || 0) + cost;
   const total = limit();
   const percent = current.rows / total;
   if (percent >= WARN_AT && !current.warned) {
@@ -136,9 +160,13 @@ function flushIfDue(now = Date.now(), force = false) {
   current.rows += 1;
   current.local = 0;
   current.lastFlush = now;
-  const topWriters = Object.fromEntries(
-    Object.entries(current.writers).sort((a, b) => b[1] - a[1]).slice(0, MAX_WRITERS),
-  );
+  const reserved = Object.fromEntries(Object.entries(current.writers).filter(([key]) => key.startsWith('@')));
+  const topWriters = {
+    ...reserved,
+    ...Object.fromEntries(
+      Object.entries(current.writers).filter(([key]) => !key.startsWith('@')).sort((a, b) => b[1] - a[1]).slice(0, MAX_WRITERS),
+    ),
+  };
   try {
     rawPrepare(`
       INSERT INTO write_budget (id, day, rows, writers, updated_at) VALUES (1, ?, ?, ?, ?)
@@ -178,10 +206,59 @@ export function enableBudgetTracking() {
             return result;
           };
         }
+        if (property === 'get' || property === 'all' || property === 'iterate') {
+          return (...args) => {
+            const result = target[property](...args);
+            if (/^\s*SELECT\b/i.test(sql)) {
+              const rows = property === 'all' ? (Array.isArray(result) ? result.length : 0) : 1;
+              noteReadRows(rows);
+            }
+            return result;
+          };
+        }
         const value = Reflect.get(target, property, target);
         return typeof value === 'function' ? value.bind(target) : value;
       },
     });
+  };
+}
+
+export function noteInvocation(count = 1) {
+  const current = ensureState();
+  current.writers['@invocations'] = (Number(current.writers['@invocations']) || 0) + count;
+  current.writers['@invocations_month'] = (Number(current.writers['@invocations_month']) || 0) + count;
+}
+
+export function noteReadRows(count = 1) {
+  if (!count || count <= 0) return;
+  const current = ensureState();
+  current.writers['@reads'] = (Number(current.writers['@reads']) || 0) + count;
+  current.writers['@reads_month'] = (Number(current.writers['@reads_month']) || 0) + count;
+}
+
+export function noteCpuMs(ms) {
+  const value = Number(ms);
+  if (!Number.isFinite(value) || value <= 0) return;
+  const current = ensureState();
+  current.writers['@cpuMs'] = (Number(current.writers['@cpuMs']) || 0) + value;
+  current.writers['@cpuMs_month'] = (Number(current.writers['@cpuMs_month']) || 0) + value;
+}
+
+function usageFromState(current) {
+  const w = current.writers || {};
+  return {
+    daily: {
+      invocations: Number(w['@invocations']) || 0,
+      reads: Number(w['@reads']) || 0,
+      writes: current.rows,
+      cpuMs: Number(w['@cpuMs']) || 0,
+    },
+    monthly: {
+      invocations: Number(w['@invocations_month']) || 0,
+      reads: Number(w['@reads_month']) || 0,
+      writes: Number(w['@writes_month']) || 0,
+      cpuMs: Number(w['@cpuMs_month']) || 0,
+    },
   };
 }
 
@@ -208,6 +285,7 @@ export function snapshotBudget(now = Date.now()) {
   const percent = cap > 0 ? current.rows / cap : 0;
   const mode = percent >= 1 ? 'paused' : percent >= LOW_AT ? 'low' : percent >= WARN_AT ? 'warning' : 'normal';
   const topWriters = Object.entries(current.writers)
+    .filter(([name]) => !name.startsWith('@'))
     .map(([name, rows]) => ({ name, rows: Math.round(Number(rows) || 0) }))
     .sort((a, b) => b.rows - a.rows)
     .slice(0, 8);
@@ -223,6 +301,7 @@ export function snapshotBudget(now = Date.now()) {
     resetsAt: new Date(resetAt(now)).toISOString(),
     retryAfterSeconds: retryAfterSeconds(now),
     topWriters,
+    usage: usageFromState(current),
     updatedAt: new Date(now).toISOString(),
   };
 }

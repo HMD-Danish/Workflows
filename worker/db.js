@@ -1,4 +1,4 @@
-import { noteD1Result } from './budget.js';
+import { noteD1Result, noteReadRows } from './budget.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -174,6 +174,38 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (workflow_id, fingerprint, window_start)
   )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ran_at INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'daily',
+    mode TEXT NOT NULL DEFAULT 'daily',
+    rule TEXT NOT NULL,
+    table_name TEXT NOT NULL DEFAULT '',
+    rows_deleted INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    writes_used INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok'
+  )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    day TEXT NOT NULL DEFAULT '',
+    writes INTEGER NOT NULL DEFAULT 0,
+    last_run_at INTEGER,
+    last_status TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_exports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    rule TEXT NOT NULL DEFAULT '',
+    rows INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    format TEXT NOT NULL DEFAULT 'json',
+    payload TEXT NOT NULL DEFAULT '[]'
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id)',
@@ -313,7 +345,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-21-writes-v1';
+const SCHEMA_VERSION = '2026-12-21-cleanup-v1';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -338,6 +370,38 @@ const EXTRA_SCHEMA = [
     alert_id INTEGER,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (workflow_id, fingerprint, window_start)
+  )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ran_at INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'daily',
+    mode TEXT NOT NULL DEFAULT 'daily',
+    rule TEXT NOT NULL,
+    table_name TEXT NOT NULL DEFAULT '',
+    rows_deleted INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    writes_used INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok'
+  )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    day TEXT NOT NULL DEFAULT '',
+    writes INTEGER NOT NULL DEFAULT 0,
+    last_run_at INTEGER,
+    last_status TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS cleanup_exports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    rule TEXT NOT NULL DEFAULT '',
+    rows INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    format TEXT NOT NULL DEFAULT 'json',
+    payload TEXT NOT NULL DEFAULT '[]'
   )`,
 ];
 
@@ -409,11 +473,14 @@ export function ensureSchema(env) {
 }
 
 export async function one(env, sql, ...params) {
-  return env.DB.prepare(sql).bind(...params).first();
+  const result = await env.DB.prepare(sql).bind(...params).first();
+  if (/^\s*SELECT\b/i.test(sql)) noteReadRows(result ? 1 : 0);
+  return result;
 }
 
 export async function many(env, sql, ...params) {
   const result = await env.DB.prepare(sql).bind(...params).all();
+  if (/^\s*SELECT\b/i.test(sql)) noteReadRows(Number(result?.meta?.rows_read) || (result?.results?.length || 0));
   return result.results || [];
 }
 

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Check, Clock, Download, Gauge, KeyRound, LayoutDashboard, Lock, MessageSquare, Power,
-  RefreshCw, ScrollText, Search, ShieldCheck, Star, UserCheck, UserX, Users, Workflow as WorkflowIcon, X,
+  AlertTriangle, Check, Clock, Download, Eye, Gauge, KeyRound, LayoutDashboard, Lock, MessageSquare, Play, Power,
+  RefreshCw, ScrollText, Search, ShieldCheck, Star, Trash2, UserCheck, UserX, Users, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
@@ -173,16 +173,62 @@ function OverviewPanel() {
 // System usage meter
 // ---------------------------------------------------------------------------
 
+function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${Math.round(value)} B`;
+}
+
+function RetentionRing({ percent, label, main, sub, tone = 'blue' }) {
+  const clamped = Math.min(100, Math.max(0, Number(percent) || 0));
+  const radius = 40;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - clamped / 100);
+  return (
+    <div className={cx('ret-ring-wrap', `tone-${tone}`)}>
+      <svg className="ret-ring" viewBox="0 0 108 108" role="img" aria-label={`${label}: ${Number.isFinite(Number(percent)) ? `${clamped.toFixed(1)}%` : 'not available'}`}>
+        <circle className="ret-ring-track" cx="54" cy="54" r={radius} />
+        <circle className="ret-ring-fill" cx="54" cy="54" r={radius} strokeDasharray={circumference} strokeDashoffset={offset} />
+      </svg>
+      <div className="ret-ring-center">
+        <strong>{main}</strong>
+        <span>{sub}</span>
+      </div>
+    </div>
+  );
+}
+
 function SystemPanel() {
+  const { toast } = useToast();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [draft, setDraft] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runResult, setRunResult] = useState(null);
+  const [pop, setPop] = useState('');
+  const popTimer = useRef(null);
+
+  const showPop = useCallback((message) => {
+    setPop(message);
+    if (popTimer.current) clearTimeout(popTimer.current);
+    popTimer.current = setTimeout(() => setPop(''), 2600);
+  }, []);
+  useEffect(() => () => { if (popTimer.current) clearTimeout(popTimer.current); }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(await api('/admin/system'));
+      const system = await api('/admin/system');
+      setData(system);
+      setDraft(system.cleanup?.settings || {});
     } catch (failure) {
       setError(errorText(failure, 'Could not load the write budget.'));
     } finally {
@@ -191,6 +237,69 @@ function SystemPanel() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const applyOverview = (overview) => {
+    setData((prev) => ({ ...(prev || {}), cleanup: overview }));
+    setDraft(overview?.settings || {});
+  };
+
+  const saveSettings = async (patch, successMessage) => {
+    setSaving(true);
+    setError('');
+    try {
+      const nextSettings = { ...draft, ...patch };
+      const result = await api('/admin/cleanup/settings', { method: 'PATCH', body: { settings: nextSettings } });
+      applyOverview(result.overview);
+      showPop(successMessage || 'Retention saved');
+      toast(successMessage || 'Retention settings saved.', 'success');
+    } catch (failure) {
+      const message = errorText(failure, 'Could not save retention settings.');
+      setError(message);
+      toast(message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openPreview = async () => {
+    setPreviewing(true);
+    setRunResult(null);
+    setError('');
+    try {
+      const result = await api('/admin/cleanup/preview', { method: 'POST', body: {} });
+      setPreview(result);
+      setSheetOpen(true);
+    } catch (failure) {
+      const message = errorText(failure, 'Could not run the dry-run preview.');
+      setError(message);
+      toast(message, 'error');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const runNow = async () => {
+    setRunning(true);
+    setError('');
+    try {
+      const result = await api('/admin/cleanup/run', { method: 'POST', body: {} });
+      setRunResult(result.result);
+      applyOverview(result.overview);
+      if (result.result?.ran) {
+        const msg = `Cleanup deleted ${Number(result.result.totalDeleted || 0).toLocaleString()} row(s).`;
+        showPop('Cleanup complete');
+        toast(msg, 'success');
+      } else {
+        toast(result.result?.reason || 'Cleanup did not run.', 'info');
+      }
+    } catch (failure) {
+      const message = errorText(failure, 'Could not run cleanup.');
+      setError(message);
+      toast(message, 'error');
+    } finally {
+      setRunning(false);
+    }
+  };
 
   if (loading && !data) {
     return <div className="admin-loading" role="status"><Spinner size={18} /> Loading system usage…</div>;
@@ -210,6 +319,28 @@ function SystemPanel() {
       : 'Writes are above 70% of the daily allowance. Non-essential writes pause automatically at 90%.';
   const topWriters = Array.isArray(data.topWriters) ? data.topWriters : [];
   const maxWriter = Math.max(1, ...topWriters.map((item) => Number(item.rows) || 0));
+  const cleanup = data.cleanup || {};
+  const settings = cleanup.settings || draft;
+  const meta = cleanup.settingsMeta || {};
+  const defs = meta.defs || {};
+  const storage = cleanup.storage || {};
+  const cleanupBudget = cleanup.cleanupBudget || {};
+  const recentRuns = Array.isArray(cleanup.recentRuns) ? cleanup.recentRuns : [];
+  const exportsList = Array.isArray(cleanup.exports) ? cleanup.exports : [];
+  const storageAvailable = Boolean(storage.available && storage.usedBytes != null);
+  const storagePercent = storageAvailable ? Math.min(100, Math.max(0, Number(storage.percent) || 0)) : null;
+  const budgetPercent = Math.min(100, Math.max(0, Number(cleanupBudget.percentUsed) || 0));
+  const behind = cleanup.lastState?.lastStatus === 'behind' || runResult?.behind;
+  const disabled = settings.enabled === false;
+  const freebuff = data.freebuff || {};
+  const freebuffMeters = Array.isArray(freebuff.meters) ? freebuff.meters : [];
+  const meterValue = (item) => {
+    if (!item.measured) return 'Not measured';
+    if (item.unit === 'bytes') return `${formatBytes(item.used)} of ${formatBytes(item.limit)}`;
+    if (item.unit === 'seconds') return `${Number(item.used || 0).toFixed(1)}s of ${Number(item.limit || 0).toFixed(0)}s`;
+    return `${Number(item.used || 0).toLocaleString()} of ${Number(item.limit || 0).toLocaleString()}`;
+  };
+  const meterStatus = (status) => status === 'paused' ? 'Paused' : status === 'low' ? 'Low-usage mode' : status === 'warning' ? 'Warning' : status === 'unavailable' ? 'Not measured' : 'Normal';
 
   return (
     <div className="admin-overview admin-system">
@@ -268,6 +399,270 @@ function SystemPanel() {
           </div>
         </div>
       </section>
+
+      <section className={cx('sys-freebuff glass', freebuff.warning && 'is-warning', freebuff.lowUsage && 'is-low', freebuff.paused && 'is-paused')} aria-label="Freebuff hosting allowance usage">
+        <div className="sys-freebuff-head">
+          <div>
+            <p className="sys-eyebrow">Freebuff hosting allowances</p>
+            <h2>Today and this month</h2>
+            <p className="sys-reset">Warning at 70% and low-usage mode at 90%. Alerts, sign-in and webhooks keep working; non-essential work pauses. While paused, webhooks return 503 with Retry-After so the sender retries after the reset.</p>
+          </div>
+          <span className={cx('ret-badge', freebuff.lowUsage && 'is-warn')}>{meterStatus(freebuff.mode || 'normal')}</span>
+        </div>
+        {freebuff.warning && (
+          <div className={cx('sys-warning', freebuff.lowUsage && 'is-paused')} role="status">
+            <AlertTriangle size={17} aria-hidden="true" />
+            <div>
+              <strong>{freebuff.paused ? 'Hosting allowance paused' : freebuff.lowUsage ? 'Low-usage mode is active' : 'Hosting usage warning'}</strong>
+              <span>{freebuff.paused ? 'Non-essential work is paused until the next UTC reset. Alerts, sign-in and webhooks keep working; webhooks return 503 with Retry-After when the write budget is full.' : 'Usage is above 70% of a daily allowance. Non-essential work will pause at 90%; alerts, sign-in and webhooks stay available.'}</span>
+            </div>
+          </div>
+        )}
+        <div className="usage-grid">
+          {freebuffMeters.map((item) => {
+            const pct = item.percent == null ? null : Math.min(100, Math.max(0, item.percent));
+            return (
+              <div className={cx('usage-meter', item.status === 'warning' && 'is-warning', (item.status === 'low' || item.status === 'paused') && 'is-low')} key={item.key}>
+                <div className="usage-meter-top">
+                  <strong>{item.label}</strong>
+                  <span>{pct == null ? '—' : `${item.percent.toFixed(1)}%`}</span>
+                </div>
+                <div className="usage-bar" aria-hidden="true"><i style={{ width: `${pct == null ? 0 : Math.max(2, pct)}%` }} /></div>
+                <div className="usage-meter-bottom">
+                  <span>{meterValue(item)}</span>
+                  <em>{meterStatus(item.status)}</em>
+                </div>
+                {item.note && <small>{item.note}</small>}
+              </div>
+            );
+          })}
+        </div>
+        <p className="sys-reset">{freebuff.note || 'Counts may lag the Freebuff dashboard. Daily counters reset at 00:00 UTC.'}</p>
+      </section>
+
+      <div className="ret-heading">
+        <p className="sys-eyebrow">Data retention</p>
+        <h2>Safe automatic cleanup</h2>
+        <p className="sys-reset">Deletes only old rows on the hardcoded cleanable list. Protected accounts, teams, channels, workflows, secrets, feedback, new-account records and admin/role audit entries are never deleted.</p>
+      </div>
+      {behind && (
+        <div className="ret-alert" role="status">
+          <AlertTriangle size={17} aria-hidden="true" />
+          <div>
+            <strong>Cleanup cannot keep up yet</strong>
+            <span>{runResult?.stoppedReason || 'Storage is still above target. Cleanup stops at its daily write budget and continues on the next UTC day.'}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="ret-grid">
+        <section className={cx('ret-card glass', disabled && 'is-off')} aria-label="Cleanup usage">
+          <div className="ret-card-head">
+            <div>
+              <p className="sys-eyebrow">Usage</p>
+              <h3>Storage and cleanup write budget</h3>
+            </div>
+            <button
+              type="button"
+              className={cx('admin-toggle ret-toggle', settings.enabled !== false && 'is-on')}
+              role="switch"
+              aria-checked={settings.enabled !== false}
+              aria-label="Automatic cleanup kill switch"
+              disabled={saving}
+              onClick={() => saveSettings({ enabled: settings.enabled === false }, settings.enabled === false ? 'Cleanup turned on' : 'Cleanup turned off')}
+            >
+              <span className="admin-toggle-knob" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="ret-switch-label">Automatic cleanup is <strong>{disabled ? 'off' : 'on'}</strong>. {disabled ? 'The kill switch is active; no rows will be deleted.' : 'The kill switch turns the daily job off immediately.'}</p>
+          <div className="ret-rings">
+            <div className="ret-ring-item">
+              <RetentionRing
+                percent={storagePercent ?? 0}
+                label="Database storage used"
+                main={storageAvailable ? `${storagePercent.toFixed(0)}%` : '—'}
+                sub={storageAvailable ? `${formatBytes(storage.usedBytes)} / ${formatBytes(storage.limitBytes)}` : 'not available'}
+                tone={storageAvailable && storagePercent >= 80 ? 'amber' : 'blue'}
+              />
+              <div>
+                <strong>Database storage</strong>
+                <span>{storageAvailable ? `Limit ${formatBytes(storage.limitBytes)} total. At 80% cleanup removes the oldest cleanable rows until below 70%.` : 'This runtime does not report storage size. Cleanup still follows retention periods and its write budget.'}</span>
+              </div>
+            </div>
+            <div className="ret-ring-item">
+              <RetentionRing
+                percent={budgetPercent}
+                label="Cleanup write budget used"
+                main={`${Number(cleanupBudget.usedToday || 0).toLocaleString()}`}
+                sub={`of ${Number(cleanupBudget.limit || 0).toLocaleString()} (${cleanupBudget.percentOfDailyLimit ?? 5}% cap)`}
+                tone={budgetPercent >= 100 ? 'red' : budgetPercent >= 80 ? 'amber' : 'green'}
+              />
+              <div>
+                <strong>Cleanup write budget</strong>
+                <span>Cleanup stops when this budget is reached (5% of the daily write limit) and continues the next UTC day. It counts deletes and their index writes.</span>
+              </div>
+            </div>
+          </div>
+          {pop && (
+            <div className="ret-success" role="status">
+              <span className="ret-check"><Check size={15} aria-hidden="true" /></span>
+              {pop}
+            </div>
+          )}
+          <div className="ret-actions">
+            <Button variant="secondary" size="sm" icon={Eye} onClick={openPreview} loading={previewing} disabled={running}>Dry-run preview</Button>
+            <Button variant="primary" size="sm" icon={Play} onClick={runNow} loading={running} disabled={disabled || previewing}>Run cleanup now</Button>
+            <a className="ret-link-btn" href="/api/admin/cleanup/export" download>
+              <Download size={14} aria-hidden="true" /> Deleted-alert export
+            </a>
+          </div>
+          <p className={cx('ret-export-note', !cleanup.canStoreExports && 'is-warning')}>
+            {cleanup.canStoreExports
+              ? `Deleted-alert summaries are exported as compact JSON before bulk deletion and kept for ${settings.exportDays ?? 7} days.`
+              : 'Storage is nearly full: deleted alerts cannot be exported. Alert deletion is permanent.'}
+          </p>
+        </section>
+
+        <section className="ret-card glass" aria-label="Retention periods">
+          <div className="ret-card-head">
+            <div>
+              <p className="sys-eyebrow">Retention periods</p>
+              <h3>What cleanup may remove</h3>
+            </div>
+            <span className="ret-badge">{(meta.rules || cleanup.rules || []).length} rules</span>
+          </div>
+          <form className="ret-form" onSubmit={(event) => { event.preventDefault(); saveSettings({}, 'Retention saved'); }}>
+            <div className="ret-fields">
+              {Object.entries(defs).map(([key, def]) => (
+                <label key={key} className="ret-field">
+                  <span>{def.label}</span>
+                  <span className="ret-input-wrap">
+                    <input
+                      type="number"
+                      min={def.min}
+                      max={def.max}
+                      step={def.step || 1}
+                      value={draft[key] ?? def.default}
+                      onChange={(event) => setDraft((prev) => ({ ...prev, [key]: event.target.value }))}
+                      disabled={saving}
+                      aria-label={`${def.label} (${def.unit})`}
+                    />
+                    <em>{def.unit}</em>
+                  </span>
+                  <small>Min {def.min}, max {def.max}. Zero is not allowed.</small>
+                </label>
+              ))}
+            </div>
+            <div className="ret-toggle-row">
+              <div>
+                <strong>Allow deleting alerts newer than 24 hours</strong>
+                <span>Off by default. When on, alerts follow the alert retention period directly, even below 24 hours; the newest 200 per channel and new-account alerts still stay protected.</span>
+              </div>
+              <button
+                type="button"
+                className={cx('admin-toggle ret-toggle', settings.allowRecentAlerts && 'is-on')}
+                role="switch"
+                aria-checked={Boolean(settings.allowRecentAlerts)}
+                aria-label="Allow deleting alerts newer than 24 hours"
+                disabled={saving}
+                onClick={() => saveSettings({ allowRecentAlerts: !settings.allowRecentAlerts }, settings.allowRecentAlerts ? '24-hour alert protection on' : 'Recent alert deletion allowed')}
+              >
+                <span className="admin-toggle-knob" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="ret-actions">
+              <Button type="submit" variant="primary" size="sm" icon={Check} loading={saving}>Save retention</Button>
+              <span className="ret-hardcoded"><Lock size={13} aria-hidden="true" /> The cleanable table list is hardcoded and cannot be edited here.</span>
+            </div>
+          </form>
+          <div className="ret-protected">
+            <h4><ShieldCheck size={15} aria-hidden="true" /> Never deleted</h4>
+            <p>Accounts, users, teams, channels, memberships, roles, workflows, webhook signatures, settings, secrets, feedback, new-account records, and the audit log of admin actions and role changes. New tables are protected by default; only tables on the explicit cleanable list are touched.</p>
+          </div>
+        </section>
+      </div>
+
+      <section className="ret-card glass ret-log-card" aria-label="Cleanup log">
+        <div className="ret-card-head">
+          <div>
+            <p className="sys-eyebrow">Cleanup log</p>
+            <h3>Recent runs</h3>
+          </div>
+          <span className="ret-badge">{recentRuns.length} recent entries</span>
+        </div>
+        {recentRuns.length === 0 ? (
+          <p className="sys-empty">No cleanup run has been logged yet. Use Dry-run preview to see what would be removed.</p>
+        ) : (
+          <div className="ret-log-list" role="table" aria-label="Recent cleanup runs">
+            <div className="ret-log-row ret-log-head" role="row">
+              <span role="columnheader">Time</span>
+              <span role="columnheader">Rule</span>
+              <span role="columnheader">Rows</span>
+              <span role="columnheader">Reason</span>
+              <span role="columnheader">Status</span>
+            </div>
+            {recentRuns.slice(0, 10).map((run) => (
+              <div className="ret-log-row" role="row" key={run.id}>
+                <span role="cell">{formatDateTime(run.ranAt)}</span>
+                <span role="cell" className="ret-log-rule">{run.rule}</span>
+                <span role="cell" className="ret-log-rows">{Number(run.rowsDeleted || 0).toLocaleString()}</span>
+                <span role="cell" className="ret-log-reason" title={run.reason}>{run.reason || '—'}</span>
+                <span role="cell"><em className={cx('ret-status', run.status === 'behind' || run.status === 'error' ? 'is-warn' : 'is-ok')}>{run.status || 'ok'}</em></span>
+              </div>
+            ))}
+          </div>
+        )}
+        {exportsList.length > 0 && (
+          <p className="ret-export-note">Latest deleted-alert export: {exportsList[0].rows} summaries, {formatBytes(exportsList[0].bytes)} (kept {settings.exportDays ?? 7} days).</p>
+        )}
+      </section>
+
+      <Sheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title="Cleanup dry-run preview"
+        subtitle="No rows are deleted by this preview. Counts use the current retention settings."
+      >
+        {preview && (
+          <div className="ret-sheet">
+            {preview.permanentWarning ? (
+              <div className="ret-alert" role="status">
+                <AlertTriangle size={17} aria-hidden="true" />
+                <div><strong>Alert deletion is permanent</strong><span>Storage is nearly full, so a compact export cannot be kept. Deleted alerts cannot be restored.</span></div>
+              </div>
+            ) : (
+              <p className="ret-sheet-note"><ShieldCheck size={15} aria-hidden="true" /> {preview.permanentNote}</p>
+            )}
+            <div className="ret-preview-stats">
+              <div><strong>{Number(preview.totalRows || 0).toLocaleString()}</strong><span>eligible rows</span></div>
+              <div><strong>{Number(preview.cleanupBudget?.remainingToday || 0).toLocaleString()}</strong><span>cleanup writes left today</span></div>
+              <div><strong>{Number(preview.estimatedWrites || 0).toLocaleString()}</strong><span>estimated write cost</span></div>
+            </div>
+            <p className="ret-sheet-note"><ShieldCheck size={15} aria-hidden="true" /> {preview.recentAlertNote} Newest {preview.keepNewestAlertsPerChannel} alerts per channel stay. Cleanup runs in batches of at most 200, stops at its write budget, and continues the next day.</p>
+            <div className="ret-preview-list" role="table" aria-label="Dry-run cleanup rules">
+              {(preview.rules || []).map((rule) => (
+                <div className={cx('ret-preview-row', rule.rows === 0 && 'is-empty')} role="row" key={rule.rule}>
+                  <span role="cell"><strong>{rule.label}</strong><small>{rule.reason}{!rule.present ? ' · table not present' : ''}</small></span>
+                  <span role="cell" className="ret-preview-count">{Number(rule.rows || 0).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+            {runResult && (
+              <div className={cx('ret-run-result', !runResult.ran && 'is-skipped')} role="status">
+                <strong>{runResult.ran ? `Cleanup finished: ${Number(runResult.totalDeleted || 0).toLocaleString()} row(s) deleted` : 'Cleanup did not run'}</strong>
+                <span>{runResult.ran ? `${runResult.reason}; ${runResult.writesUsed}/${runResult.cleanupBudget} cleanup writes used${runResult.stoppedReason ? `; ${runResult.stoppedReason}` : ''}.` : (runResult.reason || '')}</span>
+                {runResult.ran && (runResult.rules || []).filter((rule) => rule.rowsDeleted > 0).map((rule) => (
+                  <small key={rule.rule}>{rule.label}: {Number(rule.rowsDeleted || 0).toLocaleString()} deleted</small>
+                ))}
+              </div>
+            )}
+            <div className="ret-actions ret-sheet-actions">
+              <Button variant="primary" size="sm" icon={Play} onClick={runNow} loading={running} disabled={disabled}>{disabled ? 'Cleanup is off' : 'Run cleanup now'}</Button>
+              <Button variant="secondary" size="sm" onClick={() => setSheetOpen(false)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Sheet>
     </div>
   );
 }

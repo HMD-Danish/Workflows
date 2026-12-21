@@ -4,6 +4,8 @@ import { verifyPassword, requestIp } from './security.js';
 import { newWebhookSecret } from './ingest.js';
 import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
 import { snapshotBudget } from './budget.js';
+import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
+import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -90,7 +92,54 @@ export function getOverview(req) {
 
 export function getSystem(req) {
   adminRow(req);
-  return snapshotBudget();
+  const snapshot = snapshotBudget();
+  const cleanup = cleanupOverview();
+  return {
+    ...snapshot,
+    cleanup,
+    freebuff: buildFreebuffUsage({ usage: snapshot.usage, writeLimit: snapshot.limit, storage: cleanup.storage, env: process.env }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Data retention and safe automatic cleanup (Admin > System)
+// ---------------------------------------------------------------------------
+
+export function getCleanup(req) {
+  adminRow(req);
+  return cleanupOverview();
+}
+
+export function previewCleanupAdmin(req) {
+  adminRow(req);
+  return previewCleanup(Date.now());
+}
+
+export function runCleanupAdmin(req) {
+  const admin = adminRow(req);
+  const result = runCleanupNow(Date.now(), { trigger: 'manual' });
+  if (result.ran) {
+    const detail = `Manual cleanup deleted ${result.totalDeleted} row(s) in ${result.mode} mode; used ${result.writesUsed}/${result.cleanupBudget} cleanup write(s)${result.stoppedReason ? `; ${result.stoppedReason}` : ''}`;
+    audit(null, admin, 'admin.cleanup.run', 'system', 'cleanup', detail, requestIp(req));
+  }
+  return { result, overview: cleanupOverview() };
+}
+
+export function updateCleanupSettingsAdmin(req) {
+  const admin = adminRow(req);
+  const source = req.body && typeof req.body === 'object' && req.body.settings && typeof req.body.settings === 'object' ? req.body.settings : (req.body || {});
+  const { before, settings } = saveCleanupSettings(source);
+  const changed = Object.keys(settings).filter((key) => before[key] !== settings[key]);
+  const nonSwitchChanges = changed.filter((key) => key !== 'enabled');
+  const action = nonSwitchChanges.length === 0 && before.enabled !== settings.enabled ? 'admin.cleanup.kill_switch' : 'admin.cleanup.settings_updated';
+  const detail = `${settings.enabled ? 'Automatic cleanup on' : 'Automatic cleanup off'}; ${changed.length ? `changed ${changed.join(', ')}` : 'no changes'}`;
+  audit(null, admin, action, 'system', 'cleanup', detail, requestIp(req));
+  return { settings, overview: cleanupOverview() };
+}
+
+export function exportCleanupAdmin(req) {
+  adminRow(req);
+  return getCleanupExports();
 }
 
 // ---------------------------------------------------------------------------

@@ -25,9 +25,11 @@ import { processFeedback, retryPendingFeedback } from './feedback.js';
 import { notifyNewAccount, notifySystemHealth } from './newAccount.js';
 import {
   enableBudgetTracking, isPaused, retryAfterSeconds, snapshotBudget, takeBudgetNotice, flushBudget,
+  noteInvocation, noteCpuMs,
 } from './budget.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
+import { runDailyCleanup, takeCleanupNotices } from './cleanup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -74,6 +76,16 @@ app.use((req, res, next) => {
 });
 app.use(compression());
 app.use(cookieParser());
+
+// Freebuff invocation and approximate compute-time counters (in memory, flushed with writes).
+app.use((req, res, next) => {
+  noteInvocation();
+  const started = process.hrtime.bigint();
+  res.on('finish', () => {
+    try { noteCpuMs(Number(process.hrtime.bigint() - started) / 1e6); } catch { /* ignore */ }
+  });
+  next();
+});
 
 const errorMessages = {
   internal: 'Something went wrong on our side. Please try again.',
@@ -262,9 +274,11 @@ app.use('/api', express.json({ limit: '512kb' }));
 // A write-budget threshold notice is posted once after the response, never on GET.
 app.use('/api', (req, res, next) => {
   res.on('finish', () => {
-    const notice = takeBudgetNotice();
-    if (!notice) return;
-    try { notifySystemHealth(notice); } catch { /* never affect the response */ }
+    try {
+      const notice = takeBudgetNotice();
+      if (notice) notifySystemHealth(notice);
+      for (const cleanupNotice of takeCleanupNotices()) notifySystemHealth(cleanupNotice);
+    } catch { /* never affect the response */ }
   });
   next();
 });
@@ -272,7 +286,7 @@ app.use('/api', (req, res, next) => {
 app.get('/api/health', (req, res) => {
   try {
     db.prepare('SELECT 1 AS ok').get();
-    res.set('Cache-Control', 'no-store');
+    res.set('Cache-Control', 'public, max-age=10, stale-while-revalidate=30');
     res.json({
       status: 'ok', db: 'ok', uptime: Math.round(process.uptime()), time: new Date().toISOString(),
       version: pkg.version, realtime: connectionCount(),
@@ -345,6 +359,16 @@ function requireAdmin(req, res, next) {
 app.use('/api/admin', adminLimiter, requireAdmin);
 app.get('/api/admin/overview', (req, res) => res.json(adminApi.getOverview(req)));
 app.get('/api/admin/system', (req, res) => res.json(adminApi.getSystem(req)));
+app.get('/api/admin/cleanup', (req, res) => res.json(adminApi.getCleanup(req)));
+app.post('/api/admin/cleanup/preview', (req, res) => res.json(adminApi.previewCleanupAdmin(req)));
+app.post('/api/admin/cleanup/run', (req, res) => res.json(adminApi.runCleanupAdmin(req)));
+app.patch('/api/admin/cleanup/settings', (req, res) => res.json(adminApi.updateCleanupSettingsAdmin(req)));
+app.get('/api/admin/cleanup/export', (req, res) => {
+  const payload = adminApi.exportCleanupAdmin(req);
+  res.set('Content-Type', 'application/json; charset=utf-8');
+  res.set('Content-Disposition', 'attachment; filename="flowteams-cleanup-exports.json"');
+  res.send(JSON.stringify(payload, null, 2));
+});
 app.get('/api/admin/users', (req, res) => res.json(adminApi.listUsers(req)));
 app.patch('/api/admin/users/:id', (req, res) => res.json(adminApi.updateUser(req)));
 app.get('/api/admin/workflows', (req, res) => res.json(adminApi.listWorkflows(req)));
@@ -1140,8 +1164,9 @@ const assetsDir = path.join(distDir, 'assets');
 if (fs.existsSync(assetsDir)) {
   app.use('/assets', express.static(assetsDir, { immutable: true, maxAge: '1y', fallthrough: true }));
 }
-app.use(express.static(distDir, { index: false, maxAge: 0, setHeaders: (res, filePath) => {
+app.use(express.static(distDir, { index: false, maxAge: '7d', setHeaders: (res, filePath) => {
   if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+  else res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
 } }));
 
 app.use((req, res, next) => {
@@ -1198,6 +1223,12 @@ if (process.env.NODE_ENV !== 'test') {
   }, feedbackRetryMs);
   feedbackRetryTimer.unref?.();
   retryPendingFeedback(5).catch(() => {});
+
+  // Safe automatic cleanup check: cheap in-memory day guard, runs at most once per UTC day.
+  const cleanupTimer = setInterval(() => {
+    try { runDailyCleanup(Date.now(), { trigger: 'scheduled' }); } catch { /* never crash the server */ }
+  }, 15 * 60 * 1000);
+  cleanupTimer.unref?.();
 
   const shutdown = (signal) => {
     console.log(`FlowTeams received ${signal}. Closing.`);

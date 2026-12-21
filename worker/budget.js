@@ -10,6 +10,7 @@ const MAX_WRITERS = 16;
 let state = null;
 let pendingNotice = null;
 let suppress = false;
+let pendingInvocations = 0;
 
 const INDEXED_COLUMNS = {
   users: [['email']],
@@ -27,6 +28,11 @@ const INDEXED_COLUMNS = {
   audits: [],
   feedback: [],
   write_budget: [],
+  cleanup_runs: [],
+  cleanup_state: [],
+  cleanup_exports: [],
+  notification_log: [],
+  password_reset_tokens: [],
 };
 
 function limit(env) {
@@ -69,6 +75,17 @@ function indexCountFor(table, sql) {
   return indexes.length;
 }
 
+// Public estimate used by the cleanup engine to stay inside its 5% write budget.
+export function tableWriteCost(table, changes = 1) {
+  const name = String(table || '').toLowerCase();
+  if (!name || !Number(changes) || changes <= 0) return 0;
+  return Number(changes) * (1 + (INDEXED_COLUMNS[name]?.length || 0));
+}
+
+export function dailyWriteLimit(env) {
+  return limit(env);
+}
+
 async function readRow(env) {
   try {
     return await env.DB.prepare('SELECT day, rows, writers, updated_at FROM write_budget WHERE id = 1').first();
@@ -97,17 +114,24 @@ async function ensureState(env, now = Date.now()) {
   }
   const row = await readRow(env);
   const sameDay = row && row.day === today;
+  const month = today.slice(0, 7);
+  const sameMonth = row && String(row.day || '').slice(0, 7) === month;
+  const stored = row ? parseWriters(row.writers) : {};
+  const carried = sameDay ? stored : (sameMonth
+    ? Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith('@month') || key === '@month'))
+    : {});
   state = {
     day: today,
     rows: sameDay ? Number(row.rows) || 0 : 0,
     local: 0,
-    writers: sameDay ? parseWriters(row.writers) : {},
+    writers: { ...carried, '@month': month, '@invocations': (Number(carried['@invocations']) || 0) + pendingInvocations, '@invocations_month': (Number(carried['@invocations_month']) || 0) + pendingInvocations },
     lastFlush: now,
     lastSync: now,
     warned: false,
     lowNoted: false,
     pending: null,
   };
+  pendingInvocations = 0;
   return state;
 }
 
@@ -119,9 +143,13 @@ async function flushIfDue(env, now = Date.now(), force = false) {
   current.rows += 1;
   current.local = 0;
   current.lastFlush = now;
-  const topWriters = Object.fromEntries(
-    Object.entries(current.writers).sort((a, b) => b[1] - a[1]).slice(0, MAX_WRITERS),
-  );
+  const reserved = Object.fromEntries(Object.entries(current.writers).filter(([key]) => key.startsWith('@')));
+  const topWriters = {
+    ...reserved,
+    ...Object.fromEntries(
+      Object.entries(current.writers).filter(([key]) => !key.startsWith('@')).sort((a, b) => b[1] - a[1]).slice(0, MAX_WRITERS),
+    ),
+  };
   try {
     suppress = true;
     await env.DB.prepare(`
@@ -154,6 +182,7 @@ export async function noteD1Result(env, sql, result) {
   current.rows += cost;
   current.local += cost;
   current.writers[table] = (Number(current.writers[table]) || 0) + cost;
+  current.writers['@writes_month'] = (Number(current.writers['@writes_month']) || 0) + cost;
   const cap = limit(env);
   const percent = current.rows / cap;
   if (percent >= WARN_AT && !current.warned) {
@@ -187,9 +216,11 @@ export async function budgetSnapshot(env, now = Date.now()) {
   const percent = cap > 0 ? state.rows / cap : 0;
   const mode = percent >= 1 ? 'paused' : percent >= LOW_AT ? 'low' : percent >= WARN_AT ? 'warning' : 'normal';
   const topWriters = Object.entries(state.writers)
+    .filter(([name]) => !name.startsWith('@'))
     .map(([name, rows]) => ({ name, rows: Math.round(Number(rows) || 0) }))
     .sort((a, b) => b.rows - a.rows)
     .slice(0, 8);
+  const w = state.writers || {};
   return {
     day: state.day,
     rowsWritten: Math.round(state.rows),
@@ -202,8 +233,41 @@ export async function budgetSnapshot(env, now = Date.now()) {
     resetsAt: new Date(resetAt(now)).toISOString(),
     retryAfterSeconds: Math.max(1, Math.ceil((resetAt(now) - now) / 1000)),
     topWriters,
+    usage: {
+      daily: {
+        invocations: Number(w['@invocations']) || 0,
+        reads: Number(w['@reads']) || 0,
+        writes: state.rows,
+        cpuMs: Number(w['@cpuMs']) || 0,
+      },
+      monthly: {
+        invocations: Number(w['@invocations_month']) || 0,
+        reads: Number(w['@reads_month']) || 0,
+        writes: Number(w['@writes_month']) || 0,
+        cpuMs: Number(w['@cpuMs_month']) || 0,
+      },
+    },
     updatedAt: new Date(now).toISOString(),
   };
+}
+
+export function noteInvocation(count = 1) {
+  if (!state) { pendingInvocations += count; return; }
+  state.writers['@invocations'] = (Number(state.writers['@invocations']) || 0) + count;
+  state.writers['@invocations_month'] = (Number(state.writers['@invocations_month']) || 0) + count;
+}
+
+export function noteReadRows(count = 1) {
+  if (!state || !count || count <= 0) return;
+  state.writers['@reads'] = (Number(state.writers['@reads']) || 0) + count;
+  state.writers['@reads_month'] = (Number(state.writers['@reads_month']) || 0) + count;
+}
+
+export function noteCpuMs(ms) {
+  const value = Number(ms);
+  if (!state || !Number.isFinite(value) || value <= 0) return;
+  state.writers['@cpuMs'] = (Number(state.writers['@cpuMs']) || 0) + value;
+  state.writers['@cpuMs_month'] = (Number(state.writers['@cpuMs_month']) || 0) + value;
 }
 
 export async function isLowWrite(env) {

@@ -3,7 +3,7 @@ import { normalizeAlertPayload } from './cards.js';
 import { broadcastChannel } from './realtime.js';
 import { newToken, safeEqual } from './security.js';
 import { isLowWrite } from './budget.js';
-import { runDailyRetention } from './retention.js';
+import { runDailyCleanup } from './cleanup.js';
 import { audit } from './access.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -341,8 +341,11 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
 
   const result = deliver();
   noteAlertCounter(workflow.id, summary, result.alertId, createdAt);
-  // One daily batched retention pass; cheap in-memory check on every alert.
-  runDailyRetention(createdAt);
+  // One daily batched cleanup job; cheap in-memory check on every alert. System-health
+  // notices are skipped so cleanup summaries can never trigger another cleanup loop.
+  if (source !== 'system_health') {
+    try { runDailyCleanup(createdAt, { trigger: 'auto' }); } catch { /* cleanup must not break alert delivery */ }
+  }
   const row = db.prepare('SELECT * FROM alerts WHERE id = ?').get(result.alertId);
   const alert = serializeAlertRow(row);
   broadcastChannel(workflow.channel_id, {

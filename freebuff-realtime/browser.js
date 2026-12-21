@@ -23,7 +23,9 @@ export function connectRealtime({ ticketUrl = '/api/realtime/ticket', room, onMe
   const schedule = () => {
     clearTimeout(timer);
     if (stopped) return;
-    const delay = Math.min(30_000, 500 * 2 ** Math.min(retry++, 6)) * (0.5 + Math.random());
+    // One connection only. Reconnect slowly after a failure so a paused or
+    // overloaded host is not hammered: 1s, 2s, 4s ... capped at 5 minutes.
+    const delay = Math.min(300_000, 1_000 * 2 ** Math.min(retry++, 8)) * (0.7 + Math.random() * 0.6);
     timer = setTimeout(() => { timer = undefined; open(); }, delay);
   };
   async function open() {
