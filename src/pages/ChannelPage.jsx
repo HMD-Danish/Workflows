@@ -11,7 +11,7 @@ import { useToast } from '../lib/context.jsx';
 import {
   copyText, cx, errorText, formatDateTime, formatRelative, prefersReducedMotion, statusLabel, truncateMiddle,
 } from '../lib/utils.js';
-import { Avatar, Button, IconButton, MenuItem, PopMenu, RunSteps, Spinner } from '../components/ui.jsx';
+import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Spinner } from '../components/ui.jsx';
 import AdaptiveCardView from '../components/AdaptiveCardView.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
@@ -701,7 +701,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
             )}
             {!loading && error && (
               <div className="feed-state glass" role="alert">
-                <span className="feed-state-icon"><Bell size={24} aria-hidden="true" /></span>
+                <span className="feed-state-icon"><LogoMark size={38} variant="color" /></span>
                 <h2>Alerts could not load</h2>
                 <p>{error}</p>
                 <Button variant="secondary" onClick={() => { setInitialized(false); setLoading(true); setError(''); api(`/channels/${channelId}/alerts?limit=25`).then((data) => { alertsRef.current = data.alerts || []; setAlerts(data.alerts || []); setHasMore(Boolean(data.hasMore)); setLoading(false); setInitialized(true); }).catch((failure) => { setError(errorText(failure, 'We could not load alerts for this channel.')); setLoading(false); }); }}>
@@ -711,7 +711,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
             )}
             {!loading && !error && alerts.length === 0 && (
               <div className="feed-state glass">
-                <span className="feed-state-icon"><Bell size={26} aria-hidden="true" /></span>
+                <span className="feed-state-icon"><LogoMark size={38} variant="color" /></span>
                 <h2>No alerts in #{channel.name} yet</h2>
                 <p>
                   Alerts from webhook workflows appear here in real time. Each alert post shows all of its fields and its full card.

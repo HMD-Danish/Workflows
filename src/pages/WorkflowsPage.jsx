@@ -10,7 +10,7 @@ import {
   cx, errorText, formatDateTime, formatRelative, plural, pointerOrigin,
 } from '../lib/utils.js';
 import {
-  Button, ConfirmDialog, IconButton, MenuItem, PopMenu, RunSteps, Segmented, Spinner,
+  Button, ConfirmDialog, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Segmented, Spinner,
 } from '../components/ui.jsx';
 import {
   StatusPill, TemplateCard, WorkflowDetailDialog, WorkflowSetupDialog,
@@ -257,7 +257,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
         <section className="wf-home" aria-label="Your workflows">
           {teams.length === 0 ? (
             <div className="page-empty glass">
-              <span className="page-empty-icon"><WorkflowIcon size={26} aria-hidden="true" /></span>
+              <span className="page-empty-icon"><LogoMark size={38} variant="color" /></span>
               <h2>Create a team to start</h2>
               <p>Workflows belong to a team and post into one of its channels. Create your first team, then set up the template.</p>
               <Button variant="primary" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
@@ -282,14 +282,14 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                 <div className="wf-loading" role="status"><Spinner size={18} /> Loading workflows…</div>
               ) : error ? (
                 <div className="page-empty glass" role="alert">
-                  <span className="page-empty-icon"><WorkflowIcon size={24} aria-hidden="true" /></span>
+                  <span className="page-empty-icon"><LogoMark size={38} variant="color" /></span>
                   <h2>Workflows could not load</h2>
                   <p>{error}</p>
                   <Button variant="secondary" onClick={() => loadWorkflows()}>Try again</Button>
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="page-empty glass">
-                  <span className="page-empty-icon"><WorkflowIcon size={26} aria-hidden="true" /></span>
+                  <span className="page-empty-icon"><LogoMark size={38} variant="color" /></span>
                   <h2>{workflows.length === 0 ? 'No workflows yet' : 'No workflows match your search'}</h2>
                   <p>
                     {workflows.length === 0

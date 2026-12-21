@@ -13,7 +13,7 @@ function AppSplash() {
         <span className="auth-blob blob-one" /><span className="auth-blob blob-two" /><span className="auth-blob blob-three" />
       </div>
       <div className="app-splash-inner">
-        <LogoMark size={52} />
+        <LogoMark size={56} variant="color" draw glow />
         <p className="app-splash-name">FlowTeams</p>
         <span className="app-splash-loading"><Spinner size={17} /> Opening your channels…</span>
       </div>
@@ -28,7 +28,7 @@ function BootError({ message, onRetry }) {
         <span className="auth-blob blob-one" /><span className="auth-blob blob-two" /><span className="auth-blob blob-three" />
       </div>
       <div className="join-card glass" role="alert">
-        <LogoMark size={46} />
+        <LogoMark size={48} label="FlowTeams logo" />
         <h1>We could not open FlowTeams</h1>
         <p>{message || 'Cannot reach FlowTeams. Check your connection and try again.'}</p>
         <Button variant="primary" onClick={onRetry}>Try again</Button>

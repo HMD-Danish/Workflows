@@ -63,6 +63,7 @@ export default function JoinPage() {
       <div className="auth-page join-page">
         <div className="auth-blobs" aria-hidden="true"><span className="auth-blob blob-one" /><span className="auth-blob blob-two" /></div>
         <div className="join-card glass" role="status" aria-live="polite">
+          <LogoMark size={52} variant="color" draw glow label="FlowTeams logo" />
           <Spinner size={22} />
           <p>Checking your invite link…</p>
         </div>
@@ -74,10 +75,10 @@ export default function JoinPage() {
     return (
       <div className="auth-page join-page">
         <div className="auth-blobs" aria-hidden="true"><span className="auth-blob blob-one" /><span className="auth-blob blob-two" /></div>
-        <header className="auth-top"><Logo /></header>
+        <header className="auth-top"><Logo to="/" size={32} /></header>
         <main className="join-wrap">
           <section className="join-card glass">
-            <LogoMark size={46} />
+            <LogoMark size={46} label="FlowTeams logo" />
             <h1>Invite link not available</h1>
             <p>{loadError}</p>
             <Button variant="primary" onClick={() => navigate(status === 'authed' ? '/app/alerts' : '/login')}>
@@ -93,10 +94,10 @@ export default function JoinPage() {
     return (
       <div className="auth-page join-page">
         <div className="auth-blobs" aria-hidden="true"><span className="auth-blob blob-one" /><span className="auth-blob blob-two" /></div>
-        <header className="auth-top"><Logo /></header>
+        <header className="auth-top"><Logo to="/" size={32} /></header>
         <main className="join-wrap">
           <section className="join-card glass" role="alert">
-            <LogoMark size={46} />
+            <LogoMark size={46} label="FlowTeams logo" />
             <h1>We could not load your account</h1>
             <p>{bootError || 'Cannot reach FlowTeams. Check your connection and try again.'}</p>
             <Button variant="primary" onClick={() => refreshBoot()}>Try again</Button>
@@ -115,7 +116,7 @@ export default function JoinPage() {
       <div className="auth-blobs" aria-hidden="true">
         <span className="auth-blob blob-one" /><span className="auth-blob blob-two" /><span className="auth-blob blob-three" />
       </div>
-      <header className="auth-top"><Logo /></header>
+      <header className="auth-top"><Logo to="/" size={32} /></header>
       <main className="join-wrap">
         <section className="join-card glass" aria-labelledby="join-title">
           <span className="join-icon"><UserPlus size={24} aria-hidden="true" /></span>

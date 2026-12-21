@@ -11,8 +11,9 @@ import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText, plural, pointerOrigin, prefersReducedMotion } from '../lib/utils.js';
 import {
-  AmbientBlobs, Avatar, Button, IconButton, Modal, PopMenu, Spinner, ThemeToggle,
+  AmbientBlobs, Avatar, Button, IconButton, LogoMark, Modal, PopMenu, Spinner, ThemeToggle,
 } from '../components/ui.jsx';
+import { Logo } from '../components/Logo.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
 import Credits from '../components/Credits.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
@@ -20,7 +21,7 @@ import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import AdminPage from './AdminPage.jsx';
-import { Logo } from '../components/ui.jsx';
+
 
 // Admins without 2FA see a strong prompt after sign-in (once per browser session).
 function AdminTwoFactorPrompt() {
@@ -162,7 +163,7 @@ function NoTeamsState({ onCreateTeam, title = 'Create your first team' }) {
       <section className="empty-hero glass">
         <span className="empty-hero-art" aria-hidden="true">
           <span className="orb orb-a" /><span className="orb orb-b" /><span className="orb orb-c" />
-          <Users size={28} />
+          <LogoMark size={54} variant="color" />
         </span>
         <p className="eyebrow">FlowTeams</p>
         <h1>{title}</h1>
@@ -187,7 +188,7 @@ function NoChannelsState({ team, onCreateChannel }) {
       <section className="empty-hero glass">
         <span className="empty-hero-art" aria-hidden="true">
           <span className="orb orb-a" /><span className="orb orb-b" /><span className="orb orb-c" />
-          <Hash size={28} />
+          <LogoMark size={54} variant="color" />
         </span>
         <p className="eyebrow">{team.name}</p>
         <h1>{hiddenCount ? 'All channels are hidden' : 'Create your first channel'}</h1>
@@ -236,7 +237,7 @@ function ChannelUnavailable() {
       <section className="empty-hero glass">
         <span className="empty-hero-art" aria-hidden="true">
           <span className="orb orb-a" /><span className="orb orb-b" /><span className="orb orb-c" />
-          <Lock size={26} />
+          <LogoMark size={54} variant="color" />
         </span>
         <p className="eyebrow">Channel unavailable</p>
         <h1>We cannot open that channel</h1>
@@ -592,7 +593,7 @@ export default function Workspace() {
       <AmbientBlobs className="app-aurora" />
       <aside className="rail glass" aria-label="Sidebar">
         <div className="rail-brand">
-          <Logo />
+          <Logo to="/app/alerts" size={30} />
         </div>
 
         <div className="rail-team">
@@ -738,7 +739,7 @@ export default function Workspace() {
       </aside>
 
       <header className="mobile-top glass">
-        <Logo compact />
+        <Logo compact to="/app/alerts" size={30} />
         <button type="button" className="mobile-team-btn" onClick={() => setSheetOpen(true)} aria-label="Open teams and channels">
           <Menu size={17} aria-hidden="true" />
           <span>{activeTeam?.name || 'Menu'}</span>

@@ -2,6 +2,13 @@
 
 All changes to FlowTeams, in order. Dates are 19–21 December 2026.
 
+## FlowTeams logo (21 December 2026)
+
+- **One logo everywhere:** the rounded-square video logo is now the FlowTeams app logo. `src/lib/brand.js` holds the geometry and app-accent stops; `src/components/Logo.jsx` exports `LogoMark` (`color`, `mark`, `mono`; stroke 9, stroke 11 at 20 px and below; optional draw and glow) and `Logo`. `ui.jsx` re-exports both. The LoginAd player uses the same `LogoMark`, so the video and app logos match in light and dark mode.
+- **Screens:** 72 px hero mark above the sign-in card draws once with a soft glow and stays still under reduced motion; header and left rail lockups link home with a spring lift and hide the mark from screen readers beside the visible name. Sign-up, join/loading, splash, boot error and empty states use the shared mark.
+- **Assets:** generated `public/logo.svg`, `logo-mark.svg`, `logo-mono.svg`, `favicon.svg`, transparent 16/32 favicon PNGs, opaque 180 apple-touch icon, 192/512 Android icons, full-bleed 512 maskable icon (line inside the 40% safe circle), `site.webmanifest`, 1200×630 `og-image.png`, README banner and GitHub social preview image. `index.html` uses `?v=2` cache-busting links and updated OG/Twitter text.
+- **Cleanup and checks:** old wave logo, old favicon and stale logo screenshots removed; README and design docs updated. Build passed; preview tested for login, sign-up, dark/light, reduced motion, hover/click, loading, error, empty and channel states with no page errors; production bundle `assets/index-6BfvBrGP.js` contains the new path and no old path. GitHub social preview upload and LinkedIn re-scrape remain manual owner actions; no email, Slack or ntfy templates exist in the app.
+
 ## Audit and completion (21 December 2026)
 
 - **Feedback delivery fix:** the Worker now delivers a feedback Adaptive Card to a FlowTeams webhook on its own host in-process instead of a same-host `fetch` that failed with HTTP 522. Live `POST /api/feedback` returns `forwarded: true`, cards arrive in the feedback channel, and older failed rows are retried and delivered.

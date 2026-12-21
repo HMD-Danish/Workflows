@@ -8,35 +8,7 @@ import {
 import { useTheme, useToast } from '../lib/context.jsx';
 import { copyText, cx, hueForName, initials, prefersReducedMotion } from '../lib/utils.js';
 
-export function LogoMark({ size = 36 }) {
-  const id = useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="logo-mark">
-      <defs>
-        <linearGradient id={`flow-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#5AC8FA" />
-          <stop offset="1" stopColor="#0071E3" />
-        </linearGradient>
-      </defs>
-      <rect width="48" height="48" rx="14" fill={`url(#flow-${id})`} />
-      <path d="M10 18c6-6 10.5 6 16.5 0S35 13.5 38 15" fill="none" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
-      <path d="M10 30c6-6 10.5 6 16.5 0S35 25.5 38 27" fill="none" stroke="#fff" strokeOpacity=".72" strokeWidth="4.2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export function Logo({ compact = false }) {
-  return (
-    <span className={cx('logo', compact && 'logo-compact')}>
-      <LogoMark size={compact ? 32 : 36} />
-      {!compact && (
-        <span className="logo-word" aria-label="FlowTeams">
-          Flow<span>Teams</span>
-        </span>
-      )}
-    </span>
-  );
-}
+export { Logo, LogoMark } from './Logo.jsx';
 
 export function Spinner({ size = 16, className = '' }) {
   return <Loader2 size={size} className={cx('spinner', className)} aria-hidden="true" />;

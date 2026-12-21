@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="FlowTeams logo">
+  <defs><linearGradient id="ft-logo-gradient" x1="0.08" y1="0" x2="0.92" y2="1"><stop offset="0" stop-color="#007aff"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs>
+  <rect width="100" height="100" rx="23" fill="url(#ft-logo-gradient)"/>
+  <path d="M18 30h34a14 14 0 0 1 0 28H34a14 14 0 0 0 0 28h48" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { prefersReducedMotion } from '../lib/utils.js';
+import { LogoMark } from './Logo.jsx';
 
 const START_DELAY = 300;
 
@@ -122,19 +123,6 @@ function Words({ tokens, className = '' }) {
           </span>
         </React.Fragment>
       ))}
-    </span>
-  );
-}
-
-function AdLogo({ small = false }) {
-  return (
-    <span className={`fta-logo${small ? ' fta-logo-sm' : ''}`} aria-hidden="true">
-      <svg className="fta-logo-svg" viewBox="0 0 100 100">
-        <path
-          className="fta-logo-path"
-          d="M18 30h34a14 14 0 0 1 0 28H34a14 14 0 0 0 0 28h48"
-        />
-      </svg>
     </span>
   );
 }
@@ -349,7 +337,11 @@ export default function LoginAd() {
               className={`fta-scene${isOn ? ' fta-on' : ''}${scene.dim ? ' fta-scene-dim' : ''}`}
               aria-hidden={!isOn}
             >
-              {scene.logo && <AdLogo small={scene.logoSmall} />}
+              {scene.logo && (
+                <span className={`fta-logo${scene.logoSmall ? ' fta-logo-sm' : ''}`} aria-hidden="true">
+                  <LogoMark size={64} variant="color" className="fta-logo-svg" />
+                </span>
+              )}
               {scene.nameTokens && (
                 <p className="fta-name" style={{ '--d': '0ms' }}>
                   <Words tokens={scene.nameTokens} />

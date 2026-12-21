@@ -9,7 +9,7 @@ import { useTheme, useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
 import { useDropletTabs } from '../lib/motion.js';
 import {
-  Avatar, Button, ConfirmDialog, CopyButton, IconButton, Segmented, Spinner,
+  Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Segmented, Spinner,
 } from '../components/ui.jsx';
 import Credits from '../components/Credits.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
@@ -50,7 +50,7 @@ function NoTeamsSettings({ onCreateTeam, user }) {
       <section className="empty-hero glass">
         <span className="empty-hero-art" aria-hidden="true">
           <span className="orb orb-a" /><span className="orb orb-b" /><span className="orb orb-c" />
-          <Users size={28} />
+          <LogoMark size={54} variant="color" />
         </span>
         <p className="eyebrow">Settings</p>
         <h1>Create a team to open settings</h1>

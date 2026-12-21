@@ -118,17 +118,20 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
       </div>
 
       <header className="auth-top">
-        <Logo />
+        <Logo to="/" size={32} />
         <ThemeToggle />
       </header>
 
       <main className="auth-layout">
-        <section className={cx('auth-card glass', isCreate && 'is-create')} aria-labelledby="auth-title">
-          <div className="auth-card-glow" aria-hidden="true" />
-          <div className="auth-brand">
-            <LogoMark size={44} />
-            <span className="auth-eyebrow">Channels + workflow alerts</span>
+        <div className="auth-main">
+          <div className="auth-hero-logo">
+            <LogoMark size={72} variant="color" draw glow label="FlowTeams logo" />
           </div>
+          <section className={cx('auth-card glass', isCreate && 'is-create')} aria-labelledby="auth-title">
+            <div className="auth-card-glow" aria-hidden="true" />
+            <div className="auth-brand">
+              <span className="auth-eyebrow">Channels + workflow alerts</span>
+            </div>
           <h1 id="auth-title">Welcome to FlowTeams</h1>
           <p className="auth-lede">
             {isCreate
@@ -296,7 +299,8 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               {isCreate ? 'Sign in instead' : 'Create an account'}
             </button>
           </p>
-        </section>
+          </section>
+        </div>
 
         <LoginAd />
       </main>

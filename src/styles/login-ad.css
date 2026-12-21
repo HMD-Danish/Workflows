@@ -191,11 +191,9 @@
   place-items: center;
   width: 16cqw;
   aspect-ratio: 1;
-  border-radius: 23%;
-  background: linear-gradient(145deg, var(--teal), var(--teal-strong));
-  box-shadow: 0 3.2cqw 6.4cqw -2.2cqw color-mix(in srgb, var(--teal) 58%, transparent);
   opacity: 0;
   transform: scale(0.4) rotate(-12deg);
+  filter: drop-shadow(0 3.2cqw 6.4cqw color-mix(in srgb, var(--teal) 50%, transparent));
 }
 
 .fta-logo-sm {
@@ -217,22 +215,18 @@
 }
 
 .fta-logo-svg {
-  width: 58%;
-  height: 58%;
+  display: block;
+  width: 100%;
+  height: 100%;
   overflow: visible;
 }
 
-.fta-logo-path {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.fta-logo .brand-logo-path {
   stroke-dasharray: 260;
   stroke-dashoffset: 260;
 }
 
-.fta-scene.fta-on .fta-logo-path {
+.fta-scene.fta-on .fta-logo .brand-logo-path {
   animation: fta-draw 1.4s 0.5s ease forwards;
 }
 
@@ -487,7 +481,7 @@
 
 /* Pause CSS animations when playback is paused or off-screen. */
 .fta-paused .fta-scene *,
-.fta-paused .fta-logo-path {
+.fta-paused .fta-logo .brand-logo-path {
   animation-play-state: paused !important;
 }
 
@@ -564,7 +558,7 @@
   animation: none !important;
 }
 
-.fta-reduced .fta-logo-path {
+.fta-reduced .fta-logo .brand-logo-path {
   stroke-dashoffset: 0 !important;
   animation: none !important;
 }

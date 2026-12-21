@@ -1,5 +1,7 @@
 # FlowTeams
 
+![FlowTeams — Free workflow alerts for your team](docs/brand/readme-banner.png)
+
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a compact post in a channel feed, live.
 
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
@@ -8,21 +10,51 @@ FlowTeams is a small, real Teams-style workspace for **channels and webhook aler
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
+## Brand and logo
+
+The FlowTeams logo is the video logo from `LoginAd`: a rounded square (23% radius, Apple-style continuous curve) with the app accent gradient and a white S-shaped flow line (`M18 30h34a14 14 0 0 1 0 28H34a14 14 0 0 0 0 28h48`, stroke 9, round caps and joins). Light mode uses `#007aff → #0071e3`; dark mode uses `#0a84ff → #007aff`. Both stops use the app accent tokens, so the video logo and the app logo are identical.
+
+One source of truth is used everywhere:
+
+- [`src/lib/brand.js`](src/lib/brand.js): path, viewBox, corner radius, stroke widths and gradient stops.
+- [`src/components/Logo.jsx`](src/components/Logo.jsx): `LogoMark` (`color`, `mark` and `mono` variants, 9 px stroke, 11 px at 20 px and below, optional draw-on and glow) and `Logo` (mark plus the FlowTeams wordmark, optional `to` home link with hover lift). `ui.jsx` re-exports both.
+- Master SVG files generated from the same values by `node scripts/generate-brand-assets.mjs`:
+  - [`public/logo.svg`](public/logo.svg) (full colour)
+  - [`public/logo-mark.svg`](public/logo-mark.svg) (line only, `currentColor`)
+  - [`public/logo-mono.svg`](public/logo-mono.svg) (single-colour square with the line cut out)
+  - [`public/favicon.svg`](public/favicon.svg) (stroke 11 for small sizes)
+- App icons: [`public/icons/favicon-16x16.png`](public/icons/favicon-16x16.png), [`public/icons/favicon-32x32.png`](public/icons/favicon-32x32.png), [`public/apple-touch-icon.png`](public/apple-touch-icon.png) (180×180, opaque full bleed), [`public/icons/icon-192.png`](public/icons/icon-192.png), [`public/icons/icon-512.png`](public/icons/icon-512.png), and [`public/icons/icon-maskable-512.png`](public/icons/icon-maskable-512.png) (full-bleed background, line scaled to 72% so it stays inside the 40% safe circle). The web app manifest is [`public/site.webmanifest`](public/site.webmanifest) with app theme colours.
+- Share images: [`public/og-image.png`](public/og-image.png) (1200×630 Open Graph / Twitter card, also used by the LinkedIn share preview), [`docs/brand/readme-banner.png`](docs/brand/readme-banner.png) (1600×400) and [`docs/brand/github-social-preview.png`](docs/brand/github-social-preview.png) (1280×640).
+
+Logo usage: the 72 px hero mark above the sign-in card draws once with a soft glow (still on reduced motion), the header/rail lockup links to the home screen with a spring lift on hover, and loading, error and empty states use `LogoMark`. Alt text is "FlowTeams logo" where the mark is informative; marks beside a visible name are `aria-hidden`. The GitHub repository social preview image is generated at `docs/brand/github-social-preview.png` and must be uploaded once in the repository settings (Settings → Social preview); git cannot set it.
+
 ## Screenshots
 
-| Alert feed, desktop, light | Alert feed, desktop, dark |
+| Sign in and LoginAd, light | Create account, light |
 | --- | --- |
-| ![Alert feed with 3, 6 and 12 field alerts in light mode](docs/screenshots/alert-feed-desktop-light.png) | ![Alert feed with 3, 6 and 12 field alerts in dark mode](docs/screenshots/alert-feed-desktop-dark.png) |
+| ![Sign-in page with the 72 px logo above the card and the same logo in the video player](docs/screenshots/logo-login-light.png) | ![Create account page with the new logo and the LoginAd player](docs/screenshots/logo-signup-light.png) |
 
-| Empty fields hidden, OpenUrl button, Splunk On-Call alert | Long text wraps, nothing is cut |
+| Workspace alerts, light | Workspace alerts, dark |
 | --- | --- |
-| ![Compact cards with empty fields hidden, an outlined action button and a Splunk On-Call alert](docs/screenshots/alert-feed-empty-button-splunk.png) | ![A long alert title and long fields wrap fully](docs/screenshots/alert-feed-long-text.png) |
+| ![Alert feed with the FlowTeams lockup in the left rail, light mode](docs/screenshots/logo-workspace-alerts-light.png) | ![Alert feed with the FlowTeams lockup in the left rail, dark mode](docs/screenshots/logo-workspace-alerts-dark.png) |
 
-| Login page and LoginAd | Mobile, light | Mobile, long text |
-| --- | --- | --- |
-| ![Login page with frosted card and LoginAd player](docs/screenshots/login-ad-light.png) | ![Compact alert feed on a 390 px wide screen](docs/screenshots/alert-feed-mobile-light.png) | ![Long alert post on mobile](docs/screenshots/alert-feed-mobile-long.png) |
+| Sign in, dark | Reduced motion still mark |
+| --- | --- |
+| ![Sign-in page in dark mode with the app accent gradient logo](docs/screenshots/logo-login-dark.png) | ![Reduced-motion sign-in page with the finished logo and no drawing animation](docs/screenshots/logo-login-reduced.png) |
 
-Screenshots were taken on 20 December 2026 from the compact-alert build. Account e-mail and test values are blurred. They show test data only.
+| Empty state: no teams | Empty state: workflows |
+| --- | --- |
+| ![Create your first team empty state with the logo mark](docs/screenshots/logo-empty-teams.png) | ![Workflows empty state with the logo mark](docs/screenshots/logo-empty-workflows.png) |
+
+| Loading screen | Boot error page |
+| --- | --- |
+| ![Loading screen with the drawing FlowTeams logo](docs/screenshots/logo-loading.png) | ![Boot error card with the FlowTeams logo](docs/screenshots/logo-error-boot.png) |
+
+| Mobile workspace header | Empty alert feed |
+| --- | --- |
+| ![Mobile workspace with the compact logo mark in the header](docs/screenshots/logo-workspace-alerts-mobile.png) | ![Empty channel feed with the logo mark](docs/screenshots/logo-empty-channel.png) |
+
+Screenshots were taken on 21 December 2026 from the new-logo build on the live preview. They show test data only. Earlier compact-alert checks are in [docs/TESTING.md](docs/TESTING.md).
 
 ## Features
 
@@ -121,11 +153,12 @@ worker/                 Cloudflare Worker back end (D1 + Freebuff Sites realtime
   cards.js, ingest.js, access.js, session.js, security.js, realtime.js
 src/                    React front end
   pages/                LoginPage, JoinPage, Workspace, ChannelPage, WorkflowsPage, SettingsPage
-  components/           ui, LoginAd, AdaptiveCardView, WorkflowDialogs, ChannelDialogs
+  components/           ui, Logo, LoginAd, AdaptiveCardView, WorkflowDialogs, ChannelDialogs
   styles/               base.css, auth.css, login-ad.css, app.css, cards.css
-  lib/                  api client, auth context, theme/toast context, event bus, utilities
+  lib/                  api client, auth context, theme/toast context, event bus, brand geometry, utilities
 freebuff-realtime/      Browser and server helpers for Freebuff Sites realtime rooms
-public/                 favicon.svg
+scripts/                generate-brand-assets.mjs (builds the master logo SVGs from src/lib/brand.js)
+public/                 logo.svg, logo-mark.svg, logo-mono.svg, favicon.svg, site.webmanifest, og-image.png, apple-touch-icon.png, icons/
 tests/
   live-test.mjs         API and webhook test suite (Node built-ins only)
 docs/                   Documentation and screenshots (this folder)

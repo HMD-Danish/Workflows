@@ -101,8 +101,11 @@ Reduced motion: `prefers-reduced-motion: reduce` makes animations and transition
 The login page (`src/pages/LoginPage.jsx`) has:
 
 - A full-screen soft gradient with four blurred drifting blobs (teal, violet, peach, blue).
-- A frosted glass card with the FlowTeams logo, the eyebrow "Channels + workflow alerts", the title **"Welcome to FlowTeams"** as the page `h1`, a Sign in / Create account segmented toggle with a sliding thumb, and a form that morphs smoothly when the mode changes.
+- A clickable FlowTeams header lockup with a gentle spring lift on hover, and a 72 px logo mark above the card that draws its line once on load with a soft glow (finished still mark under reduced motion).
+- A frosted glass card with the eyebrow "Channels + workflow alerts", the title **"Welcome to FlowTeams"** as the page `h1`, a Sign in / Create account segmented toggle with a sliding thumb, and a form that morphs smoothly when the mode changes.
 - A self-contained `LoginAd` frame beside the card on desktop and above it on mobile.
+
+The logo is never redrawn by hand. `src/lib/brand.js` holds the geometry (100×100 viewBox, `M18 30h34a14 14 0 0 1 0 28H34a14 14 0 0 0 0 28h48`, radius 23, stroke 9 or 11 at small sizes) and accent stops. `src/components/Logo.jsx` exports `LogoMark` (`color`, `mark`, `mono`) and `Logo`. The master files `public/logo.svg`, `logo-mark.svg`, `logo-mono.svg` and `favicon.svg` come from `scripts/generate-brand-assets.mjs`. The login ad uses the same `LogoMark` component, so its gradient follows the live `--teal → --teal-strong` tokens in both themes.
 
 `LoginAd` (`src/components/LoginAd.jsx`, styles in `src/styles/login-ad.css`) is a scoped, container-query player with no media files and no external requests. Every class, keyframe and custom property is prefixed `fta-`.
 
