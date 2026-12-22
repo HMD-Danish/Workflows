@@ -6,10 +6,11 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
+import AdminDashboard from '../components/AdminDashboard.jsx';
 import { useToast } from '../lib/context.jsx';
 import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
-import { Button, Spinner } from '../components/ui.jsx';
+import { Button, CopyButton, Spinner } from '../components/ui.jsx';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -684,6 +685,7 @@ function UsersPanel() {
   const [busy, setBusy] = useState(false);
   const [sheetError, setSheetError] = useState('');
   const [done, setDone] = useState(false);
+  const [resetUrl, setResetUrl] = useState('');
 
   const load = useCallback(async (search) => {
     setError('');
@@ -708,6 +710,7 @@ function UsersPanel() {
     setPassword('');
     setSheetError('');
     setDone(false);
+    setResetUrl('');
   };
 
   const closeSheet = () => {
@@ -726,6 +729,13 @@ function UsersPanel() {
     setSheetError('');
     try {
       const { kind, target } = sheet;
+      if (kind === 'reset-link') {
+        const result = await api(`/admin/users/${target.id}/reset-link`, { method: 'POST', body: { password } });
+        setResetUrl(result.url);
+        setDone(true);
+        toast('One-time reset link created. It expires in 30 minutes and works once.', 'success');
+        return;
+      }
       if (kind === 'role') {
         await api(`/admin/users/${target.id}`, { method: 'PATCH', body: { action: 'role', role: roleChoice, password } });
       } else {
@@ -754,13 +764,15 @@ function UsersPanel() {
     disable: ['Disable account', sheet?.target ? `Disable ${sheet.target.name}?` : ''],
     enable: ['Enable account', sheet?.target ? `Enable ${sheet.target.name}?` : ''],
     signout: ['Force sign-out', sheet?.target ? `Sign out ${sheet.target.name} everywhere?` : ''],
+    'reset-link': ['Create reset link', sheet?.target ? `${sheet.target.name} · ${sheet.target.email}` : ''],
   };
-  const sheetLabels = { role: 'Save role', disable: 'Disable account', enable: 'Enable account', signout: 'Force sign-out' };
+  const sheetLabels = { role: 'Save role', disable: 'Disable account', enable: 'Enable account', signout: 'Force sign-out', 'reset-link': 'Create reset link' };
   const sheetDescriptions = {
     disable: 'The account cannot sign in, and all active sessions end. Teams and data stay in place.',
     enable: 'The account can sign in again.',
     signout: 'All active sessions for this account end now.',
     role: 'Role changes need your password. The user must sign in again to get the new role.',
+    'reset-link': 'Create a one-time password reset link. It expires in 30 minutes, works once, and signs out every session when used. This is the fallback when email is not configured.',
   };
 
   return (
@@ -826,6 +838,9 @@ function UsersPanel() {
                     <button type="button" className="admin-action-btn" onClick={() => openSheet('signout', row)}>
                       <Power size={14} aria-hidden="true" /> Sign out
                     </button>
+                    <button type="button" className="admin-action-btn" onClick={() => openSheet('reset-link', row)}>
+                      <KeyRound size={14} aria-hidden="true" /> Create reset link
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -876,6 +891,16 @@ function UsersPanel() {
               />
             </label>
             {sheetError && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{sheetError}</span></div>}
+            {resetUrl && (
+              <div className="admin-reset-link">
+                <label className="admin-field">
+                  <span>One-time reset link (expires in 30 minutes)</span>
+                  <div className="input-shell"><input type="text" readOnly value={resetUrl} onFocus={(event) => event.target.select()} /></div>
+                </label>
+                <CopyButton value={resetUrl} label="Copy reset link" />
+                <p className="field-note">This link is shown only now. It is not stored in plain text and no email was sent.</p>
+              </div>
+            )}
             <div className="admin-sheet-actions">
               {done ? <DoneMark label="Saved" /> : (
                 <>
@@ -1567,7 +1592,7 @@ export default function AdminPage() {
 
       <div className="admin-panel" role="tabpanel">
         {tab === 'overview' && <OverviewPanel />}
-        {tab === 'system' && <SystemPanel />}
+        {tab === 'system' && <><AdminDashboard /><SystemPanel /></>}
         {tab === 'users' && <UsersPanel />}
         {tab === 'workflows' && <WorkflowsPanel />}
         {tab === 'feedback' && <FeedbackPanel />}

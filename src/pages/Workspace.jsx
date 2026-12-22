@@ -18,6 +18,7 @@ import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDial
 import AboutSheet from '../components/AboutSheet.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
 import MoreSection from '../components/MoreSection.jsx';
+import TeamsSidebar from '../components/TeamsSidebar.jsx';
 import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
@@ -380,6 +381,7 @@ export default function Workspace() {
   const [createTeamOrigin, setCreateTeamOrigin] = useState(null);
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
   const [createChannelOrigin, setCreateChannelOrigin] = useState(null);
+  const [createChannelTeamId, setCreateChannelTeamId] = useState('');
   const [signingOut, setSigningOut] = useState(false);
 
   const activeTeam = teams.find((team) => team.id === activeTeamId) || teams[0] || null;
@@ -521,9 +523,10 @@ export default function Workspace() {
 
   const openCreateChannel = useCallback((event) => {
     setCreateChannelOrigin(event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
+    setCreateChannelTeamId(activeTeam?.id || '');
     setSheetOpen(false);
     setCreateChannelOpen(true);
-  }, []);
+  }, [activeTeam?.id]);
 
   const handleTeamCreated = (team) => {
     setActiveTeamId(team.id);
@@ -673,78 +676,15 @@ export default function Workspace() {
         <GlideNav items={railItems} orientation="vertical" className="rail-nav" label="Main navigation" />
 
         <div className="rail-channels">
-          {activeTeam ? (
-            <>
-              <div className="rail-section-head">
-                <span>Channels</span>
-                <IconButton label={`Create a channel in ${activeTeam.name}`} size="sm" onClick={openCreateChannel}>
-                  <Plus size={16} />
-                </IconButton>
-              </div>
-              <div className="channel-list" role="list" aria-label={`Channels in ${activeTeam.name}`}>
-                {visibleChannels.length === 0 && (
-                  <p className="rail-empty">No channels yet. Use + to make one.</p>
-                )}
-                {visibleChannels.map((channel) => {
-                  const count = unread[channel.id] || 0;
-                  return (
-                    <button
-                      key={channel.id}
-                      type="button"
-                      role="listitem"
-                      className={cx('channel-item', channel.id === activeChannelId && 'is-active')}
-                      onClick={() => navigate(`/app/channels/${channel.id}`)}
-                      title={channel.name}
-                      aria-label={channel.name}
-                    >
-                      <span className="channel-item-icon">
-                        {channel.visibility === 'private' ? <Lock size={15} aria-hidden="true" /> : <Hash size={16} aria-hidden="true" />}
-                      </span>
-                      <span className="channel-item-name">{channel.name}</span>
-                      {channel.muted && <BellOff size={13} className="channel-item-muted" aria-label="Muted" />}
-                      {count > 0 && <span className="unread-badge" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {hiddenChannels.length > 0 && (
-                <div className="rail-hidden">
-                  <button
-                    type="button"
-                    className="rail-hidden-toggle"
-                    onClick={() => setHiddenOpen((value) => !value)}
-                    aria-expanded={hiddenOpen}
-                  >
-                    <EyeOff size={14} aria-hidden="true" />
-                    <span>Hidden channels</span>
-                    <span className="rail-hidden-count">{hiddenChannels.length}</span>
-                    <ChevronRight size={14} className={cx('rail-hidden-chevron', hiddenOpen && 'is-open')} aria-hidden="true" />
-                  </button>
-                  {hiddenOpen && (
-                    <div className="rail-hidden-list">
-                      {hiddenChannels.map((channel) => (
-                        <div key={channel.id} className="rail-hidden-row">
-                          <button type="button" className="rail-hidden-name" onClick={() => navigate(`/app/channels/${channel.id}`)}>
-                            {channel.visibility === 'private' ? <Lock size={13} aria-hidden="true" /> : <Hash size={14} aria-hidden="true" />}
-                            <span>{channel.name}</span>
-                          </button>
-                          <button type="button" className="rail-show-btn" onClick={() => showChannel(channel.id)} title={`Show ${channel.name} in the sidebar`}>
-                            <Eye size={14} aria-hidden="true" /> Show
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="rail-empty-block">
-              <Hash size={18} aria-hidden="true" />
-              <p>Channels appear here after you create or join a team.</p>
-            </div>
-          )}
+          <TeamsSidebar
+            teams={teams}
+            activeTeam={activeTeam}
+            activeChannelId={activeChannelId}
+            unread={unread}
+            refreshBoot={refreshBoot}
+            onCreateTeam={openCreateTeam}
+            onCreateChannel={(teamId) => { setCreateChannelTeamId(teamId); setCreateChannelOpen(true); setCreateChannelOrigin(null); }}
+          />
         </div>
 
         <div className="rail-bottom">
@@ -875,7 +815,7 @@ export default function Workspace() {
         open={createChannelOpen}
         onClose={() => setCreateChannelOpen(false)}
         onCreated={handleChannelCreated}
-        initialTeamId={activeTeam?.id || ''}
+        initialTeamId={createChannelTeamId || activeTeam?.id || ''}
         origin={createChannelOrigin}
       />
     </div>

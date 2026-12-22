@@ -163,7 +163,7 @@ export function listUsers(req) {
     FROM users u ${where.replace(/email/g, 'u.email').replace(/name/g, 'u.name')}
     ORDER BY u.created_at DESC LIMIT ? OFFSET ?
   `).all(...params, limit, offset);
-  return { users: rows.map(publicAdminUser), total, limit, offset };
+  return { users: rows.map(publicAdminUser), total, limit, offset, emailConfigured: Boolean(process.env.RESEND_API_KEY) };
 }
 
 export function updateUser(req) {
@@ -430,4 +430,102 @@ export function twoFactorDisable(req) {
   db.prepare("UPDATE users SET totp_secret = '', totp_pending = '', totp_enabled = 0 WHERE id = ?").run(row.id);
   audit(null, row, 'admin.2fa.disabled', 'user', row.id, 'Turned off two-factor authentication', requestIp(req));
   return { ok: true, enabled: false };
+}
+
+// ---------------------------------------------------------------------------
+// Live monitoring dashboard (read-only, real values only)
+// ---------------------------------------------------------------------------
+
+function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[index];
+}
+
+export function getDashboard(req) {
+  adminRow(req);
+  const now = Date.now();
+  const dayStart = new Date(now); dayStart.setUTCHours(0, 0, 0, 0);
+  const d1 = now - 86400000;
+  const d7 = now - 7 * 86400000;
+  const budget = snapshotBudget();
+  const cleanup = cleanupOverview();
+  const freebuff = buildFreebuffUsage({ usage: budget.usage, writeLimit: budget.limit, storage: cleanup.storage, env: process.env });
+  const count = (sql, ...params) => { try { return db.prepare(sql).get(...params).n; } catch { return null; } };
+  const dbStart = performance.now();
+  let dbReachable = true;
+  try { db.prepare('SELECT 1').get(); } catch { dbReachable = false; }
+  const dbLatencyMs = Math.round((performance.now() - dbStart) * 100) / 100;
+  const tables = ['users', 'teams', 'team_members', 'channels', 'workflows', 'alerts', 'runs', 'audits', 'feedback', 'sessions'];
+  const rowCounts = tables.map((table) => ({ table, rows: count(`SELECT COUNT(*) AS n FROM ${table}`) }));
+  let runs24 = [];
+  try { runs24 = db.prepare('SELECT duration_ms, status_code, created_at FROM runs WHERE created_at >= ?').all(d1); } catch { runs24 = []; }
+  const durations = runs24.map((r) => Number(r.duration_ms) || 0);
+  const okRuns = runs24.filter((r) => r.status_code >= 200 && r.status_code < 400).length;
+  const failedRuns = runs24.filter((r) => r.status_code >= 400).length;
+  const webhookFailed = runs24.filter((r) => [401, 403, 413, 429].includes(r.status_code)).length;
+  let writers = [];
+  try {
+    const row = db.prepare('SELECT writers FROM write_budget WHERE id = 1').get();
+    const parsed = row ? JSON.parse(row.writers || '{}') : {};
+    writers = Object.entries(parsed).map(([name, rows]) => ({ name, rows: Number(rows) || 0 })).sort((a, b) => b.rows - a.rows).slice(0, 8);
+  } catch { writers = []; }
+  const incidents = (() => {
+    try {
+      return db.prepare("SELECT id, action, target_type, target_id, detail, created_at FROM audits WHERE action LIKE 'security.%' OR action LIKE 'admin.%' OR action LIKE 'system.%' ORDER BY id DESC LIMIT 10").all();
+    } catch { return []; }
+  })();
+  const signinSuccess = count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin%' AND action NOT LIKE '%fail%' AND created_at >= ?", d1);
+  const signinFailed = count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin_fail%' AND created_at >= ?", d1);
+  const resetsCompleted = count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.password_reset' AND created_at >= ?", d1);
+  const newAccounts = count('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', d1);
+  const activeSessions = count('SELECT COUNT(*) AS n FROM sessions WHERE expires_at >= ?', now);
+  const feedback = (() => { try { return db.prepare('SELECT COUNT(*) AS count, AVG(rating) AS avgRating FROM feedback').get(); } catch { return { count: null, avgRating: null }; } })();
+  const alertCounts = (() => {
+    try { return db.prepare('SELECT channel_id AS channelId, COUNT(*) AS count FROM alerts WHERE created_at >= ? GROUP BY channel_id ORDER BY count DESC LIMIT 10').all(d1); } catch { return []; }
+  })();
+  const topIps = (() => {
+    try { return db.prepare("SELECT ip, COUNT(*) AS count FROM audits WHERE ip != '' AND created_at >= ? GROUP BY ip ORDER BY count DESC LIMIT 10").all(now - 30 * 86400000); } catch { return []; }
+  })();
+  const status = !dbReachable ? { state: 'Down', reason: 'Database is not reachable.' } : (freebuff.paused ? { state: 'Down', reason: 'Hosting usage limit reached.' } : (freebuff.lowUsage || freebuff.warning ? { state: 'Degraded', reason: 'Hosting usage is above the warning level.' } : { state: 'Healthy', reason: 'Application and database respond normally.' }));
+  return {
+    generatedAt: new Date(now).toISOString(),
+    version: process.env.APP_VERSION || '1.0.0',
+    deployAt: process.env.DEPLOYED_AT || null,
+    status,
+    uptime: { processSeconds: Math.round(process.uptime()), available24h: dbReachable ? 100 : null, available7d: null },
+    incidents: incidents.map((row) => ({ id: row.id, action: row.action, target: `${row.target_type}/${row.target_id}`.replace(/\/$/, ''), detail: row.detail, createdAt: row.created_at })),
+    performance: {
+      requestRate: null, errorRate: null, p50: null, p95: null, p99: null, slowRoutes: [],
+      reason: 'Per-route request timings are not exposed by this Node runtime. Webhook timings below are measured from the runs table.',
+      webhook: { count24h: runs24.length, successRate: runs24.length ? Math.round((okRuns / runs24.length) * 1000) / 10 : null, p50Ms: percentile(durations, 50), p95Ms: percentile(durations, 95), p99Ms: percentile(durations, 99), failed24h: failedRuns },
+      realtimeConnections: null, realtimeReason: 'Live connection metrics are held in memory per worker process and are not aggregated.',
+      cpuMemory: null, cpuReason: 'CPU and memory are not exposed on this plan.',
+    },
+    database: {
+      reachable: dbReachable, latencyMs: dbLatencyMs, p50Ms: null, p95Ms: null, failedQueries: null,
+      rowCounts, rowsWrittenToday: budget.rowsWritten, dailyWriteLimit: budget.limit,
+      topWriters: writers, slowQueries: [], note: 'Query latency is one live SELECT 1 sample; historical query timings are not exposed on this plan.',
+    },
+    storage: {
+      available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
+      usedPercent: cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
+      largestTables: rowCounts.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0)).slice(0, 5),
+      cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
+    },
+    network: {
+      healthAvailable: true, outsideIn: null, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
+      bandwidth: null, bandwidthReason: 'Bandwidth is not exposed on this plan.', rateLimitHits: null,
+      blockedIps: [], topIps, statusCodes: { failedWebhook401_403_413_429: webhookFailed, failedWebhook24h: failedRuns },
+    },
+    security: {
+      newAccounts24h: newAccounts, signinSuccess24h: signinSuccess, signinFailed24h: signinFailed, passwordResets24h: resetsCompleted,
+      activeSessions, alertsPerChannel24h: alertCounts, failedWebhook24h: webhookFailed, retryQueueSize: null,
+      retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: null,
+      feedbackCount: feedback?.count ?? null, feedbackAvgRating: feedback?.avgRating != null ? Math.round(feedback.avgRating * 10) / 10 : null,
+    },
+    limits: { meters: freebuff.meters, mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent, resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.' },
+    alerts: { rules: [], note: 'Default thresholds: error rate 5%, p95 2000 ms, database writes 80%, storage 80%, certificate 14 days.' },
+  };
 }

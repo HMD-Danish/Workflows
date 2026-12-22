@@ -55,3 +55,10 @@ Before a bulk alert delete, a compact JSON export of deleted alert summaries (`t
 `node tests/cleanup-test.mjs` covers every cleanable and protected table, dry run, real run, newest-200 alerts per channel, 24-hour exception, export, logs, system-health summary, kill switch, settings validation, write budget stop, next-day continuation, and concurrent webhooks plus cleanup. `node tests/db-writes-test.mjs` covers the write budget, 70/90% modes and webhook `503 + Retry-After`.
 
 Limitations: cleanup runs against local SQLite in tests; the Worker/D1 engine mirrors it and is bundled with `npm run build:sites`, but live D1 execution is blocked while the Freebuff hosting allowance is paused.
+
+
+## Reset tokens and retention (22 December 2026)
+
+- `password_reset_tokens` rows are single-use and expire after 30 minutes; requesting a new link invalidates older tokens for the same user.
+- `auth_rate` rows track per-IP and per-email forgot-password limits (5 per hour). They contain no passwords or token values.
+- Cleanup settings and the kill switch are unchanged; use Admin > System > Retention and cleanup for dry run and manual run. The new monitoring dashboard reads cleanup status but does not change it.

@@ -197,8 +197,8 @@ async function main() {
   }
   {
     const r = await member.post('/api/channels', { teamId, name: 'member-channel', visibility: 'public' });
-    check('Member can create a channel', 'HTTP 201', `HTTP ${r.status}`, r.status === 201);
-    if (r.json?.channel?.id) await owner.delete(`/api/channels/${r.json.channel.id}`);
+    check('Member cannot create a channel', 'HTTP 403', `HTTP ${r.status}`, r.status === 403);
+    check('Member create channel error is friendly', 'Owner/admin message', `${r.json?.error}`, /Owner/i.test(r.json?.error || ''));
   }
   {
     const r = await member.post('/api/workflows', { teamId, channelId });

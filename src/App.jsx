@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './lib/auth.jsx';
 import { Button, Logo, LogoMark, Spinner } from './components/ui.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import ResetPasswordPage from './pages/ResetPasswordPage.jsx';
 import JoinPage from './pages/JoinPage.jsx';
 import Workspace from './pages/Workspace.jsx';
 
@@ -61,6 +62,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/join/:token" element={<JoinPage />} />
       <Route path="/app/*" element={<RequireAuth><Workspace /></RequireAuth>} />
       <Route path="*" element={<RootRedirect />} />

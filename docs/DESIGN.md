@@ -164,3 +164,13 @@ The compact card rules in `cards.css` are scoped to `.alert-card` and override t
 - Menus and dialogs close on Escape and on backdrop click; focus is moved to errors and inputs where useful.
 - `aria-pressed` marks active React buttons; `aria-expanded` marks open Reply buttons; the "New alerts" pill is a normal button.
 - Reduced motion is respected everywhere.
+
+
+## Apple HIG foundations and layout update (22 December 2026)
+
+- **Icon set:** Lucide (`lucide-react`), ISC licence, free for commercial use. Lucide is chosen because it is a single consistent 24 px grid outline family with configurable stroke, it maps cleanly to the Apple symbol names used for actions, and it is already bundled. Sizes are 16, 20 and 24 px with one stroke value.
+- **Colour tokens:** `src/styles/base.css` defines light and dark semantic tokens (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`, `--glass`, `--stroke-2`, accent and status colours). Light uses `#F5F5F7` and white; dark uses `#000000`, `#1C1C1E` and layered elevated surfaces. Status colours brighten in dark mode.
+- **System dark mode:** `ThemeProvider` listens to `prefers-color-scheme` live. There is no saved theme preference and `ThemeToggle` renders nothing. The `meta[name=theme-color]` value follows the active mode.
+- **Accessibility:** `prefers-contrast: more` strengthens text, borders and status colours for light and dark separately. `prefers-reduced-transparency: reduce` replaces glass blur with solid elevated surfaces. Reduced-motion rules disable spring and shrink animations (the test-alert panel fades only).
+- **Layout:** More section at the bottom of the rail/drawer; login ends with the sign-in card and video; alert cards use a roomy 16–20 px padded layout with two-column facts and full-width long values; Send test alert success panel closes after about 1.2 s, pauses on hover/focus, and stays open with a red failed step and Retry on error.
+- **Teams list:** `src/components/TeamsSidebar.jsx` provides team rows with hover "..." menus, indented channels, unread bold, private lock, "See all channels", spring expand/collapse and remembered open state.

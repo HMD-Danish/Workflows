@@ -1,0 +1,244 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, AlertTriangle, Database, Download, Gauge, Globe, HardDrive, Pause, Play, RefreshCw, Shield } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { useToast } from '../lib/context.jsx';
+import { Button, Spinner } from './ui.jsx';
+
+const TABS = [
+  ['overview', 'Overview', Activity],
+  ['performance', 'Performance', Gauge],
+  ['database', 'Database', Database],
+  ['storage', 'Storage', HardDrive],
+  ['network', 'Network', Globe],
+  ['security', 'Security', Shield],
+  ['limits', 'Limits', Gauge],
+  ['alerts', 'Alerts', AlertTriangle],
+];
+
+function bytes(value) {
+  if (value == null) return 'Not available';
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+function num(value, suffix = '') { return value == null ? 'Not available on this plan' : `${value}${suffix}`; }
+function time(value) { return value ? new Date(Number(value)).toLocaleString() : 'Not available'; }
+
+function Card({ title, value, sub, unavailable, children }) {
+  return (
+    <div className="glass admin-metric-card">
+      <p className="admin-metric-title">{title}</p>
+      {unavailable ? (
+        <p className="admin-metric-unavailable">Not available on this plan{typeof unavailable === 'string' ? ` — ${unavailable}` : ''}</p>
+      ) : (
+        <p className="admin-metric-value">{value}</p>
+      )}
+      {sub && <p className="admin-metric-sub">{sub}</p>}
+      {children}
+    </div>
+  );
+}
+
+export default function AdminDashboard() {
+  const { toast } = useToast();
+  const [tab, setTab] = useState('overview');
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [health, setHealth] = useState(null);
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const next = await api('/admin/dashboard');
+      setData(next);
+      setUpdatedAt(new Date());
+      setError('');
+    } catch (failure) {
+      setError(failure?.message || 'Could not load the dashboard.');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const onVis = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+  useEffect(() => {
+    if (paused || !visible) return undefined;
+    const timer = window.setInterval(() => load(true), 30000);
+    return () => window.clearInterval(timer);
+  }, [paused, visible, load]);
+
+  const runHealthCheck = async () => {
+    setChecking(true);
+    try {
+      const response = await fetch('/api/health', { headers: { Accept: 'application/json' } });
+      const json = await response.json().catch(() => ({}));
+      setHealth({ status: response.status, ...json, checkedAt: new Date().toISOString() });
+      toast(response.ok ? 'Health check passed.' : 'Health check failed.', response.ok ? 'success' : 'error');
+    } catch (failure) { toast(failure?.message || 'Health check failed.', 'error'); }
+    finally { setChecking(false); }
+  };
+  const exportReport = () => {
+    if (!data) return;
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = `flowteams-monitoring-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+    link.click(); URL.revokeObjectURL(url);
+  };
+
+  const p = data?.performance; const db = data?.database; const st = data?.storage; const n = data?.network; const s = data?.security;
+  const statusClass = data?.status?.state === 'Healthy' ? 'is-ok' : data?.status?.state === 'Degraded' ? 'is-warn' : 'is-bad';
+
+  return (
+    <section className="admin-dashboard" aria-labelledby="admin-dashboard-title">
+      <div className="admin-dashboard-head">
+        <div>
+          <h2 id="admin-dashboard-title" className="admin-section-title">Live monitoring</h2>
+          <p className="admin-section-sub">Real measurements only. Read-only view, refreshed every 30 seconds while visible; no database writes.</p>
+        </div>
+        <div className="admin-dashboard-actions">
+          <span className="admin-last-updated">{updatedAt ? `Last updated ${updatedAt.toLocaleTimeString()}` : 'Loading…'}</span>
+          <Button variant="secondary" icon={paused ? Play : Pause} onClick={() => setPaused((v) => !v)}>{paused ? 'Resume' : 'Pause'}</Button>
+          <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => load()}>Refresh</Button>
+        </div>
+      </div>
+      <div className="admin-dash-tabs" role="tablist" aria-label="Monitoring sections">
+        {TABS.map(([key, label, Icon]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" /> {label}</button>
+        ))}
+      </div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {loading && !data && <div className="admin-dash-empty"><Spinner size={18} /> Loading live measurements…</div>}
+      {data && (
+        <div className="admin-dash-panel" role="tabpanel">
+          {tab === 'overview' && (
+            <>
+              <div className={`admin-status-banner ${statusClass}`} role="status">
+                <span className="status-dot" aria-hidden="true" />
+                <div><strong>{data.status.state}</strong><p>{data.status.reason}</p></div>
+              </div>
+              <div className="admin-metric-grid">
+                <Card title="Uptime (process)" value={num(data.uptime.processSeconds, ' s')} sub="Database available 24h: 100% while this process can reach it." />
+                <Card title="Version" value={data.version} sub={data.deployAt ? `Deployed ${time(data.deployAt)}` : 'Last deploy time is not exposed on this plan.'} />
+                <Card title="Webhook success 24h" value={num(p.webhook.successRate, '%')} sub={`${p.webhook.count24h} run(s), ${p.webhook.failed24h} failed`} />
+                <Card title="Active sessions" value={num(s.activeSessions)} />
+                <Card title="Rows written today" value={`${db.rowsWrittenToday} / ${db.dailyWriteLimit}`} sub="Resets at 00:00 UTC." />
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Last 10 incidents</h3>
+                {data.incidents.length === 0 ? <p className="admin-dash-empty">No incidents recorded in the audit log.</p> : (
+                  <ul className="admin-incident-list">{data.incidents.map((item) => <li key={item.id}><strong>{item.action}</strong><span>{item.target}</span><small>{time(item.createdAt)} · {item.detail}</small></li>)}</ul>
+                )}
+              </div>
+            </>
+          )}
+          {tab === 'performance' && (
+            <div className="admin-metric-grid">
+              <Card title="Request rate" unavailable={p.reason} />
+              <Card title="Error rate (4xx/5xx)" unavailable={p.reason} />
+              <Card title="Response time p50 / p95 / p99" unavailable={p.reason} />
+              <Card title="Slowest routes" unavailable={p.reason} />
+              <Card title="Webhook delivery time" value={`p50 ${num(p.webhook.p50Ms, ' ms')} · p95 ${num(p.webhook.p95Ms, ' ms')} · p99 ${num(p.webhook.p99Ms, ' ms')}`} sub={`Success rate ${num(p.webhook.successRate, '%')} over ${p.webhook.count24h} run(s) in 24h.`} />
+              <Card title="Live-update connections" unavailable={p.realtimeReason} />
+              <Card title="CPU and memory" unavailable={p.cpuReason} />
+            </div>
+          )}
+          {tab === 'database' && (
+            <>
+              <div className="admin-metric-grid">
+                <Card title="Reachable" value={db.reachable ? 'Yes' : 'No'} sub="Live SELECT 1 check on every dashboard load." />
+                <Card title="Query latency (live sample)" value={num(db.latencyMs, ' ms')} sub={db.note} />
+                <Card title="Rows written today" value={`${db.rowsWrittenToday} / ${db.dailyWriteLimit}`} sub="Daily write limit shared by the app." />
+                <Card title="Failed queries" unavailable="Historical failed-query counts are not exposed on this plan." />
+                <Card title="Growth projection" unavailable="A reliable days-left estimate needs a full daily history, which is not retained on this plan." />
+              </div>
+              <div className="admin-dash-split">
+                <div className="admin-dash-block glass"><h3>Table row counts</h3><ul className="admin-kv-list">{db.rowCounts.map((row) => <li key={row.table}><span>{row.table}</span><strong>{row.rows == null ? 'Not available' : row.rows.toLocaleString()}</strong></li>)}</ul></div>
+                <div className="admin-dash-block glass"><h3>Top writing routes and jobs today</h3>{db.topWriters.length === 0 ? <p className="admin-dash-empty">No writers recorded today yet.</p> : <ul className="admin-kv-list">{db.topWriters.map((row) => <li key={row.name}><span>{row.name}</span><strong>{row.rows}</strong></li>)}</ul>}</div>
+              </div>
+            </>
+          )}
+          {tab === 'storage' && (
+            <>
+              <div className="admin-metric-grid">
+                <Card title="Database size" unavailable={st.reason || 'Storage size is not reported by this runtime.'} />
+                <Card title="File or asset storage" unavailable={st.reason || 'Not available on this plan.'} />
+                <Card title="Cleanup kill switch" value={st.cleanup.killSwitchOn ? 'On (cleanup enabled)' : 'Off (cleanup paused)'} sub="Change it in Retention and cleanup below." />
+                <Card title="Last cleanup" value={st.cleanup.lastRun ? time(st.cleanup.lastRun.ranAt) : 'No run yet'} sub={st.cleanup.lastRun ? `${st.cleanup.lastRun.rowsDeleted} row(s) removed, ${st.cleanup.lastRun.status}` : 'Next run is scheduled in the cleanup panel below.'} />
+              </div>
+              <div className="admin-dash-block glass"><h3>Largest tables by rows</h3><ul className="admin-kv-list">{st.largestTables.map((row) => <li key={row.table}><span>{row.table}</span><strong>{row.rows == null ? 'Not available' : row.rows.toLocaleString()}</strong></li>)}</ul></div>
+            </>
+          )}
+          {tab === 'network' && (
+            <div className="admin-metric-grid">
+              <Card title="Webhook endpoint" value="Available" sub={`${n.statusCodes.failedWebhook24h} failed run(s) in 24h.`} />
+              <Card title="Outside-in checks" unavailable="Not stored on this plan. Use an external uptime monitor to ping /api/health." />
+              <Card title="TLS certificate expiry" unavailable={n.tlsReason} />
+              <Card title="Blocked IPs" value={n.blockedIps.length ? n.blockedIps.join(', ') : 'None recorded'} sub="Kept in security-alerts and audits for 30 days." />
+              <Card title="Failed webhook statuses (401/403/413/429)" value={num(n.statusCodes.failedWebhook401_403_413_429)} />
+              <Card title="Rate-limit hits" unavailable="Rate-limit counters are kept in memory per instance and are not aggregated." />
+              <Card title="Bandwidth" unavailable={n.bandwidthReason} />
+              <Card title="Top requesting IPs (30 days)" value="">
+                {n.topIps.length === 0 ? <p className="admin-metric-unavailable">No recorded IPs yet.</p> : <ul className="admin-kv-list">{n.topIps.map((row) => <li key={row.ip}><span>{row.ip}</span><strong>{row.count}</strong></li>)}</ul>}
+              </Card>
+            </div>
+          )}
+          {tab === 'security' && (
+            <>
+              <div className="admin-metric-grid">
+                <Card title="New accounts (24h)" value={num(s.newAccounts24h)} />
+                <Card title="Sign-in successes / failures (24h)" value={`${num(s.signinSuccess24h)} / ${num(s.signinFailed24h)}`} />
+                <Card title="Password resets (24h)" value={num(s.passwordResets24h)} />
+                <Card title="Active sessions" value={num(s.activeSessions)} />
+                <Card title="Failed webhook attempts (24h)" value={num(s.failedWebhook24h)} sub="Counts 401, 403, 413 and 429 webhook responses." />
+                <Card title="Retry queue" unavailable={s.retryReason} />
+                <Card title="Notification delivery per destination" unavailable="Per-destination delivery metrics are not stored on this plan." />
+                <Card title="Feedback" value={s.feedbackCount == null ? 'Not available' : `${s.feedbackCount} response(s)`} sub={s.feedbackAvgRating == null ? 'No ratings yet.' : `Average rating ${s.feedbackAvgRating} / 5.`} />
+              </div>
+              <div className="admin-dash-block glass"><h3>Alerts per channel (24h)</h3>{s.alertsPerChannel24h.length === 0 ? <p className="admin-dash-empty">No alerts in the last 24 hours.</p> : <ul className="admin-kv-list">{s.alertsPerChannel24h.map((row) => <li key={row.channelId}><span>{row.channelId}</span><strong>{row.count}</strong></li>)}</ul>}</div>
+            </>
+          )}
+          {tab === 'limits' && (
+            <>
+              <p className="admin-section-sub">{data.limits.resetNote} Warning at 70%, low-usage mode at 90%.</p>
+              <div className="admin-metric-grid">
+                {data.limits.meters.map((meter) => (
+                  <Card key={meter.id} title={meter.label} value={meter.limit == null ? 'Unlimited' : `${meter.value} / ${meter.limit}${meter.unit === 'bytes' ? ` (${bytes(meter.limit)})` : meter.unit === 'seconds' ? ' s' : ''}`} sub={meter.note || (meter.percent != null ? `${meter.percent}% used` : '')}>
+                    <div className="admin-meter-track" aria-hidden="true"><span style={{ width: `${Math.min(100, meter.percent || 0)}%` }} className={meter.percent >= 90 ? 'is-bad' : meter.percent >= 70 ? 'is-warn' : ''} /></div>
+                  </Card>
+                ))}
+              </div>
+            </>
+          )}
+          {tab === 'alerts' && (
+            <>
+              <div className="admin-dash-block glass">
+                <h3>Default alert thresholds</h3>
+                <p className="admin-section-sub">{data.alerts.note}</p>
+                <p className="admin-section-sub">Alert-rule editing, grouped incidents and RECOVERY posting are not enabled in this build yet; thresholds above are the documented defaults.</p>
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Tools</h3>
+                <div className="admin-tool-row">
+                  <Button variant="secondary" icon={Activity} loading={checking} onClick={runHealthCheck}>Run health check now</Button>
+                  <Button variant="secondary" icon={Download} onClick={exportReport}>Export report (JSON)</Button>
+                </div>
+                {health && <p className="admin-section-sub" role="status">Health check: HTTP {health.status} · database {health.db} · version {health.version} · {new Date(health.checkedAt).toLocaleTimeString()}. This check writes nothing.</p>}
+                <p className="admin-section-sub">Clear test data and cleanup dry run are available in the Retention and cleanup section below.</p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

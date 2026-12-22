@@ -10,21 +10,13 @@ function normalizeTheme(value) {
   return THEME_PREFS.includes(value) ? value : 'auto';
 }
 
-function initialTheme() {
-  try {
-    const saved = localStorage.getItem('ft:theme');
-    if (THEME_PREFS.includes(saved)) return saved;
-  } catch { /* storage can be blocked */ }
-  return 'auto';
-}
-
 function systemTheme() {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
   return 'light';
 }
 
 export function ThemeProvider({ children }) {
-  const [themePref, setThemePrefState] = useState(initialTheme);
+  const themePref = 'auto';
   const [system, setSystem] = useState(systemTheme);
 
   useEffect(() => {
@@ -36,7 +28,7 @@ export function ThemeProvider({ children }) {
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
-  const mode = themePref === 'auto' ? system : themePref;
+  const mode = system;
 
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
@@ -44,14 +36,12 @@ export function ThemeProvider({ children }) {
     document.documentElement.style.colorScheme = mode;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', mode === 'dark' ? '#0B0F12' : '#F5F5F7');
-    try { localStorage.setItem('ft:theme', themePref); } catch { /* ignore */ }
+
   }, [mode, themePref]);
 
-  const setThemePref = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
-  const setMode = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
-  const toggleTheme = useCallback(() => {
-    setThemePrefState((current) => (current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto'));
-  }, []);
+  const setThemePref = useCallback(() => {}, []);
+  const setMode = useCallback(() => {}, []);
+  const toggleTheme = useCallback(() => {}, []);
   const value = useMemo(() => ({
     mode, themePref, setThemePref, setMode, toggleTheme,
   }), [mode, themePref, setThemePref, setMode, toggleTheme]);

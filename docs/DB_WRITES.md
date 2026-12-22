@@ -253,3 +253,11 @@ Changes made without upgrading or bypassing limits:
 - Cleanup: safe automatic cleanup is enabled with dry-run preview, kill switch, 5% write budget, 200-row batches, compact deleted-alert exports and audit/run logs. See `docs/CLEANUP.md`.
 
 Live tests, production cleanup of test rows and before/after usage measurements remain blocked until the site serves requests again and the dashboard is reachable.
+
+
+## Monitoring and reset additions (22 December 2026)
+
+- The Admin > System monitoring endpoint and dashboard refresh make **no database writes**. `GET /api/health` writes nothing.
+- Password reset writes only on meaningful events: one rate row/token row when a reset is requested, deletion of older tokens, one token consumption update on reset, audit rows for requested/completed/admin-link, and security-alert delivery when a workflow is active. Tokens are stored as SHA-256 hashes only.
+- Team/channel changes write only when the user saves: team create with members, team patch, channel create/patch/archive/delete, and channel notification preference updates.
+- The monitoring dashboard is read-only and is not cached in the database.

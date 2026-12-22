@@ -161,6 +161,22 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS auth_rate (
+  key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL,
+  requested_ip TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS feedback (
   id TEXT PRIMARY KEY,
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
@@ -268,6 +284,12 @@ ensureColumn('users', 'totp_secret', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'totp_pending', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('sessions', 'role', "TEXT NOT NULL DEFAULT 'user'");
+ensureColumn('teams', 'description', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('teams', 'privacy', "TEXT NOT NULL DEFAULT 'private'");
+ensureColumn('teams', 'avatar_color', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('channels', 'post_permission', "TEXT NOT NULL DEFAULT 'everyone'");
+ensureColumn('channels', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('channel_prefs', 'notification_level', "TEXT NOT NULL DEFAULT 'all'");
 
 function getOrCreateConfig(key, makeValue) {
   const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(key);

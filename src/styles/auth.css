@@ -842,3 +842,22 @@
   }
 
 }
+
+/* Forgot password + reset page */
+.forgot-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+.forgot-link { font-size: 0.84rem; color: var(--accent, #0071e3); min-height: 44px; padding: 0 4px; }
+.hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.forgot-sent, .team-success { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 8px 0 4px; }
+.forgot-check, .reset-success-check { width: 58px; height: 58px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: #34c759; box-shadow: 0 8px 24px rgba(52, 199, 89, 0.35); animation: ret-check-pop 0.55s cubic-bezier(0.22, 1.7, 0.36, 1) both; }
+.reset-card { max-width: 460px; }
+.reset-page { min-height: 100dvh; }
+.reset-success { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.reset-signin { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; text-decoration: none; width: 100%; margin-top: 8px; }
+.strength-meter { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.78rem; color: var(--text-2); }
+.strength-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: 1; max-width: 180px; }
+.strength-bars i { height: 5px; border-radius: 999px; background: var(--glass-line, rgba(128, 128, 128, 0.25)); transition: background 0.25s ease; }
+.strength-meter.is-weak .strength-bars i.is-on { background: #ff3b30; }
+.strength-meter.is-fair .strength-bars i.is-on { background: #ff9f0a; }
+.strength-meter.is-strong .strength-bars i.is-on { background: #34c759; }
+.team-success-link, .admin-reset-link { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+@media (prefers-reduced-motion: reduce) { .forgot-check, .reset-success-check { animation: none; } }

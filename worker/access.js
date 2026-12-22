@@ -56,7 +56,7 @@ export async function alertAccess(env, userId, alertId) {
 export async function visibleChannelsForUser(env, userId) {
   return many(env, `
     SELECT c.*, t.name AS team_name, tm.role AS team_role,
-      COALESCE(cp.muted, 0) AS muted, COALESCE(cp.hidden, 0) AS hidden
+      COALESCE(cp.muted, 0) AS muted, COALESCE(cp.hidden, 0) AS hidden, COALESCE(cp.notification_level, 'all') AS notification_level
     FROM channels c
     JOIN team_members tm ON tm.team_id = c.team_id AND tm.user_id = ?
     JOIN teams t ON t.id = c.team_id

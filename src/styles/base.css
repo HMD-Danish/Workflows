@@ -1712,3 +1712,38 @@ a {
     transition: none !important;
   }
 }
+
+/* Accessibility: higher contrast and reduced transparency */
+@media (prefers-contrast: more) {
+  :root {
+    --text-2: #3a3a3c;
+    --text-3: #4a4a4c;
+    --stroke: rgba(0, 0, 0, 0.42);
+    --stroke-2: rgba(0, 0, 0, 0.34);
+    --glass: #ffffff;
+    --glass-strong: #ffffff;
+    --teal-deep: #004a99;
+    --green-text: #0b5d22;
+    --amber-text: #7a3600;
+    --red-text: #a0000f;
+  }
+  [data-theme="dark"] {
+    --text-2: #d1d1d6;
+    --text-3: #c7c7cc;
+    --stroke: rgba(255, 255, 255, 0.62);
+    --stroke-2: rgba(255, 255, 255, 0.5);
+    --glass: #1c1c1e;
+    --glass-strong: #1c1c1e;
+    --teal-deep: #8fc7ff;
+    --green-text: #6ff08e;
+    --amber-text: #ffd27a;
+    --red-text: #ff9b94;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-strong, dialog, .modal-panel, .admin-sheet, .pop-menu {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--surface) !important;
+  }
+}

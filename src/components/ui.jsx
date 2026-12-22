@@ -71,11 +71,11 @@ export function IconButton({ label, children, className = '', variant = 'ghost',
   );
 }
 
-export function Avatar({ name, size = 'md', className = '' }) {
+export function Avatar({ name, size = 'md', className = '', color = '' }) {
   return (
     <span
       className={cx('avatar', `avatar-${size}`, className)}
-      style={{ '--avatar-h': `${hueForName(name)}deg` }}
+      style={{ '--avatar-h': `${hueForName(name)}deg`, ...(color ? { background: color, color: '#fff' } : {}) }}
       aria-hidden="true"
     >
       {initials(name)}
@@ -114,19 +114,9 @@ export function RunSteps({ steps = [], className = '', label = 'Run steps' }) {
   );
 }
 
-export function ThemeToggle({ className = '' }) {
-  const { mode, themePref, toggleTheme } = useTheme();
-  const next = themePref === 'auto' ? 'light' : themePref === 'light' ? 'dark' : 'auto';
-  const prefLabel = themePref.charAt(0).toUpperCase() + themePref.slice(1);
-  return (
-    <IconButton
-      label={`Theme: ${prefLabel}. Switch to ${next}`}
-      className={cx('theme-toggle', className)}
-      onClick={toggleTheme}
-    >
-      {mode === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-    </IconButton>
-  );
+export function ThemeToggle() {
+  // Dark mode follows the system setting live; there is no app-specific theme switch.
+  return null;
 }
 
 export function Modal({

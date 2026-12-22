@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Bell, BellOff, BellRing, Code2, CornerDownRight, EyeOff, Hash, Link2, Lock,
-  MoreHorizontal, Send, Settings2, SmilePlus, Workflow as WorkflowIcon, X,
+  Archive, Bell, BellOff, BellRing, Code2, CornerDownRight, EyeOff, Hash, Link2, Lock,
+  MoreHorizontal, Send, Settings2, SmilePlus, Trash2, Workflow as WorkflowIcon, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
@@ -146,6 +146,8 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const [snippetsOrigin, setSnippetsOrigin] = useState(null);
   const [sendingTest, setSendingTest] = useState(false);
   const [testRun, setTestRun] = useState(null);
+  const [testClosing, setTestClosing] = useState(false);
+  const [testHover, setTestHover] = useState(false);
 
   const scrollRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -433,6 +435,24 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     const ok = await updatePrefs({ hidden: true }, 'Channel hidden. Find it under Hidden channels in the sidebar.');
     if (ok) navigate('/app/alerts', { replace: true });
   };
+  const archiveChannel = async () => {
+    try {
+      await api(`/channels/${channelId}`, { method: 'PATCH', body: { archived: !channel.archived } });
+      await refreshBoot({ silent: true });
+      toast(channel.archived ? 'Channel unarchived.' : 'Channel archived.', 'success');
+    } catch (failure) { toast(errorText(failure, 'Could not archive this channel.'), 'error'); }
+  };
+
+  const deleteChannel = async () => {
+    if (!window.confirm(`Delete #${channel.name} and its workflows and alerts? This cannot be undone.`)) return;
+    try {
+      await api(`/channels/${channelId}`, { method: 'DELETE' });
+      await refreshBoot({ silent: true });
+      toast(`#${channel.name} deleted.`, 'success');
+      navigate('/app/alerts', { replace: true });
+    } catch (failure) { toast(errorText(failure, 'Could not delete this channel.'), 'error'); }
+  };
+
 
   const openHub = (event) => {
     setHubOrigin(event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
@@ -458,6 +478,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       return;
     }
     setSendingTest(true);
+    setTestClosing(false);
     setTestRun({ phase: 'running', alert: false, error: '' });
     try {
       const result = await api(`/channels/${channelId}/test-alert`, { method: 'POST' });
@@ -472,6 +493,18 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       setSendingTest(false);
     }
   };
+
+  useEffect(() => {
+    if (!testRun || testRun.phase !== 'ok' || testHover) return undefined;
+    const delay = testHover ? 1000 : 1200;
+    const timer = window.setTimeout(() => {
+      setTestClosing(true);
+      window.setTimeout(() => { setTestRun(null); setTestClosing(false); }, 300);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [testRun, testHover]);
+
+  const closeTestRun = () => { setTestRun(null); setTestClosing(false); setTestHover(false); };
 
   const handleSubmitCard = useCallback(async (alertId, payload) => {
     try {
@@ -540,6 +573,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         </div>
       </header>
 
+      <div className="sr-only" aria-live="polite">{testRun?.phase === 'ok' ? 'Test alert delivered' : ''}</div>
       {testRun && !snippetsOpen && (() => {
         const running = testRun.phase === 'running';
         const ok = testRun.phase === 'ok';
@@ -558,17 +592,19 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
           },
         ];
         return (
-          <section className="run-report channel-test-report glass" role="status" aria-live="polite">
+          <section className={cx('run-report channel-test-report glass', testClosing && 'is-closing')} role="status" aria-live="polite" onMouseEnter={() => setTestHover(true)} onMouseLeave={() => setTestHover(false)} onFocusCapture={() => setTestHover(true)} onBlurCapture={() => setTestHover(false)}>
             <div className="run-report-head">
               <div>
                 <p className="run-report-title">Send test alert</p>
                 <p className="run-report-sub">Live results from the test request.</p>
               </div>
-              <IconButton label="Close test results" className="run-report-close" onClick={() => setTestRun(null)}>
+              <IconButton label="Close test results" className="run-report-close" onClick={closeTestRun}>
                 <X size={16} />
               </IconButton>
             </div>
             <RunSteps label="Test alert steps" steps={steps} />
+            {ok && <div className="run-drain" aria-hidden="true"><span /></div>}
+            {testRun.phase === 'error' && <div className="run-report-actions"><Button type="button" variant="secondary" onClick={handleSendTest}>Retry</Button></div>}
           </section>
         );
       })()}
@@ -653,14 +689,18 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
             <MenuItem icon={Settings2} onClick={(event) => { close(); setManageOrigin({ x: event.clientX, y: event.clientY }); setManageOpen(true); }}>Manage channel</MenuItem>
             <MenuItem icon={Link2} onClick={() => { close(); copyChannelLink(); }}>Copy link</MenuItem>
             <div className="menu-sep" role="separator" />
+            <MenuItem icon={Bell} disabled={prefsBusy} onClick={() => { close(); updatePrefs({ notificationLevel: 'all' }, 'Notifications set to All.'); }}>Notifications: All</MenuItem>
+            <MenuItem icon={BellRing} disabled={prefsBusy} onClick={() => { close(); updatePrefs({ notificationLevel: 'mentions' }, 'Notifications set to Mentions.'); }}>Notifications: Mentions</MenuItem>
             <MenuItem
               icon={channel.muted ? BellRing : BellOff}
               disabled={prefsBusy}
-              onClick={() => { close(); updatePrefs({ muted: !channel.muted }, channel.muted ? 'Channel unmuted.' : 'Channel muted. New alerts will not mark it unread.'); }}
+              onClick={() => { close(); updatePrefs({ notificationLevel: channel.muted ? 'all' : 'mute' }, channel.muted ? 'Channel unmuted.' : 'Channel muted. New alerts will not mark it unread.'); }}
             >
               {channel.muted ? 'Unmute' : 'Mute'}
             </MenuItem>
             <MenuItem icon={EyeOff} disabled={prefsBusy} onClick={() => { close(); hideChannel(); }}>Hide</MenuItem>
+            <MenuItem icon={Archive} onClick={() => { close(); archiveChannel(); }}>{channel.archived ? 'Unarchive' : 'Archive'}</MenuItem>
+            {channel.isManager && <MenuItem icon={Trash2} danger onClick={() => { close(); deleteChannel(); }}>Delete channel</MenuItem>}
           </>
         )}
       </PopMenu>

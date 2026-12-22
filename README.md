@@ -185,6 +185,15 @@ render.yaml             Render Blueprint (Node alternative)
 - [Security policy](SECURITY.md)
 - [Security review](docs/SECURITY_REVIEW.md)
 
+
+## 2026-12-22 update: design, accounts, teams and monitoring
+
+- **Design foundations:** one icon set (Lucide, ISC licence, commercial use allowed) in one shared module; Apple-style semantic colour tokens with separate light and dark palettes; dark mode follows the system live (the in-app Auto/Light/Dark switch is removed); `prefers-contrast: more` and `prefers-reduced-transparency: reduce` are supported.
+- **Layout:** the More section (Give feedback, LinkedIn, About me) sits at the bottom of the side menu and mobile drawer; login no longer shows the credits or LinkedIn/feedback buttons; the alert card uses the roomy two-column layout; Send test alert closes about 1.2 s after success, with a shrink animation, and stays open with Retry on failure.
+- **Accounts and teams:** Forgot password (`/reset-password`) with 30-minute single-use hashed tokens, rate limits, honeypot, session sign-out and Admin > Users > Create reset link fallback; Teams-style team/channel list, three-step Create team sheet, Create channel sheet with optional webhook workflow, team/channel menus, archived/private channels and backend permission checks. See [docs/MONITORING.md](docs/MONITORING.md) for Resend email setup.
+- **Admin > System:** new live monitoring dashboard with Overview, Performance, Database, Storage, Network, Security, Limits and Alerts tabs, real DB/hosting values, explicit "Not available on this plan" notes, 30-second refresh only while visible, Pause, health check and JSON export. Metrics the host does not expose are never invented.
+- **Added docs:** [Monitoring](docs/MONITORING.md).
+
 ## Known issues
 
 1. **Two live hosts serve different builds.** On 21 December 2026, `https://workflow.freebuff.site/` returned HTTP 200 with the older bundle (`assets/index-BiifC7sL.js`), no credits/feedback/admin code and no CSP/HSTS; its `POST /api/feedback` returns 401. `https://workflows.freebuff.site/` (the Freebuff Sites production URL in `site.json`) serves the current hardened build (`assets/index-BqtkU-Rg.js`) with all credits, feedback and admin features and security headers. Use `workflows.freebuff.site` and redirect or retire the legacy host (finding F1 in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md); audit details in [docs/AUDIT.md](docs/AUDIT.md)).

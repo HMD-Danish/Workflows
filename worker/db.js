@@ -23,6 +23,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    privacy TEXT NOT NULL DEFAULT 'private',
+    avatar_color TEXT NOT NULL DEFAULT '',
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL
   )`,
@@ -48,6 +51,8 @@ const SCHEMA = [
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+    post_permission TEXT NOT NULL DEFAULT 'everyone',
+    archived INTEGER NOT NULL DEFAULT 0,
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
@@ -63,6 +68,7 @@ const SCHEMA = [
     channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
     muted INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    notification_level TEXT NOT NULL DEFAULT 'all',
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, channel_id)
   )`,
@@ -345,7 +351,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-21-cleanup-v1';
+const SCHEMA_VERSION = '2026-12-22-reset-teams-v1';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -355,6 +361,20 @@ const OBSOLETE_INDEXES = [
   'idx_runs_alert', 'idx_card_submissions_alert', 'idx_audits_team_id', 'idx_feedback_pending',
 ];
 const EXTRA_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS auth_rate (
+    key TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL,
+    requested_ip TEXT NOT NULL DEFAULT ''
+  )`,
   `CREATE TABLE IF NOT EXISTS write_budget (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     day TEXT NOT NULL,
@@ -408,6 +428,23 @@ const EXTRA_SCHEMA = [
 let schemaPromise = null;
 let schemaChecked = false;
 
+
+async function migrateFeatureColumns(env) {
+  const addCols = async (table, additions) => {
+    const info = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    const cols = new Set((info.results || []).map((c) => c.name));
+    for (const [name, ddl] of additions) {
+      if (cols.has(name)) continue;
+      try { await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`).run(); } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || ''))) throw error;
+      }
+    }
+  };
+  await addCols('teams', [['description', "TEXT NOT NULL DEFAULT ''"], ['privacy', "TEXT NOT NULL DEFAULT 'private'"], ['avatar_color', "TEXT NOT NULL DEFAULT ''"]]);
+  await addCols('channels', [['post_permission', "TEXT NOT NULL DEFAULT 'everyone'"], ['archived', 'INTEGER NOT NULL DEFAULT 0']]);
+  await addCols('channel_prefs', [['notification_level', "TEXT NOT NULL DEFAULT 'all'"]]);
+}
+
 async function coreSchemaReady(env) {
   try {
     const marks = CORE_TABLES.map(() => '?').join(',');
@@ -453,12 +490,14 @@ export function ensureSchema(env) {
       }
       if (await coreSchemaReady(env)) {
         await prepareExistingSchema(env);
+        await migrateFeatureColumns(env);
         schemaChecked = true;
         return;
       }
       await env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement)));
       await migrateAdmin(env);
       await migrateSecurity(env);
+      await migrateFeatureColumns(env);
       await env.DB.batch([
         ...OBSOLETE_INDEXES.map((name) => env.DB.prepare(`DROP INDEX IF EXISTS ${name}`)),
         env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(SCHEMA_VERSION),

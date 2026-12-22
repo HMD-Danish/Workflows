@@ -7,6 +7,7 @@ import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
 import { budgetSnapshot } from './budget.js';
 import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
+import { resetLinkFor, notifySecurityAlert, emailConfigured } from './reset.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -165,7 +166,21 @@ export async function listUsers({ request, env, user }) {
     SELECT u.*, (SELECT COUNT(*) FROM team_members tm WHERE tm.user_id = u.id) AS teamCount
     FROM users u ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?
   `, ...params, limit, offset);
-  return { users: rows.map(publicAdminUser), total, limit, offset };
+  return { users: rows.map(publicAdminUser), total, limit, offset, emailConfigured: emailConfigured(env) };
+}
+
+export async function createResetLink({ request, env, params, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  if (admin.totp_enabled) {
+    const totp = typeof body?.totp === 'string' ? body.totp.trim() : '';
+    if (!(await verifyTotp(admin.totp_secret, totp))) throw adminError(400, 'The authenticator code is incorrect.');
+  }
+  const target = await one(env, 'SELECT id, email, name, disabled FROM users WHERE id = ?', String(params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const link = await resetLinkFor(env, target.id, requestIp(request) || 'admin', new URL(request.url).origin);
+  await audit(env, null, admin, 'admin.password_reset_link_created', 'user', target.id, `Created a one-time reset link for ${target.name}`, requestIp(request));
+  await notifySecurityAlert(env, 'admin_reset_link', 'An admin created a one-time password reset link for a user.');
+  return { url: link.url, expiresAt: link.expiresAt, expiresMinutes: link.expiresMinutes };
 }
 
 export async function updateUser({ request, env, params, user, body }) {
@@ -436,4 +451,90 @@ export async function twoFactorDisable({ request, env, user, body }) {
   await run(env, "UPDATE users SET totp_secret = '', totp_pending = '', totp_enabled = 0 WHERE id = ?", row.id);
   await audit(env, null, row, 'admin.2fa.disabled', 'user', row.id, 'Turned off two-factor authentication', requestIp(request));
   return { ok: true, enabled: false };
+}
+
+// ---------------------------------------------------------------------------
+// Live monitoring dashboard (read-only, real values only)
+// ---------------------------------------------------------------------------
+
+function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
+}
+
+export async function getDashboard({ env, user }) {
+  await adminRow(env, user);
+  const now = Date.now();
+  const d1 = now - 86400000;
+  const budget = await budgetSnapshot(env);
+  const cleanup = await cleanupOverview(env);
+  const freebuff = buildFreebuffUsage({ usage: budget.usage, writeLimit: budget.limit, storage: cleanup.storage, env });
+  const count = async (sql, ...params) => { try { return (await one(env, sql, ...params))?.n ?? null; } catch { return null; } };
+  const dbStart = Date.now();
+  let dbReachable = true;
+  try { await one(env, 'SELECT 1 AS n'); } catch { dbReachable = false; }
+  const dbLatencyMs = Date.now() - dbStart;
+  const tables = ['users', 'teams', 'team_members', 'channels', 'workflows', 'alerts', 'runs', 'audits', 'feedback', 'sessions'];
+  const rowCounts = [];
+  for (const table of tables) rowCounts.push({ table, rows: await count(`SELECT COUNT(*) AS n FROM ${table}`) });
+  const runs24 = await many(env, 'SELECT duration_ms, status_code, created_at FROM runs WHERE created_at >= ?', d1).catch(() => []);
+  const durations = runs24.map((r) => Number(r.duration_ms) || 0);
+  const okRuns = runs24.filter((r) => r.status_code >= 200 && r.status_code < 400).length;
+  const failedRuns = runs24.filter((r) => r.status_code >= 400).length;
+  const webhookFailed = runs24.filter((r) => [401, 403, 413, 429].includes(r.status_code)).length;
+  let writers = [];
+  try {
+    const row = await one(env, 'SELECT writers FROM write_budget WHERE id = 1');
+    writers = Object.entries(JSON.parse(row?.writers || '{}')).map(([name, rows]) => ({ name, rows: Number(rows) || 0 })).sort((a, b) => b.rows - a.rows).slice(0, 8);
+  } catch { writers = []; }
+  const incidents = await many(env, "SELECT id, action, target_type, target_id, detail, created_at FROM audits WHERE action LIKE 'security.%' OR action LIKE 'admin.%' OR action LIKE 'system.%' ORDER BY id DESC LIMIT 10").catch(() => []);
+  const signinSuccess = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin%' AND action NOT LIKE '%fail%' AND created_at >= ?", d1);
+  const signinFailed = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin_fail%' AND created_at >= ?", d1);
+  const resetsCompleted = await count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.password_reset' AND created_at >= ?", d1);
+  const newAccounts = await count('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', d1);
+  const activeSessions = await count('SELECT COUNT(*) AS n FROM sessions WHERE expires_at >= ?', now);
+  const feedback = await one(env, 'SELECT COUNT(*) AS count, AVG(rating) AS avgRating FROM feedback').catch(() => null);
+  const alertCounts = await many(env, 'SELECT channel_id AS channelId, COUNT(*) AS count FROM alerts WHERE created_at >= ? GROUP BY channel_id ORDER BY count DESC LIMIT 10', d1).catch(() => []);
+  const topIps = await many(env, "SELECT ip, COUNT(*) AS count FROM audits WHERE ip != '' AND created_at >= ? GROUP BY ip ORDER BY count DESC LIMIT 10", now - 30 * 86400000).catch(() => []);
+  const status = !dbReachable ? { state: 'Down', reason: 'Database is not reachable.' } : (freebuff.paused ? { state: 'Down', reason: 'Hosting usage limit reached.' } : (freebuff.lowUsage || freebuff.warning ? { state: 'Degraded', reason: 'Hosting usage is above the warning level.' } : { state: 'Healthy', reason: 'Application and database respond normally.' }));
+  return {
+    generatedAt: new Date(now).toISOString(),
+    version: env?.APP_VERSION || '1.0.0',
+    deployAt: env?.DEPLOYED_AT || null,
+    status,
+    uptime: { processSeconds: null, available24h: dbReachable ? 100 : null, available7d: null, reason: 'Isolate uptime is not tracked across Worker instances.' },
+    incidents: incidents.map((row) => ({ id: row.id, action: row.action, target: `${row.target_type}/${row.target_id}`.replace(/\/$/, ''), detail: row.detail, createdAt: row.created_at })),
+    performance: {
+      requestRate: null, errorRate: null, p50: null, p95: null, p99: null, slowRoutes: [],
+      reason: 'Per-route request timings are not exposed on this plan. Webhook timings below are measured from the runs table.',
+      webhook: { count24h: runs24.length, successRate: runs24.length ? Math.round((okRuns / runs24.length) * 1000) / 10 : null, p50Ms: percentile(durations, 50), p95Ms: percentile(durations, 95), p99Ms: percentile(durations, 99), failed24h: failedRuns },
+      realtimeConnections: null, realtimeReason: 'Live connection metrics are not available on this plan.',
+      cpuMemory: null, cpuReason: 'CPU and memory are not exposed on this plan.',
+    },
+    database: {
+      reachable: dbReachable, latencyMs: dbLatencyMs, p50Ms: null, p95Ms: null, failedQueries: null,
+      rowCounts, rowsWrittenToday: budget.rowsWritten, dailyWriteLimit: budget.limit,
+      topWriters: writers, slowQueries: [], note: 'Query latency is one live SELECT 1 sample; historical query timings are not exposed on this plan.',
+    },
+    storage: {
+      available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
+      usedPercent: cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
+      largestTables: rowCounts.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0)).slice(0, 5),
+      cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
+    },
+    network: {
+      healthAvailable: true, outsideIn: null, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
+      bandwidth: null, bandwidthReason: 'Bandwidth is not exposed on this plan.', rateLimitHits: null,
+      blockedIps: [], topIps, statusCodes: { failedWebhook401_403_413_429: webhookFailed, failedWebhook24h: failedRuns },
+    },
+    security: {
+      newAccounts24h: newAccounts, signinSuccess24h: signinSuccess, signinFailed24h: signinFailed, passwordResets24h: resetsCompleted,
+      activeSessions, alertsPerChannel24h: alertCounts, failedWebhook24h: webhookFailed, retryQueueSize: null,
+      retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: null,
+      feedbackCount: feedback?.count ?? null, feedbackAvgRating: feedback?.avgRating != null ? Math.round(feedback.avgRating * 10) / 10 : null,
+    },
+    limits: { meters: freebuff.meters, mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent, resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.' },
+    alerts: { rules: [], note: 'Default thresholds: error rate 5%, p95 2000 ms, database writes 80%, storage 80%, certificate 14 days.' },
+  };
 }

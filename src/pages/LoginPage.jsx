@@ -7,7 +7,7 @@ import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
-import { Button, Logo, LogoMark, ThemeToggle } from '../components/ui.jsx';
+import { Button, Logo, LogoMark, Modal, ThemeToggle } from '../components/ui.jsx';
 import LoginAd from '../components/LoginAd.jsx';
 
 export default function LoginPage({ joinToken = '', joinInfo = null }) {
@@ -26,6 +26,12 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState('email');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotTrap, setForgotTrap] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotError, setForgotError] = useState('');
   const errorRef = useRef(null);
   const isCreate = mode === 'create';
 
@@ -242,6 +248,14 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               </div>
             </div>
 
+            {!isCreate && (
+              <div className="forgot-row">
+                <button type="button" className="link-btn forgot-link" onClick={() => { setForgotOpen(true); setForgotStep('email'); setForgotEmail(email); setForgotError(''); setForgotTrap(''); }}>
+                  Forgot password?
+                </button>
+              </div>
+            )}
+
             {!isCreate && twoFactorRequired && (
               <div className="field">
                 <div className="field-label-row">
@@ -301,6 +315,56 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
 
         <LoginAd />
       </main>
+
+      <Modal
+        open={forgotOpen}
+        onClose={forgotBusy ? undefined : () => setForgotOpen(false)}
+        title={forgotStep === 'email' ? 'Forgot password' : 'Check your email'}
+        subtitle={forgotStep === 'email' ? 'Enter your account email and we will send a one-time reset link.' : 'If an account exists, a reset link is on its way.'}
+        size="sm"
+      >
+        {forgotStep === 'email' ? (
+          <form className="dialog-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const clean = forgotEmail.trim();
+            if (!clean) { setForgotError('Enter your email address.'); return; }
+            setForgotBusy(true); setForgotError('');
+            try {
+              await api('/auth/forgot', { method: 'POST', body: { email: clean, website: forgotTrap } });
+              setForgotStep('sent');
+            } catch (failure) {
+              setForgotError(errorText(failure, 'We could not send a reset link right now. Try again later.'));
+            } finally { setForgotBusy(false); }
+          }} noValidate>
+            <div className="field">
+              <label className="field-label" htmlFor="forgot-email">Email</label>
+              <div className="input-shell">
+                <Mail size={17} aria-hidden="true" />
+                <input id="forgot-email" type="email" autoComplete="email" value={forgotEmail} onChange={(event) => { setForgotEmail(event.target.value); if (forgotError) setForgotError(''); }} placeholder="name@company.com" maxLength={254} disabled={forgotBusy} autoFocus />
+              </div>
+            </div>
+            <div className="hp-field" aria-hidden="true">
+              <label htmlFor="forgot-website">Website</label>
+              <input id="forgot-website" tabIndex={-1} autoComplete="off" value={forgotTrap} onChange={(event) => setForgotTrap(event.target.value)} />
+            </div>
+            {forgotError && <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{forgotError}</span></div>}
+            <div className="dialog-actions">
+              <Button variant="secondary" onClick={() => setForgotOpen(false)} disabled={forgotBusy}>Cancel</Button>
+              <Button type="submit" variant="primary" loading={forgotBusy} disabled={!forgotEmail.trim()}>Send reset link</Button>
+            </div>
+          </form>
+        ) : (
+          <div className="forgot-sent">
+            <span className="forgot-check" aria-hidden="true"><Check size={26} strokeWidth={3} /></span>
+            <p><strong>If an account exists, we've sent a reset link.</strong></p>
+            <p className="field-note">Open the link in the same browser within 30 minutes. If you did not ask for it, ignore the email.</p>
+            <div className="dialog-actions">
+              <Button variant="secondary" onClick={() => { setForgotStep('email'); setForgotError(''); }}>Use another email</Button>
+              <Button variant="primary" onClick={() => setForgotOpen(false)}>Back to sign in</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
