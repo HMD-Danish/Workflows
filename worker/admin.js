@@ -8,6 +8,7 @@ import { budgetSnapshot } from './budget.js';
 import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 import { resetLinkFor, notifySecurityAlert, emailConfigured } from './reset.js';
+import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -143,6 +144,31 @@ export async function updateCleanupSettingsAdmin({ request, env, user, body }) {
 export async function exportCleanupAdmin({ env, user }) {
   await adminRow(env, user);
   return getCleanupExports(env);
+}
+
+// ---------------------------------------------------------------------------
+// Alert rules and grouped incidents (Admin > System > Alerts)
+// ---------------------------------------------------------------------------
+
+export async function updateAlertRulesAdmin({ request, env, user, body }) {
+  const admin = await adminRow(env, user);
+  const { before, rules } = await saveAlertRules(env, body || {});
+  const changed = Object.keys(rules).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(rules[key]));
+  const detail = changed.length
+    ? `Updated alert rules: ${changed.map((key) => `${key} (threshold ${rules[key].threshold}, cooldown ${rules[key].cooldownMinutes} min, severity ${rules[key].severity}, ${rules[key].enabled ? 'on' : 'off'})`).join('; ')}`
+    : 'Alert rules saved with no changes';
+  await audit(env, null, admin, 'admin.alert_rules.updated', 'system', 'alert_rules', detail, requestIp(request));
+  return { rules, changed, view: await getAlertRulesView(env) };
+}
+
+export async function evaluateAlertRulesAdmin({ request, env, user }) {
+  const admin = await adminRow(env, user);
+  const result = await evaluateAlertRules(env, { trigger: 'manual' });
+  const detail = result.action === 'none'
+    ? `Manual alert evaluation: no state change (${result.breachedRules.length} breached rule(s))`
+    : `Manual alert evaluation: ${result.action} ${result.incidentNumber || ''}`.trim();
+  await audit(env, null, admin, 'admin.alert_rules.evaluated', 'system', 'alert_rules', detail, requestIp(request));
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -497,6 +523,11 @@ export async function getDashboard({ env, user }) {
   const feedback = await one(env, 'SELECT COUNT(*) AS count, AVG(rating) AS avgRating FROM feedback').catch(() => null);
   const alertCounts = await many(env, 'SELECT channel_id AS channelId, COUNT(*) AS count FROM alerts WHERE created_at >= ? GROUP BY channel_id ORDER BY count DESC LIMIT 10', d1).catch(() => []);
   const topIps = await many(env, "SELECT ip, COUNT(*) AS count FROM audits WHERE ip != '' AND created_at >= ? GROUP BY ip ORDER BY count DESC LIMIT 10", now - 30 * 86400000).catch(() => []);
+  const alertView = await getAlertRulesView(env, now, {
+    runs24,
+    dbWritesPercent: budget.percent,
+    storagePercent: cleanup.storage?.percent ?? null,
+  });
   const status = !dbReachable ? { state: 'Down', reason: 'Database is not reachable.' } : (freebuff.paused ? { state: 'Down', reason: 'Hosting usage limit reached.' } : (freebuff.lowUsage || freebuff.warning ? { state: 'Degraded', reason: 'Hosting usage is above the warning level.' } : { state: 'Healthy', reason: 'Application and database respond normally.' }));
   return {
     generatedAt: new Date(now).toISOString(),
@@ -519,7 +550,7 @@ export async function getDashboard({ env, user }) {
     },
     storage: {
       available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
-      usedPercent: cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
+      usedPercent: cleanup.storage?.percent ?? cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
       largestTables: rowCounts.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0)).slice(0, 5),
       cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
     },
@@ -531,10 +562,10 @@ export async function getDashboard({ env, user }) {
     security: {
       newAccounts24h: newAccounts, signinSuccess24h: signinSuccess, signinFailed24h: signinFailed, passwordResets24h: resetsCompleted,
       activeSessions, alertsPerChannel24h: alertCounts, failedWebhook24h: webhookFailed, retryQueueSize: null,
-      retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: null,
+      retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: alertView.destinations, lastAlertDelivery: alertView.lastDelivery,
       feedbackCount: feedback?.count ?? null, feedbackAvgRating: feedback?.avgRating != null ? Math.round(feedback.avgRating * 10) / 10 : null,
     },
     limits: { meters: freebuff.meters, mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent, resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.' },
-    alerts: { rules: [], note: 'Default thresholds: error rate 5%, p95 2000 ms, database writes 80%, storage 80%, certificate 14 days.' },
+    alerts: alertView,
   };
 }

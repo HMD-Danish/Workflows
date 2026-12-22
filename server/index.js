@@ -30,6 +30,7 @@ import {
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { runDailyCleanup, takeCleanupNotices } from './cleanup.js';
+import { maybeEvaluateAlertRules } from './alertRules.js';
 import {
   resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert,
 } from './reset.js';
@@ -286,6 +287,8 @@ app.use('/api', (req, res, next) => {
       const notice = takeBudgetNotice();
       if (notice) notifySystemHealth(notice);
       for (const cleanupNotice of takeCleanupNotices()) notifySystemHealth(cleanupNotice);
+      // Rules are evaluated only after non-GET API calls, at most once every 5 minutes.
+      if (req.method !== 'GET' && req.method !== 'HEAD') maybeEvaluateAlertRules({ trigger: 'request' }).catch(() => {});
     } catch { /* never affect the response */ }
   });
   next();
@@ -372,6 +375,8 @@ app.get('/api/admin/cleanup', (req, res) => res.json(adminApi.getCleanup(req)));
 app.post('/api/admin/cleanup/preview', (req, res) => res.json(adminApi.previewCleanupAdmin(req)));
 app.post('/api/admin/cleanup/run', (req, res) => res.json(adminApi.runCleanupAdmin(req)));
 app.patch('/api/admin/cleanup/settings', (req, res) => res.json(adminApi.updateCleanupSettingsAdmin(req)));
+app.patch('/api/admin/alerts/rules', (req, res) => res.json(adminApi.updateAlertRulesAdmin(req)));
+app.post('/api/admin/alerts/evaluate', async (req, res) => res.json(await adminApi.evaluateAlertRulesAdmin(req)));
 app.get('/api/admin/cleanup/export', (req, res) => {
   const payload = adminApi.exportCleanupAdmin(req);
   res.set('Content-Type', 'application/json; charset=utf-8');

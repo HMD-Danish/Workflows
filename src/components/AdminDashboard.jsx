@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, Database, Download, Gauge, Globe, HardDrive, Pause, Play, RefreshCw, Shield } from 'lucide-react';
+import { Activity, AlertTriangle, Check, Database, Download, Gauge, Globe, HardDrive, Pause, Play, RefreshCw, Save, Shield } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
 import { Button, Spinner } from './ui.jsx';
@@ -51,6 +51,12 @@ export default function AdminDashboard() {
   const [updatedAt, setUpdatedAt] = useState(null);
   const [checking, setChecking] = useState(false);
   const [health, setHealth] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [evalMessage, setEvalMessage] = useState('');
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -66,6 +72,12 @@ export default function AdminDashboard() {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
+    if (!data?.alerts?.rules || dirty) return;
+    setDraft(Object.fromEntries(data.alerts.rules.map((rule) => [rule.key, {
+      enabled: rule.enabled, threshold: rule.threshold, cooldownMinutes: rule.cooldownMinutes, severity: rule.severity,
+    }])));
+  }, [data?.alerts, dirty]);
+  useEffect(() => {
     const onVis = () => setVisible(!document.hidden);
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
@@ -75,6 +87,56 @@ export default function AdminDashboard() {
     const timer = window.setInterval(() => load(true), 30000);
     return () => window.clearInterval(timer);
   }, [paused, visible, load]);
+
+  const updateRule = (key, field, value) => {
+    setDraft((prev) => ({ ...prev, [key]: { ...(prev?.[key] || {}), [field]: value } }));
+    setDirty(true);
+  };
+  const resetDraft = () => {
+    if (!data?.alerts?.rules) return;
+    setDraft(Object.fromEntries(data.alerts.rules.map((rule) => [rule.key, {
+      enabled: rule.enabled, threshold: rule.threshold, cooldownMinutes: rule.cooldownMinutes, severity: rule.severity,
+    }])));
+    setDirty(false);
+    setSaveError('');
+  };
+  const saveRules = async () => {
+    if (!draft) return;
+    setSaving(true); setSaveError('');
+    try {
+      const result = await api('/admin/alerts/rules', { method: 'PATCH', body: { rules: draft } });
+      setData((prev) => (prev ? { ...prev, alerts: result.view } : prev));
+      setDraft(Object.fromEntries(result.view.rules.map((rule) => [rule.key, {
+        enabled: rule.enabled, threshold: rule.threshold, cooldownMinutes: rule.cooldownMinutes, severity: rule.severity,
+      }])));
+      setDirty(false);
+      toast(result.changed?.length ? `Saved ${result.changed.length} rule change(s).` : 'Alert rules saved.', 'success');
+    } catch (failure) {
+      setSaveError(failure?.message || 'Could not save the alert rules.');
+    } finally { setSaving(false); }
+  };
+  const evaluateNow = async () => {
+    setEvaluating(true); setSaveError('');
+    try {
+      const result = await api('/admin/alerts/evaluate', { method: 'POST' });
+      if (result?.view) setData((prev) => (prev ? { ...prev, alerts: result.view } : prev));
+      const delivery = result?.delivery;
+      const healthText = delivery
+        ? `system-health: ${delivery.systemHealth?.posted ? 'posted' : delivery.systemHealth?.skipped ? `skipped (${delivery.systemHealth.reason})` : 'failed'}; external destinations: ${delivery.delivered}/${delivery.destinationsConfigured} delivered.`
+        : '';
+      const actionText = result?.action === 'none'
+        ? 'No state change.'
+        : result?.action === 'triggered'
+          ? `Incident opened: ${result.incidentNumber}.`
+          : result?.action === 'updated'
+            ? `Incident updated: ${result.incidentNumber}.`
+            : `Recovery posted: ${result.incidentNumber}.`;
+      setEvalMessage(`${actionText}${healthText ? ` ${healthText}` : ''} Evaluated ${new Date(result.evaluatedAt).toLocaleTimeString()}.`);
+      toast(result?.action === 'none' ? 'Evaluation complete. No state change.' : `Alert evaluation: ${result.action}.`, 'success');
+    } catch (failure) {
+      setSaveError(failure?.message || 'Could not evaluate the alert rules.');
+    } finally { setEvaluating(false); }
+  };
 
   const runHealthCheck = async () => {
     setChecking(true);
@@ -201,7 +263,13 @@ export default function AdminDashboard() {
                 <Card title="Active sessions" value={num(s.activeSessions)} />
                 <Card title="Failed webhook attempts (24h)" value={num(s.failedWebhook24h)} sub="Counts 401, 403, 413 and 429 webhook responses." />
                 <Card title="Retry queue" unavailable={s.retryReason} />
-                <Card title="Notification delivery per destination" unavailable="Per-destination delivery metrics are not stored on this plan." />
+                <Card
+                  title="Notification delivery per destination"
+                  value={s.destinations ? `${s.destinations.configured} external destination(s) configured` : 'Not available'}
+                  sub={s.lastAlertDelivery
+                    ? `Last grouped alert (${s.lastAlertDelivery.action}) ${time(s.lastAlertDelivery.at)}: system-health ${s.lastAlertDelivery.systemHealth?.posted ? 'posted' : s.lastAlertDelivery.systemHealth?.skipped ? 'skipped' : 'failed'}, external ${s.lastAlertDelivery.delivered}/${s.lastAlertDelivery.destinationsConfigured} delivered.`
+                    : (s.destinations?.note || 'No grouped alert delivered yet.')}
+                />
                 <Card title="Feedback" value={s.feedbackCount == null ? 'Not available' : `${s.feedbackCount} response(s)`} sub={s.feedbackAvgRating == null ? 'No ratings yet.' : `Average rating ${s.feedbackAvgRating} / 5.`} />
               </div>
               <div className="admin-dash-block glass"><h3>Alerts per channel (24h)</h3>{s.alertsPerChannel24h.length === 0 ? <p className="admin-dash-empty">No alerts in the last 24 hours.</p> : <ul className="admin-kv-list">{s.alertsPerChannel24h.map((row) => <li key={row.channelId}><span>{row.channelId}</span><strong>{row.count}</strong></li>)}</ul>}</div>
@@ -222,9 +290,73 @@ export default function AdminDashboard() {
           {tab === 'alerts' && (
             <>
               <div className="admin-dash-block glass">
-                <h3>Default alert thresholds</h3>
+                <h3>Alert rules</h3>
                 <p className="admin-section-sub">{data.alerts.note}</p>
-                <p className="admin-section-sub">Alert-rule editing, grouped incidents and RECOVERY posting are not enabled in this build yet; thresholds above are the documented defaults.</p>
+                {saveError && <div className="form-error" role="alert">{saveError}</div>}
+                <div className="admin-rule-list">
+                  {data.alerts.rules.map((rule) => {
+                    const value = draft?.[rule.key] || rule;
+                    const valueText = rule.value == null ? 'Not available' : `${rule.value}${rule.unit === '%' ? '%' : ` ${rule.unit}`}`;
+                    const thresholdText = `${value.threshold}${rule.unit === '%' ? '%' : ` ${rule.unit}`}`;
+                    return (
+                      <div className={`admin-rule-row is-${rule.status}`} key={rule.key}>
+                        <label className="admin-rule-enable">
+                          <input type="checkbox" checked={Boolean(value.enabled)} onChange={(event) => updateRule(rule.key, 'enabled', event.target.checked)} />
+                          <span><strong>{rule.label}</strong><small>{rule.description}</small></span>
+                        </label>
+                        <div className="admin-rule-fields">
+                          <label>Threshold
+                            <span className="admin-rule-input">
+                              <input type="number" min={rule.min} max={rule.max} step={rule.step} value={value.threshold} onChange={(event) => updateRule(rule.key, 'threshold', event.target.value)} />
+                              <em>{rule.unit}</em>
+                            </span>
+                          </label>
+                          <label>Cooldown (minutes)
+                            <input type="number" min={5} max={1440} step={5} value={value.cooldownMinutes} onChange={(event) => updateRule(rule.key, 'cooldownMinutes', event.target.value)} />
+                          </label>
+                          <label>Severity
+                            <select value={value.severity} onChange={(event) => updateRule(rule.key, 'severity', event.target.value)}>
+                              {(data.alerts.severities || []).map((item) => <option key={item} value={item}>{item}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                        <p className={`admin-rule-status is-${rule.status}`}>
+                          <span className={`admin-rule-pill is-${rule.status}`}>{rule.status === 'breached' ? 'Breached' : rule.status === 'unavailable' ? 'Not available on this plan' : 'Within threshold'}</span>
+                          Current: {valueText} · Saved threshold: {thresholdText} · Severity: {rule.severity}
+                          {rule.reason ? ` · ${rule.reason}` : ''}
+                          {rule.lastFiredAt ? ` · Last fired ${time(rule.lastFiredAt)}` : ''}
+                          {rule.cooldownUntil && rule.cooldownUntil > Date.now() ? ` · Cooldown until ${time(rule.cooldownUntil)}` : ''}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="admin-tool-row">
+                  <Button variant="primary" icon={Save} loading={saving} onClick={saveRules} disabled={!dirty}>Save rules</Button>
+                  <Button variant="secondary" icon={Play} loading={evaluating} onClick={evaluateNow}>Evaluate now</Button>
+                  <Button variant="secondary" icon={Check} onClick={resetDraft} disabled={!dirty || saving}>Discard changes</Button>
+                </div>
+                {evalMessage && <p className="admin-section-sub" role="status">{evalMessage}</p>}
+              </div>
+              <div className="admin-dash-split">
+                <div className="admin-dash-block glass">
+                  <h3>Grouped incident</h3>
+                  {data.alerts.incident ? (
+                    <p className="admin-section-sub">
+                      <strong>Open:</strong> {data.alerts.incident.incidentNumber} · opened {time(data.alerts.incident.openedAt)} · breached rules: {(data.alerts.incident.rules || []).join(', ') || 'none'}
+                    </p>
+                  ) : <p className="admin-dash-empty">No open incident.</p>}
+                  {data.alerts.lastRecovery ? (
+                    <p className="admin-section-sub">Last RECOVERY: {data.alerts.lastRecovery.incidentNumber} · {time(data.alerts.lastRecovery.at)} · recovered rules: {(data.alerts.lastRecovery.rules || []).join(', ') || 'none'}</p>
+                  ) : <p className="admin-section-sub">No RECOVERY posted yet.</p>}
+                </div>
+                <div className="admin-dash-block glass">
+                  <h3>Incident delivery</h3>
+                  <p className="admin-section-sub">External destinations configured: {data.alerts.destinations?.configured ?? 0} of max {data.alerts.destinations?.max ?? 5}. {data.alerts.destinations?.note}</p>
+                  {data.alerts.lastDelivery ? (
+                    <p className="admin-section-sub">Last delivery: {data.alerts.lastDelivery.action} {data.alerts.lastDelivery.incidentNumber} · {time(data.alerts.lastDelivery.at)} · system-health {data.alerts.lastDelivery.systemHealth?.posted ? 'posted' : data.alerts.lastDelivery.systemHealth?.skipped ? `skipped (${data.alerts.lastDelivery.systemHealth.reason})` : 'failed'} · external {data.alerts.lastDelivery.delivered}/{data.alerts.lastDelivery.destinationsConfigured} delivered{data.alerts.lastDelivery.failed ? `, ${data.alerts.lastDelivery.failed} failed` : ''}.</p>
+                  ) : <p className="admin-section-sub">No grouped alert has been posted yet.</p>}
+                </div>
               </div>
               <div className="admin-dash-block glass">
                 <h3>Tools</h3>

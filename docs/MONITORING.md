@@ -11,7 +11,27 @@ Admin > System contains the live monitoring dashboard (admins only; 403 for ever
 - **Network:** webhook endpoint status, failed webhook statuses (401/403/413/429), top requesting IPs over 30 days (shown only here and in security alerts), and unavailable host metrics (TLS expiry, bandwidth, outside-in checks).
 - **Security:** new accounts, sign-ins, password resets, active sessions, failed webhook attempts, feedback count and average rating, and alerts per channel in the last 24 hours.
 - **Limits:** every hosting allowance meter from `shared/freebuff-limits.js` with reset notes. Warning at 70%; low-usage mode at 90%.
-- **Alerts:** documented default thresholds, Run health check now (GET `/api/health`, writes nothing) and Export report (JSON, no secrets). Clear test data and cleanup dry run remain in the Retention and cleanup panel below.
+- **Alerts:** saved alert rules with editable threshold, cooldown (5 to 1440 minutes), severity (Info, Warning, High, Critical) and an on/off switch for each rule; the current open grouped incident and the last RECOVERY; incident delivery results; Run health check now (GET `/api/health`, writes nothing); Evaluate now; and Export report (JSON, no secrets). Clear test data and cleanup dry run remain in the Retention and cleanup panel below.
+
+## Alert rules and grouped incidents
+
+Admins can edit five rules in Admin > System > Alerts. The rules are saved in `app_config` (key `alert_rules`). Unknown keys are ignored and out-of-range values are clamped: threshold inside each rule's min/max, cooldown 5 to 1440 minutes, severity one of the four listed values.
+
+| Rule | Default threshold | Direction | Default severity |
+| --- | --- | --- | --- |
+| Webhook error rate (24 h) | 5% | At or above | Warning |
+| Webhook delivery p95 (24 h) | 2000 ms | At or above | Warning |
+| Daily database writes | 80% | At or above | High |
+| Database storage | 80% | At or above | High |
+| TLS certificate expiry | 14 days | At or below | Warning |
+
+Evaluation uses real measurements only: the `runs` table for error rate and p95, today's write budget for database writes, and live storage pages for storage. TLS certificate expiry is not exposed by the host, so that rule shows **Not available on this plan** and never breaches.
+
+- **Grouped incident:** when one or more enabled rules breach, the app opens one incident (`SYS-INCIDENT-…`) and posts one grouped alert with every newly breached rule. A rule that is already in the open incident does not post again. A new rule that starts breaching posts one update (`…-UPD-…`) only after its cooldown has passed.
+- **RECOVERY:** when no enabled rule is breached and an incident is open, the app posts one RECOVERY alert (`…-RECOVERY`, status Resolved, severity Info) with the recovered rules and the incident duration, then closes the incident.
+- **Destinations:** every grouped alert and RECOVERY posts to the active `#system-health` workflow (when present) and to each HTTPS URL in the `ALERT_WEBHOOK_URLS` environment value (comma-separated, maximum 5). URLs are secrets: never commit them, and the dashboard shows only the count and delivery totals, never the URLs.
+- **When it runs:** on demand with **Evaluate now** (audit-logged), and at most once every 5 minutes after a non-GET API request. GET requests, page loads, health checks and dashboard refreshes never write. Evaluation writes `app_config` state only when an incident opens, updates or recovers.
+- **Audit:** rule edits log `admin.alert_rules.updated`; manual evaluations log `admin.alert_rules.evaluated`. The alert payload contains rule names, values, thresholds and severities only, never secrets or user data.
 
 ## Write cost
 
@@ -42,8 +62,8 @@ The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend acc
 
 ## Not yet implemented in this build
 
-- Editable alert-rule thresholds with cooldowns/severities, grouped incident posting and RECOVERY messages to `system-health`.
 - Time-series sparklines from persisted hourly summary rows.
 - A persisted 24-hour/7-day outside-in check history.
+- Per-destination historical delivery metrics beyond the last grouped alert result (stored in `app_config`).
 
 The dashboard marks these areas as unavailable/defaults instead of simulating data.

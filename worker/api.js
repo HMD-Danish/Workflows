@@ -1207,6 +1207,8 @@ route('GET', '/api/admin/cleanup', adminRoute(adminApi.getCleanup));
 route('POST', '/api/admin/cleanup/preview', adminRoute(adminApi.previewCleanupAdmin));
 route('POST', '/api/admin/cleanup/run', adminRoute(adminApi.runCleanupAdmin));
 route('PATCH', '/api/admin/cleanup/settings', adminRoute(adminApi.updateCleanupSettingsAdmin));
+route('PATCH', '/api/admin/alerts/rules', adminRoute(adminApi.updateAlertRulesAdmin));
+route('POST', '/api/admin/alerts/evaluate', adminRoute(adminApi.evaluateAlertRulesAdmin));
 route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
   const payload = await adminApi.exportCleanupAdmin(ctx);
   return new Response(JSON.stringify(payload, null, 2), {

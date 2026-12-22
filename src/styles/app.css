@@ -4780,4 +4780,25 @@
 .admin-incident-list small { color: var(--text-2); }
 .admin-dash-empty { display: flex; align-items: center; gap: 8px; padding: 14px; font-size: 0.85rem; color: var(--text-2); }
 .admin-tool-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
-@media (max-width: 640px) { .admin-metric-grid { grid-template-columns: 1fr; } }
+.admin-rule-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.admin-rule-row { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; border: 1px solid var(--stroke-2); border-left: 3px solid var(--stroke-2); background: var(--glass-inset); }
+.admin-rule-row.is-breached { border-left-color: var(--red-text); }
+.admin-rule-row.is-ok { border-left-color: var(--green-text); }
+.admin-rule-enable { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; cursor: pointer; }
+.admin-rule-enable input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto; accent-color: var(--teal); }
+.admin-rule-enable span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.admin-rule-enable strong { font-size: 0.92rem; }
+.admin-rule-enable small { font-size: 0.78rem; color: var(--text-2); line-height: 1.45; }
+.admin-rule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.admin-rule-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-2); }
+.admin-rule-fields input, .admin-rule-fields select { min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--stroke-2); background: var(--glass); color: var(--text); font: inherit; font-size: 0.88rem; }
+.admin-rule-fields input:focus-visible, .admin-rule-fields select:focus-visible, .admin-rule-enable input:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.admin-rule-input { display: flex; align-items: center; gap: 6px; }
+.admin-rule-input input { flex: 1 1 auto; min-width: 0; }
+.admin-rule-input em { font-style: normal; font-weight: 600; color: var(--text-2); }
+.admin-rule-status { margin: 0; font-size: 0.78rem; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.admin-rule-pill { display: inline-block; margin-right: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--glass); border: 1px solid var(--stroke-2); }
+.admin-rule-pill.is-breached { color: var(--red-text); border-color: currentColor; }
+.admin-rule-pill.is-ok { color: var(--green-text); border-color: currentColor; }
+.admin-rule-pill.is-unavailable { color: var(--text-2); }
+@media (max-width: 640px) { .admin-metric-grid { grid-template-columns: 1fr; } .admin-rule-fields { grid-template-columns: 1fr; } }

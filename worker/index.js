@@ -3,6 +3,7 @@ import { handleApi, HttpError, errorMessages } from './api.js';
 import { takeBudgetNotice, noteInvocation, noteCpuMs } from './budget.js';
 import { takeCleanupNotices } from './cleanup.js';
 import { notifySystemHealth } from './newAccount.js';
+import { maybeEvaluateAlertRules } from './alertRules.js';
 
 const CSP = [
   "default-src 'self'",
@@ -86,6 +87,10 @@ export default {
           }
           for (const cleanupNotice of takeCleanupNotices()) {
             try { await notifySystemHealth(env, cleanupNotice); } catch { /* never affect the API response */ }
+          }
+          // Rules are evaluated only after non-GET API calls, at most once every 5 minutes.
+          if (request.method !== 'GET' && request.method !== 'HEAD') {
+            try { await maybeEvaluateAlertRules(env, { trigger: 'request' }); } catch { /* never affect the API response */ }
           }
           applySecurityHeaders(response.headers);
           return response;
