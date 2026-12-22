@@ -17,6 +17,7 @@ import {
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
 import { processFeedback as relayFeedback } from './feedback.js';
 import { notifyNewAccount } from './newAccount.js';
+import { reportExternalHealthCheck } from './metrics.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
@@ -1209,6 +1210,7 @@ route('POST', '/api/admin/cleanup/run', adminRoute(adminApi.runCleanupAdmin));
 route('PATCH', '/api/admin/cleanup/settings', adminRoute(adminApi.updateCleanupSettingsAdmin));
 route('PATCH', '/api/admin/alerts/rules', adminRoute(adminApi.updateAlertRulesAdmin));
 route('POST', '/api/admin/alerts/evaluate', adminRoute(adminApi.evaluateAlertRulesAdmin));
+route('POST', '/api/admin/health-checks/run', adminRoute(adminApi.runHealthCheckAdmin));
 route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
   const payload = await adminApi.exportCleanupAdmin(ctx);
   return new Response(JSON.stringify(payload, null, 2), {
@@ -1314,6 +1316,14 @@ export async function handleApi(request, env) {
     return handleWebhook({ request, env, params });
   }
 
+  if (pathname === '/api/health/report') {
+    if (method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' });
+    let body = {};
+    try { body = await readJson(request); } catch { body = {}; }
+    const result = await reportExternalHealthCheck(env, { token: request.headers.get('x-health-token') || '', body });
+    return json(result.body, result.status, { 'Cache-Control': 'no-store' });
+  }
+
   if (pathname === '/api/health') {
     if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' });
     try {
@@ -1332,8 +1342,8 @@ export async function handleApi(request, env) {
     return null;
   }
 
-  // CSRF guard for state-changing API requests. The public feedback endpoint uses no session cookie.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback') {
+  // CSRF guard for state-changing API requests. The public feedback and health-report endpoints use no session cookie.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback' && pathname !== '/api/health/report') {
     const headerOk = request.headers.get('x-requested-with') === 'FlowTeams';
     let originOk = false;
     const origin = request.headers.get('origin');

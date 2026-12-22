@@ -31,6 +31,7 @@ import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { runDailyCleanup, takeCleanupNotices } from './cleanup.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
+import { noteHttpRequest, flushHourlySummary, reportExternalHealthCheck } from './metrics.js';
 import {
   resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert,
 } from './reset.js';
@@ -88,6 +89,11 @@ app.use((req, res, next) => {
   const started = process.hrtime.bigint();
   res.on('finish', () => {
     try { noteCpuMs(Number(process.hrtime.bigint() - started) / 1e6); } catch { /* ignore */ }
+    try { noteHttpRequest(res.statusCode); } catch { /* ignore */ }
+    // Summary rows are batched (at most every 5 minutes). Dashboard and health reads never trigger a write.
+    if (req.path !== '/api/admin/dashboard' && req.path !== '/api/health' && req.path !== '/api/health/report') {
+      try { flushHourlySummary({ force: false }); } catch { /* ignore */ }
+    }
   });
   next();
 });
@@ -294,6 +300,13 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// External uptime monitors can push their result here with the HEALTH_REPORT_TOKEN secret.
+app.post('/api/health/report', (req, res) => {
+  const result = reportExternalHealthCheck({ token: req.get('x-health-token') || '', body: req.body || {} });
+  res.set('Cache-Control', 'no-store');
+  res.status(result.status).json(result.body);
+});
+
 app.get('/api/health', (req, res) => {
   try {
     db.prepare('SELECT 1 AS ok').get();
@@ -309,8 +322,8 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  // Public feedback endpoint: no session cookie is used, so CSRF does not apply.
-  if (req.path === '/feedback') return next();
+  // Public feedback and external health-report endpoints use no session cookie, so CSRF does not apply.
+  if (req.path === '/feedback' || req.path === '/health/report') return next();
   const headerOk = req.get('x-requested-with') === 'FlowTeams';
   let originOk = false;
   const origin = req.get('origin');
@@ -377,6 +390,7 @@ app.post('/api/admin/cleanup/run', (req, res) => res.json(adminApi.runCleanupAdm
 app.patch('/api/admin/cleanup/settings', (req, res) => res.json(adminApi.updateCleanupSettingsAdmin(req)));
 app.patch('/api/admin/alerts/rules', (req, res) => res.json(adminApi.updateAlertRulesAdmin(req)));
 app.post('/api/admin/alerts/evaluate', async (req, res) => res.json(await adminApi.evaluateAlertRulesAdmin(req)));
+app.post('/api/admin/health-checks/run', async (req, res) => res.json(await adminApi.runHealthCheckAdmin(req)));
 app.get('/api/admin/cleanup/export', (req, res) => {
   const payload = adminApi.exportCleanupAdmin(req);
   res.set('Content-Type', 'application/json; charset=utf-8');
@@ -1415,6 +1429,7 @@ if (process.env.NODE_ENV !== 'test') {
     closeRealtime();
     server.close(() => {
       try { flushBudget(); } catch { /* ignore */ }
+      try { flushHourlySummary({ force: true }); } catch { /* ignore */ }
       try { db.close(); } catch { /* ignore */ }
       process.exit(0);
     });

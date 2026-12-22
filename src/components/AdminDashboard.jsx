@@ -24,6 +24,57 @@ function bytes(value) {
 }
 function num(value, suffix = '') { return value == null ? 'Not available on this plan' : `${value}${suffix}`; }
 function time(value) { return value ? new Date(Number(value)).toLocaleString() : 'Not available'; }
+function countFmt(value) { return value == null ? '—' : Number(value).toLocaleString(); }
+function msFmt(value) { return value == null ? '—' : `${Math.round(value)} ms`; }
+function pctFmt(value) { return value == null ? '—' : `${value}%`; }
+
+function Sparkline({ values, label }) {
+  const valid = values.filter((value) => value != null && Number.isFinite(Number(value)));
+  if (!valid.length) return <p className="admin-spark-empty">No data in this range yet</p>;
+  const numbers = values.map((value) => (value == null || !Number.isFinite(Number(value)) ? null : Number(value)));
+  const max = Math.max(...valid.map(Number));
+  const min = Math.min(...valid.map(Number));
+  const span = max - min || 1;
+  const width = 160;
+  const height = 36;
+  const pad = 3;
+  const points = numbers.map((value, index) => {
+    if (value == null) return null;
+    const x = pad + (index / Math.max(1, numbers.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((value - min) / span) * (height - pad * 2);
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+  const segments = [];
+  let run = [];
+  for (const point of points) {
+    if (point) run.push(point);
+    else if (run.length) { segments.push(run); run = []; }
+  }
+  if (run.length) segments.push(run);
+  return (
+    <svg className="admin-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} preserveAspectRatio="none">
+      {segments.map((segment, index) => (segment.length > 1
+        ? <polyline key={index} points={segment.map((point) => point.join(',')).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        : <circle key={index} cx={segment[0][0]} cy={segment[0][1]} r="1.8" fill="currentColor" />))}
+    </svg>
+  );
+}
+
+function SparkCard({ title, series, field, format }) {
+  const hourly = (series?.hourly24 || []).map((point) => (point.present ? point[field] : null));
+  const daily = (series?.daily7 || []).map((point) => (point.present ? point[field] : null));
+  const latest = [...(series?.hourly24 || [])].reverse().find((point) => point.present && point[field] != null);
+  return (
+    <div className="glass admin-spark-card">
+      <p className="admin-metric-title">{title}</p>
+      <p className="admin-metric-value">{latest ? format(latest[field]) : 'No data yet'}</p>
+      <div className="admin-spark-row">
+        <div><span>24 h</span><Sparkline values={hourly} label={`${title} over the last 24 hours`} /></div>
+        <div><span>7 d</span><Sparkline values={daily} label={`${title} over the last 7 days`} /></div>
+      </div>
+    </div>
+  );
+}
 
 function Card({ title, value, sub, unavailable, children }) {
   return (
@@ -57,6 +108,8 @@ export default function AdminDashboard() {
   const [evaluating, setEvaluating] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [evalMessage, setEvalMessage] = useState('');
+  const [checkingOutside, setCheckingOutside] = useState(false);
+  const [outsideMessage, setOutsideMessage] = useState('');
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -138,6 +191,31 @@ export default function AdminDashboard() {
     } finally { setEvaluating(false); }
   };
 
+  const runOutsideIn = async () => {
+    setCheckingOutside(true); setOutsideMessage('');
+    try {
+      const result = await api('/admin/health-checks/run', { method: 'POST' });
+      const outsideIn = result.outsideIn;
+      setData((prev) => (prev ? {
+        ...prev,
+        network: { ...prev.network, outsideIn },
+        uptime: {
+          ...prev.uptime,
+          available24h: outsideIn.availability24h,
+          available7d: outsideIn.availability7d,
+          checks24h: outsideIn.total24h,
+          checks7d: outsideIn.total7d,
+        },
+      } : prev));
+      const check = result.check;
+      setOutsideMessage(`${check?.ok ? 'Check passed' : 'Check failed'}: HTTP ${check?.statusCode || '—'} in ${check?.latencyMs == null ? 'unknown' : `${check.latencyMs} ms`} at ${time(check?.checkedAt)}. ${check?.detail || ''}`);
+      toast(check?.ok ? 'Outside-in check passed.' : 'Outside-in check failed.', check?.ok ? 'success' : 'error');
+    } catch (failure) {
+      setOutsideMessage(failure?.message || 'Could not run the outside-in check.');
+      toast(failure?.message || 'Could not run the outside-in check.', 'error');
+    } finally { setCheckingOutside(false); }
+  };
+
   const runHealthCheck = async () => {
     setChecking(true);
     try {
@@ -158,6 +236,8 @@ export default function AdminDashboard() {
   };
 
   const p = data?.performance; const db = data?.database; const st = data?.storage; const n = data?.network; const s = data?.security;
+  const series = data?.series;
+  const hasSeries = Boolean(series && series.summaryRows > 0);
   const statusClass = data?.status?.state === 'Healthy' ? 'is-ok' : data?.status?.state === 'Degraded' ? 'is-warn' : 'is-bad';
 
   return (
@@ -189,11 +269,28 @@ export default function AdminDashboard() {
                 <div><strong>{data.status.state}</strong><p>{data.status.reason}</p></div>
               </div>
               <div className="admin-metric-grid">
-                <Card title="Uptime (process)" value={num(data.uptime.processSeconds, ' s')} sub="Database available 24h: 100% while this process can reach it." />
+                <Card title="Uptime (process)" value={num(data.uptime.processSeconds, ' s')} sub={data.uptime.reason || 'Seconds since this app process started.'} />
+                <Card
+                  title="Availability (outside-in checks)"
+                  value={data.uptime.available24h == null ? 'No checks yet' : `${data.uptime.available24h}%`}
+                  sub={data.uptime.available24h == null ? 'Run an outside-in check in the Network tab or connect an external monitor.' : `${data.uptime.checks24h} check(s) in 24h; ${data.uptime.available7d}% over 7 days (${data.uptime.checks7d} checks).`}
+                />
                 <Card title="Version" value={data.version} sub={data.deployAt ? `Deployed ${time(data.deployAt)}` : 'Last deploy time is not exposed on this plan.'} />
                 <Card title="Webhook success 24h" value={num(p.webhook.successRate, '%')} sub={`${p.webhook.count24h} run(s), ${p.webhook.failed24h} failed`} />
                 <Card title="Active sessions" value={num(s.activeSessions)} />
                 <Card title="Rows written today" value={`${db.rowsWrittenToday} / ${db.dailyWriteLimit}`} sub="Resets at 00:00 UTC." />
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Hourly summaries (24 hours and 7 days)</h3>
+                <p className="admin-section-sub">{series.note}</p>
+                {!hasSeries ? <p className="admin-dash-empty">No summary rows yet. Rows are written at most once per hour when the app has activity.</p> : (
+                  <div className="admin-spark-grid">
+                    <SparkCard title="Alerts created" series={series} field="alerts" format={countFmt} />
+                    <SparkCard title="Webhook runs" series={series} field="webhookRuns" format={countFmt} />
+                    <SparkCard title="Webhook error rate" series={series} field="webhookErrorRate" format={pctFmt} />
+                    <SparkCard title="Rows written (daily total)" series={series} field="rowsWritten" format={countFmt} />
+                  </div>
+                )}
               </div>
               <div className="admin-dash-block glass">
                 <h3>Last 10 incidents</h3>
@@ -204,7 +301,8 @@ export default function AdminDashboard() {
             </>
           )}
           {tab === 'performance' && (
-            <div className="admin-metric-grid">
+            <>
+              <div className="admin-metric-grid">
               <Card title="Request rate" unavailable={p.reason} />
               <Card title="Error rate (4xx/5xx)" unavailable={p.reason} />
               <Card title="Response time p50 / p95 / p99" unavailable={p.reason} />
@@ -212,16 +310,78 @@ export default function AdminDashboard() {
               <Card title="Webhook delivery time" value={`p50 ${num(p.webhook.p50Ms, ' ms')} · p95 ${num(p.webhook.p95Ms, ' ms')} · p99 ${num(p.webhook.p99Ms, ' ms')}`} sub={`Success rate ${num(p.webhook.successRate, '%')} over ${p.webhook.count24h} run(s) in 24h.`} />
               <Card title="Live-update connections" unavailable={p.realtimeReason} />
               <Card title="CPU and memory" unavailable={p.cpuReason} />
-            </div>
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Webhook trends</h3>
+                {!hasSeries ? <p className="admin-dash-empty">No summary rows yet. Rows are written at most once per hour when the app has activity.</p> : (
+                  <div className="admin-spark-grid">
+                    <SparkCard title="Webhook delivery p95 (highest per hour)" series={series} field="webhookP95Ms" format={msFmt} />
+                    <SparkCard title="Webhook error rate" series={series} field="webhookErrorRate" format={pctFmt} />
+                    <SparkCard title="Webhook runs" series={series} field="webhookRuns" format={countFmt} />
+                  </div>
+                )}
+              </div>
+            </>
           )}
           {tab === 'database' && (
             <>
               <div className="admin-metric-grid">
                 <Card title="Reachable" value={db.reachable ? 'Yes' : 'No'} sub="Live SELECT 1 check on every dashboard load." />
-                <Card title="Query latency (live sample)" value={num(db.latencyMs, ' ms')} sub={db.note} />
+                <Card title="Ping latency (SELECT 1)" value={num(db.latencyMs, ' ms')} />
+                <Card
+                  title="Query p50 / p95 (this load)"
+                  value={`${db.p50Ms == null ? '—' : `${db.p50Ms} ms`} / ${db.p95Ms == null ? '—' : `${db.p95Ms} ms`}`}
+                  sub={`${db.sampleCount ?? 0} read queries timed on this load.`}
+                />
+                <Card
+                  title="Slow queries (this load)"
+                  value={db.slowQueries?.length ? `${db.slowQueries.length} at or above ${db.slowThresholdMs} ms` : `None at or above ${db.slowThresholdMs} ms`}
+                  sub="Only queries from this dashboard load are timed."
+                />
+                <Card
+                  title="Failed queries (this load)"
+                  value={db.failedQueries == null ? 'Not available' : String(db.failedQueries)}
+                  sub="Counted while this dashboard load ran. Historical failure counts are not kept."
+                />
                 <Card title="Rows written today" value={`${db.rowsWrittenToday} / ${db.dailyWriteLimit}`} sub="Daily write limit shared by the app." />
-                <Card title="Failed queries" unavailable="Historical failed-query counts are not exposed on this plan." />
-                <Card title="Growth projection" unavailable="A reliable days-left estimate needs a full daily history, which is not retained on this plan." />
+                <Card
+                  title="Growth projection"
+                  value={db.growth?.available && db.growth.daysLeft != null ? `${db.growth.daysLeft} day(s) left` : 'Not available'}
+                  sub={db.growth?.reason || (db.growth?.growthPerDayBytes != null ? `Storage grows about ${bytes(db.growth.growthPerDayBytes)} per day over ${db.growth.sampleDays} day(s) of hourly samples.` : 'No growth estimate yet.')}
+                />
+              </div>
+              <p className="admin-section-sub">{db.note}</p>
+              <div className="admin-dash-split">
+                <div className="admin-dash-block glass">
+                  <h3>Storage engine (live SQLite values)</h3>
+                  <ul className="admin-kv-list">
+                    {[
+                      ['Connection', db.connection || 'Not available'],
+                      ['SQLite version', db.sqliteVersion ?? 'Not available'],
+                      ['Journal mode', db.journalMode ?? 'Not available'],
+                      ['Page size', db.pageSize == null ? 'Not available' : `${db.pageSize} bytes`],
+                      ['Page count', db.pageCount == null ? 'Not available' : Number(db.pageCount).toLocaleString()],
+                      ['Free pages', db.freelistPages == null ? 'Not available' : Number(db.freelistPages).toLocaleString()],
+                      ['Indexes', db.indexCount == null ? 'Not available' : Number(db.indexCount).toLocaleString()],
+                    ].map(([label, text]) => <li key={label}><span>{label}</span><strong>{text}</strong></li>)}
+                  </ul>
+                </div>
+                <div className="admin-dash-block glass">
+                  <h3>Slowest queries on this load</h3>
+                  {!db.slowQueries?.length ? <p className="admin-dash-empty">No timed query reached {db.slowThresholdMs} ms.</p> : (
+                    <ul className="admin-kv-list">{db.slowQueries.map((item, index) => <li key={`${item.label}-${index}`}><span>{item.label}</span><strong>{item.ms} ms</strong></li>)}</ul>
+                  )}
+                </div>
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Database trends</h3>
+                {!hasSeries ? <p className="admin-dash-empty">No summary rows yet. Rows are written at most once per hour when the app has activity.</p> : (
+                  <div className="admin-spark-grid">
+                    <SparkCard title="Rows written (daily total)" series={series} field="rowsWritten" format={countFmt} />
+                    <SparkCard title="Max DB latency per hour" series={series} field="dbLatencyMs" format={msFmt} />
+                    <SparkCard title="Database size (last sample)" series={series} field="storageBytes" format={bytes} />
+                  </div>
+                )}
               </div>
               <div className="admin-dash-split">
                 <div className="admin-dash-block glass"><h3>Table row counts</h3><ul className="admin-kv-list">{db.rowCounts.map((row) => <li key={row.table}><span>{row.table}</span><strong>{row.rows == null ? 'Not available' : row.rows.toLocaleString()}</strong></li>)}</ul></div>
@@ -241,9 +401,14 @@ export default function AdminDashboard() {
             </>
           )}
           {tab === 'network' && (
-            <div className="admin-metric-grid">
+            <>
+              <div className="admin-metric-grid">
               <Card title="Webhook endpoint" value="Available" sub={`${n.statusCodes.failedWebhook24h} failed run(s) in 24h.`} />
-              <Card title="Outside-in checks" unavailable="Not stored on this plan. Use an external uptime monitor to ping /api/health." />
+              <Card
+                title="Outside-in checks (24h)"
+                value={n.outsideIn.total24h === 0 ? 'No checks yet' : `${n.outsideIn.availability24h}% ok`}
+                sub={n.outsideIn.total24h === 0 ? 'Run a check below or connect an external monitor.' : `${n.outsideIn.ok24h} of ${n.outsideIn.total24h} passed in 24h; ${n.outsideIn.ok7d} of ${n.outsideIn.total7d} passed in 7 days.`}
+              />
               <Card title="TLS certificate expiry" unavailable={n.tlsReason} />
               <Card title="Blocked IPs" value={n.blockedIps.length ? n.blockedIps.join(', ') : 'None recorded'} sub="Kept in security-alerts and audits for 30 days." />
               <Card title="Failed webhook statuses (401/403/413/429)" value={num(n.statusCodes.failedWebhook401_403_413_429)} />
@@ -252,7 +417,36 @@ export default function AdminDashboard() {
               <Card title="Top requesting IPs (30 days)" value="">
                 {n.topIps.length === 0 ? <p className="admin-metric-unavailable">No recorded IPs yet.</p> : <ul className="admin-kv-list">{n.topIps.map((row) => <li key={row.ip}><span>{row.ip}</span><strong>{row.count}</strong></li>)}</ul>}
               </Card>
-            </div>
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Outside-in health check history</h3>
+                <div className="admin-tool-row">
+                  <Button variant="secondary" icon={Activity} loading={checkingOutside} onClick={runOutsideIn}>Run outside-in check now</Button>
+                </div>
+                {outsideMessage && <p className="admin-section-sub" role="status">{outsideMessage}</p>}
+                <p className="admin-section-sub">{n.outsideIn.note} Results are kept for {n.outsideIn.retentionDays} days.</p>
+                {n.outsideIn.checks.length === 0 ? <p className="admin-dash-empty">No health checks recorded yet.</p> : (
+                  <ul className="admin-incident-list">
+                    {n.outsideIn.checks.slice(0, 12).map((item) => (
+                      <li key={item.id}>
+                        <strong>{item.ok ? 'OK' : 'Failed'} · HTTP {item.statusCode || '—'} · {item.latencyMs == null ? 'no latency' : `${item.latencyMs} ms`}</strong>
+                        <small>{time(item.checkedAt)} · {item.source} · {item.detail}</small>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="admin-dash-block glass">
+                <h3>Trends</h3>
+                {!hasSeries ? <p className="admin-dash-empty">No summary rows yet. Rows are written at most once per hour when the app has activity.</p> : (
+                  <div className="admin-spark-grid">
+                    <SparkCard title="Health checks recorded" series={series} field="checksTotal" format={countFmt} />
+                    <SparkCard title="Requests" series={series} field="requests" format={countFmt} />
+                    <SparkCard title="Request errors (4xx/5xx)" series={series} field="errors" format={countFmt} />
+                  </div>
+                )}
+              </div>
+            </>
           )}
           {tab === 'security' && (
             <>

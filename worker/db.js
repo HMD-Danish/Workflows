@@ -149,6 +149,30 @@ const SCHEMA = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS metric_summaries (
+    hour_key TEXT PRIMARY KEY,
+    updated_at INTEGER NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    webhook_runs INTEGER NOT NULL DEFAULT 0,
+    webhook_failed INTEGER NOT NULL DEFAULT 0,
+    webhook_p95_ms INTEGER,
+    alerts INTEGER NOT NULL DEFAULT 0,
+    rows_written INTEGER,
+    db_latency_ms REAL,
+    checks_total INTEGER NOT NULL DEFAULT 0,
+    checks_ok INTEGER NOT NULL DEFAULT 0,
+    storage_bytes INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS health_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checked_at INTEGER NOT NULL,
+    ok INTEGER NOT NULL DEFAULT 0,
+    status_code INTEGER NOT NULL DEFAULT 0,
+    latency_ms REAL,
+    source TEXT NOT NULL DEFAULT 'admin',
+    detail TEXT NOT NULL DEFAULT ''
+  )`,
   `CREATE TABLE IF NOT EXISTS feedback (
     id TEXT PRIMARY KEY,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
@@ -351,7 +375,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-22-reset-teams-v1';
+const SCHEMA_VERSION = '2026-12-22-monitoring-v2';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -422,6 +446,30 @@ const EXTRA_SCHEMA = [
     bytes INTEGER NOT NULL DEFAULT 0,
     format TEXT NOT NULL DEFAULT 'json',
     payload TEXT NOT NULL DEFAULT '[]'
+  )`,
+  `CREATE TABLE IF NOT EXISTS metric_summaries (
+    hour_key TEXT PRIMARY KEY,
+    updated_at INTEGER NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    webhook_runs INTEGER NOT NULL DEFAULT 0,
+    webhook_failed INTEGER NOT NULL DEFAULT 0,
+    webhook_p95_ms INTEGER,
+    alerts INTEGER NOT NULL DEFAULT 0,
+    rows_written INTEGER,
+    db_latency_ms REAL,
+    checks_total INTEGER NOT NULL DEFAULT 0,
+    checks_ok INTEGER NOT NULL DEFAULT 0,
+    storage_bytes INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS health_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checked_at INTEGER NOT NULL,
+    ok INTEGER NOT NULL DEFAULT 0,
+    status_code INTEGER NOT NULL DEFAULT 0,
+    latency_ms REAL,
+    source TEXT NOT NULL DEFAULT 'admin',
+    detail TEXT NOT NULL DEFAULT ''
   )`,
 ];
 

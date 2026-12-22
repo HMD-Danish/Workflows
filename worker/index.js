@@ -4,6 +4,7 @@ import { takeBudgetNotice, noteInvocation, noteCpuMs } from './budget.js';
 import { takeCleanupNotices } from './cleanup.js';
 import { notifySystemHealth } from './newAccount.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
+import { noteHttpRequest, flushHourlySummary } from './metrics.js';
 
 const CSP = [
   "default-src 'self'",
@@ -81,6 +82,7 @@ export default {
         await ensureSchema(env);
         const response = await handleApi(request, env);
         if (response) {
+          noteHttpRequest(response.status);
           const notice = takeBudgetNotice();
           if (notice) {
             try { await notifySystemHealth(env, notice); } catch { /* never affect the API response */ }
@@ -91,6 +93,10 @@ export default {
           // Rules are evaluated only after non-GET API calls, at most once every 5 minutes.
           if (request.method !== 'GET' && request.method !== 'HEAD') {
             try { await maybeEvaluateAlertRules(env, { trigger: 'request' }); } catch { /* never affect the API response */ }
+          }
+          // Batched summary rows; dashboard and health reads never trigger a write.
+          if (url.pathname !== '/api/admin/dashboard' && url.pathname !== '/api/health' && url.pathname !== '/api/health/report') {
+            try { await flushHourlySummary(env, { force: false }); } catch { /* never affect the API response */ }
           }
           applySecurityHeaders(response.headers);
           return response;

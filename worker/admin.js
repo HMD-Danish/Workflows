@@ -9,6 +9,7 @@ import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 import { resetLinkFor, notifySecurityAlert, emailConfigured } from './reset.js';
 import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
+import { noteDbLatency, getMonitoringSeries, getStorageProjection, getHealthHistory, runOutsideInCheck } from './metrics.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -169,6 +170,15 @@ export async function evaluateAlertRulesAdmin({ request, env, user }) {
     : `Manual alert evaluation: ${result.action} ${result.incidentNumber || ''}`.trim();
   await audit(env, null, admin, 'admin.alert_rules.evaluated', 'system', 'alert_rules', detail, requestIp(request));
   return result;
+}
+
+// Run one real HTTP check against the public /api/health URL and store the result.
+export async function runHealthCheckAdmin({ env, user, request }) {
+  await adminRow(env, user);
+  const configured = env?.HEALTH_CHECK_URL || env?.APP_ORIGIN || env?.PUBLIC_URL || '';
+  const baseUrl = String(configured || new URL(request.url).origin).replace(/\/+$/, '');
+  const check = await runOutsideInCheck(env, baseUrl);
+  return { check, outsideIn: await getHealthHistory(env) };
 }
 
 // ---------------------------------------------------------------------------
@@ -496,15 +506,34 @@ export async function getDashboard({ env, user }) {
   const budget = await budgetSnapshot(env);
   const cleanup = await cleanupOverview(env);
   const freebuff = buildFreebuffUsage({ usage: budget.usage, writeLimit: budget.limit, storage: cleanup.storage, env });
-  const count = async (sql, ...params) => { try { return (await one(env, sql, ...params))?.n ?? null; } catch { return null; } };
+  const querySamples = [];
+  let failedQueries = 0;
+  const sample = async (label, fn) => {
+    const t = Date.now();
+    try {
+      const out = await fn();
+      querySamples.push({ label, ms: Date.now() - t });
+      return out;
+    } catch (error) {
+      failedQueries += 1;
+      throw error;
+    }
+  };
+  const count = async (sql, ...params) => {
+    try {
+      const table = (sql.match(/FROM\s+([a-z_]+)/i) || [])[1] || 'rows';
+      return await sample(`count ${table}`, async () => (await one(env, sql, ...params))?.n ?? null);
+    } catch { return null; }
+  };
   const dbStart = Date.now();
   let dbReachable = true;
-  try { await one(env, 'SELECT 1 AS n'); } catch { dbReachable = false; }
+  try { await sample('SELECT 1', () => one(env, 'SELECT 1 AS n')); } catch { dbReachable = false; }
   const dbLatencyMs = Date.now() - dbStart;
+  noteDbLatency(dbLatencyMs, now);
   const tables = ['users', 'teams', 'team_members', 'channels', 'workflows', 'alerts', 'runs', 'audits', 'feedback', 'sessions'];
   const rowCounts = [];
   for (const table of tables) rowCounts.push({ table, rows: await count(`SELECT COUNT(*) AS n FROM ${table}`) });
-  const runs24 = await many(env, 'SELECT duration_ms, status_code, created_at FROM runs WHERE created_at >= ?', d1).catch(() => []);
+  const runs24 = await sample('runs 24h', () => many(env, 'SELECT duration_ms, status_code, created_at FROM runs WHERE created_at >= ?', d1)).catch(() => []);
   const durations = runs24.map((r) => Number(r.duration_ms) || 0);
   const okRuns = runs24.filter((r) => r.status_code >= 200 && r.status_code < 400).length;
   const failedRuns = runs24.filter((r) => r.status_code >= 400).length;
@@ -528,13 +557,35 @@ export async function getDashboard({ env, user }) {
     dbWritesPercent: budget.percent,
     storagePercent: cleanup.storage?.percent ?? null,
   });
+  const dbInfo = {
+    connection: 'Cloudflare D1 database on the Worker',
+    sqliteVersion: await sample('sqlite_version()', () => one(env, 'SELECT sqlite_version() AS v')).then((row) => row?.v ?? null).catch(() => null),
+    journalMode: await sample('PRAGMA journal_mode', () => one(env, 'PRAGMA journal_mode')).then((row) => row?.journal_mode ?? null).catch(() => null),
+    pageSize: await sample('PRAGMA page_size', () => one(env, 'PRAGMA page_size')).then((row) => row?.page_size ?? null).catch(() => null),
+    pageCount: await sample('PRAGMA page_count', () => one(env, 'PRAGMA page_count')).then((row) => row?.page_count ?? null).catch(() => null),
+    freelistPages: await sample('PRAGMA freelist_count', () => one(env, 'PRAGMA freelist_count')).then((row) => row?.freelist_count ?? null).catch(() => null),
+  };
+  dbInfo.indexCount = await count("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index'");
+  const slowQueries = querySamples.filter((item) => item.ms >= 10).sort((a, b) => b.ms - a.ms).slice(0, 5);
+  const series = await getMonitoringSeries(env, now);
+  const outsideIn = await getHealthHistory(env, now);
+  const growth = await getStorageProjection(env, now);
   const status = !dbReachable ? { state: 'Down', reason: 'Database is not reachable.' } : (freebuff.paused ? { state: 'Down', reason: 'Hosting usage limit reached.' } : (freebuff.lowUsage || freebuff.warning ? { state: 'Degraded', reason: 'Hosting usage is above the warning level.' } : { state: 'Healthy', reason: 'Application and database respond normally.' }));
   return {
     generatedAt: new Date(now).toISOString(),
     version: env?.APP_VERSION || '1.0.0',
     deployAt: env?.DEPLOYED_AT || null,
     status,
-    uptime: { processSeconds: null, available24h: dbReachable ? 100 : null, available7d: null, reason: 'Isolate uptime is not tracked across Worker instances.' },
+    uptime: {
+      processSeconds: null,
+      available24h: outsideIn.availability24h,
+      available7d: outsideIn.availability7d,
+      checks24h: outsideIn.total24h,
+      checks7d: outsideIn.total7d,
+      source: 'outsideIn',
+      reason: 'Isolate uptime is not tracked across Worker instances.',
+    },
+    series,
     incidents: incidents.map((row) => ({ id: row.id, action: row.action, target: `${row.target_type}/${row.target_id}`.replace(/\/$/, ''), detail: row.detail, createdAt: row.created_at })),
     performance: {
       requestRate: null, errorRate: null, p50: null, p95: null, p99: null, slowRoutes: [],
@@ -544,9 +595,14 @@ export async function getDashboard({ env, user }) {
       cpuMemory: null, cpuReason: 'CPU and memory are not exposed on this plan.',
     },
     database: {
-      reachable: dbReachable, latencyMs: dbLatencyMs, p50Ms: null, p95Ms: null, failedQueries: null,
+      reachable: dbReachable, latencyMs: dbLatencyMs,
+      p50Ms: percentile(querySamples.map((item) => item.ms), 50), p95Ms: percentile(querySamples.map((item) => item.ms), 95),
+      sampleCount: querySamples.length, failedQueries, slowQueries, slowThresholdMs: 10,
+      ...dbInfo,
       rowCounts, rowsWrittenToday: budget.rowsWritten, dailyWriteLimit: budget.limit,
-      topWriters: writers, slowQueries: [], note: 'Query latency is one live SELECT 1 sample; historical query timings are not exposed on this plan.',
+      topWriters: writers,
+      growth,
+      note: 'p50, p95, slow queries and failed queries are measured from the read queries of this dashboard load (slow means 10 ms or more). Engine values come from SQLite PRAGMAs when the host allows them. Historical query timings are not kept.',
     },
     storage: {
       available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
@@ -555,7 +611,7 @@ export async function getDashboard({ env, user }) {
       cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
     },
     network: {
-      healthAvailable: true, outsideIn: null, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
+      healthAvailable: true, outsideIn, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
       bandwidth: null, bandwidthReason: 'Bandwidth is not exposed on this plan.', rateLimitHits: null,
       blockedIps: [], topIps, statusCodes: { failedWebhook401_403_413_429: webhookFailed, failedWebhook24h: failedRuns },
     },

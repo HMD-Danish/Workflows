@@ -4,11 +4,11 @@ Admin > System contains the live monitoring dashboard (admins only; 403 for ever
 
 ## Tabs
 
-- **Overview:** status banner (Healthy / Degraded / Down) with reason, process uptime, version, webhook success, active sessions, rows written today against the daily limit, and the last 10 audit incidents.
-- **Performance:** webhook delivery p50/p95/p99, 24-hour run count, success rate and failures from the `runs` table. Per-route request timing, CPU/memory and live-connection counts are not exposed on this plan and are labelled as such.
-- **Database:** live `SELECT 1` reachability and latency, table row counts, rows written today against the daily limit, and top writing routes/jobs from today's write budget. Historical failed queries and a growth projection are not available on this plan.
+- **Overview:** status banner (Healthy / Degraded / Down) with reason, process uptime, outside-in availability (24 h and 7 days), hourly summary sparklines (24-hour and 7-day) for alerts, webhook runs, webhook error rate and rows written, version, webhook success, active sessions, rows written today against the daily limit, and the last 10 audit incidents.
+- **Performance:** webhook delivery p50/p95/p99, 24-hour run count, success rate and failures from the `runs` table, plus 24-hour and 7-day sparklines for webhook p95, error rate and run count. Per-route request timing, CPU/memory and live-connection counts are not exposed on this plan and are labelled as such.
+- **Database:** live `SELECT 1` reachability and latency, read-query p50 and p95 measured from this dashboard load, slow queries on this load (10 ms or more), failed queries counted during this load, SQLite engine values from live PRAGMAs (connection type, SQLite version, journal mode, page size, page count, free pages, index count), growth projection from hourly storage samples, table row counts, rows written today against the daily limit, top writing routes/jobs and sparklines for rows written, max DB latency and database size. Historical query timings and historical failed-query counts are not kept.
 - **Storage:** cleanup status, last cleanup run and kill-switch state; database/file storage size is shown only when the runtime reports it, otherwise it is marked unavailable.
-- **Network:** webhook endpoint status, failed webhook statuses (401/403/413/429), top requesting IPs over 30 days (shown only here and in security alerts), and unavailable host metrics (TLS expiry, bandwidth, outside-in checks).
+- **Network:** webhook endpoint status, failed webhook statuses (401/403/413/429), outside-in health check history with availability for 24 hours and 7 days, checks-per-hour and request sparklines, top requesting IPs over 30 days (shown only here and in security alerts), and unavailable host metrics (TLS expiry, bandwidth).
 - **Security:** new accounts, sign-ins, password resets, active sessions, failed webhook attempts, feedback count and average rating, and alerts per channel in the last 24 hours.
 - **Limits:** every hosting allowance meter from `shared/freebuff-limits.js` with reset notes. Warning at 70%; low-usage mode at 90%.
 - **Alerts:** saved alert rules with editable threshold, cooldown (5 to 1440 minutes), severity (Info, Warning, High, Critical) and an on/off switch for each rule; the current open grouped incident and the last RECOVERY; incident delivery results; Run health check now (GET `/api/health`, writes nothing); Evaluate now; and Export report (JSON, no secrets). Clear test data and cleanup dry run remain in the Retention and cleanup panel below.
@@ -33,9 +33,26 @@ Evaluation uses real measurements only: the `runs` table for error rate and p95,
 - **When it runs:** on demand with **Evaluate now** (audit-logged), and at most once every 5 minutes after a non-GET API request. GET requests, page loads, health checks and dashboard refreshes never write. Evaluation writes `app_config` state only when an incident opens, updates or recovers.
 - **Audit:** rule edits log `admin.alert_rules.updated`; manual evaluations log `admin.alert_rules.evaluated`. The alert payload contains rule names, values, thresholds and severities only, never secrets or user data.
 
+## Hourly summaries and sparklines
+
+`metric_summaries` holds one row per UTC hour. Each row stores: request count, 4xx/5xx count, webhook run count and failures, highest hourly webhook p95, alerts created, daily cumulative rows written, max DB latency seen on dashboard loads, health checks total/ok, and the database storage size at flush time.
+
+The server counts requests, runs, alerts and health checks in memory. It flushes one upsert at most once every 5 minutes, when the hour changes, and on shutdown. The Worker flushes in the same batched way after API responses. A row is never written by `GET /api/admin/dashboard` or `GET /api/health`. Hourly rows are kept 30 days; the dashboard builds aligned 24-hour and 7-day series from them. Missing hours show **No data** and stay null; they are never shown as zero. The 7-day view sums counts per UTC day and uses the last daily total for rows written and storage size.
+
+Growth projection compares the first and last storage sample in the 7-day window. If there are fewer than two samples, or storage is not growing, the card explains why instead of showing a number.
+
+## Outside-in health check history
+
+`health_checks` stores HTTP checks of the public `/api/health` URL and keeps them for 7 days:
+
+- **Run outside-in check now** (Admin > System > Network, or the admin endpoint `POST /api/admin/health-checks/run`) makes one real GET request to `/api/health` from the app, measures status and latency, and stores the result with source `outside-in`. The base URL comes from `HEALTH_CHECK_URL`, then `PUBLIC_URL`/`APP_ORIGIN`, then the request origin.
+- **External monitor report** (`POST /api/health/report`): an uptime monitor can push its own result with header `x-health-token` matching the `HEALTH_REPORT_TOKEN` environment variable and a JSON body such as `{"ok":true,"status":200,"latencyMs":42}`. Source is `external`. When the variable is not set, or the token is wrong, the route returns 404. At most one reported check is recorded every 5 minutes per process.
+- The dashboard shows availability for 24 hours and 7 days from stored rows only. Before any check exists it shows **No checks yet**; it never shows 100%.
+- `GET /api/health` itself still writes nothing and stays safe to ping. `HEALTH_REPORT_TOKEN` is a secret: never commit it.
+
 ## Write cost
 
-The dashboard endpoint (`GET /api/admin/dashboard`) is read-only: no database writes on load, refresh, polling or health checks. Auto-refresh runs every 30 seconds only while the browser tab is visible and the admin is on the page; Pause stops it. `GET /api/health` checks database reachability with a read and writes nothing.
+The dashboard endpoint (`GET /api/admin/dashboard`) is read-only: no database writes on load, refresh, polling or health checks. Auto-refresh runs every 30 seconds only while the browser tab is visible and the admin is on the page; Pause stops it. `GET /api/health` checks database reachability with a read and writes nothing. The only writes from monitoring are the batched hourly summary row (at most one per 5 minutes per process, plus one per hour change, plus once on shutdown), the explicit outside-in check result, and an external monitor report (throttled to one per 5 minutes). Old summary rows (30 days) and health checks (7 days) are pruned during those flushes.
 
 ## External uptime monitor settings
 
@@ -49,6 +66,7 @@ Use a free external monitor (for example UptimeRobot, Better Stack or Healthchec
 6. **Timeout:** 20 seconds.
 7. **Alert contacts:** your email and phone/push notification.
 8. **Alert when:** down for 2 consecutive checks; recovery notification on.
+9. **Optional history push:** if the monitor can send a webhook on each check, have it call `POST https://workflows.freebuff.site/api/health/report` with header `x-health-token` (set `HEALTH_REPORT_TOKEN` on the host first) and JSON `{"ok":true,"status":200,"latencyMs":123}`. Results then appear in Admin > System > Network as source `external` (at most one row every 5 minutes).
 
 ## Email delivery (password reset)
 
@@ -62,8 +80,8 @@ The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend acc
 
 ## Not yet implemented in this build
 
-- Time-series sparklines from persisted hourly summary rows.
-- A persisted 24-hour/7-day outside-in check history.
 - Per-destination historical delivery metrics beyond the last grouped alert result (stored in `app_config`).
+- Per-route request timing and live-connection history (the host does not expose them).
+- A Worker-side `setInterval` flush; the Worker flushes its in-memory summary counters after API responses, so counters from a very short isolate that serves only GET requests can be lost when the isolate ends.
 
 The dashboard marks these areas as unavailable/defaults instead of simulating data.

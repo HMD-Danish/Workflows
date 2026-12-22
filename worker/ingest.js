@@ -5,6 +5,7 @@ import { newToken, safeEqual } from './security.js';
 import { isLowWrite, noteD1Result } from './budget.js';
 import { runDailyCleanup } from './cleanup.js';
 import { audit } from './access.js';
+import { noteWebhookRun, noteAlertCreated } from './metrics.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_DEPTH = 20;
@@ -249,6 +250,7 @@ export function serializeRunRow(row) {
 const failureSamples = new Map();
 
 export async function recordRun(env, workflowId, { alertId = null, source = 'webhook', method = 'POST', statusCode, payload = '', renderedCard = null, error = '', durationMs = 0 }) {
+  noteWebhookRun(statusCode, durationMs);
   if (await isLowWrite(env)) return 0;
   if (Number(statusCode) >= 400) {
     const key = `${workflowId}|${statusCode}|${String(error || '').slice(0, 80)}`;
@@ -378,6 +380,7 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   JSON.stringify(summary.card),
   createdAt);
   const alertId = Number(inserted?.meta?.last_row_id || 0);
+  noteAlertCreated(1, createdAt);
   const runId = await recordRun(env, workflow.id, {
     alertId,
     source,

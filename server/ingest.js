@@ -5,6 +5,7 @@ import { newToken, safeEqual } from './security.js';
 import { isLowWrite } from './budget.js';
 import { runDailyCleanup } from './cleanup.js';
 import { audit } from './access.js';
+import { noteWebhookRun, noteAlertCreated } from './metrics.js';
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_DEPTH = 20;
@@ -183,6 +184,7 @@ export function serializeRunRow(row) {
 const failureSamples = new Map();
 
 export function recordRun(workflowId, { alertId = null, source = 'webhook', method = 'POST', statusCode, payload = '', renderedCard = null, error = '', durationMs = 0 }) {
+  noteWebhookRun(statusCode, durationMs);
   // Low-write mode pauses run-history detail; alert delivery continues.
   if (isLowWrite()) return 0;
   // Noisy failures are sampled: one row per workflow, status and minute.
@@ -340,6 +342,7 @@ export function deliverAlert(workflow, rawPayload, parsedPayload, source = 'webh
   });
 
   const result = deliver();
+  noteAlertCreated(1, createdAt);
   noteAlertCounter(workflow.id, summary, result.alertId, createdAt);
   // One daily batched cleanup job; cheap in-memory check on every alert. System-health
   // notices are skipped so cleanup summaries can never trigger another cleanup loop.

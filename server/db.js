@@ -161,6 +161,32 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS metric_summaries (
+  hour_key TEXT PRIMARY KEY,
+  updated_at INTEGER NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0,
+  errors INTEGER NOT NULL DEFAULT 0,
+  webhook_runs INTEGER NOT NULL DEFAULT 0,
+  webhook_failed INTEGER NOT NULL DEFAULT 0,
+  webhook_p95_ms INTEGER,
+  alerts INTEGER NOT NULL DEFAULT 0,
+  rows_written INTEGER,
+  db_latency_ms REAL,
+  checks_total INTEGER NOT NULL DEFAULT 0,
+  checks_ok INTEGER NOT NULL DEFAULT 0,
+  storage_bytes INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS health_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  checked_at INTEGER NOT NULL,
+  ok INTEGER NOT NULL DEFAULT 0,
+  status_code INTEGER NOT NULL DEFAULT 0,
+  latency_ms REAL,
+  source TEXT NOT NULL DEFAULT 'admin',
+  detail TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS auth_rate (
   key TEXT PRIMARY KEY,
   window_start INTEGER NOT NULL,
