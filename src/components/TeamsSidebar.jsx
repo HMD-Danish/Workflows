@@ -25,6 +25,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
   const [openTeams, setOpenTeams] = useState(() => readJson(OPEN_KEY, {}));
   const [hiddenTeams, setHiddenTeams] = useState(() => readJson(HIDDEN_KEY, {}));
   const [teamMenu, setTeamMenu] = useState(null);
+  const [teamMenuAnchor, setTeamMenuAnchor] = useState(null);
   const [addMenuAnchor, setAddMenuAnchor] = useState(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);

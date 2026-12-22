@@ -537,6 +537,14 @@ async function main() {
     check('Unknown API route returns JSON 404', 'HTTP 404 + JSON error', `HTTP ${r.status} ${r.json?.error}`, r.status === 404 && !!r.json?.error);
   }
 
+  // ---------------------------------------------------------------- cleanup
+  {
+    // Remove the test team, channels, workflows, alerts and invites through the API.
+    const del = await owner.delete(`/api/teams/${teamId}`, { body: { confirmName: `Ops ${RUN_ID}` } });
+    const gone = await owner.get(`/api/teams/${teamId}/settings`);
+    check('Owner deletes the test team (cleanup)', 'delete 200, team settings then 404', `delete=${del.status} settings=${gone.status}`, (del.status === 200 || del.status === 404) && gone.status === 404);
+  }
+
   // ---------------------------------------------------------------- summary
   const failed = results.filter((r) => !r.pass);
   console.log(`\n──────────────────────────────────────────────────────────────`);

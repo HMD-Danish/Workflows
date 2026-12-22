@@ -19,6 +19,7 @@ FlowTeams runs as a single service: one Cloudflare Worker serves the API and the
 | Static files | `dist/` (Vite build) |
 | Database | D1 binding `DB`, schema created on the first API request |
 | Live updates | Freebuff Sites realtime rooms, binding `REALTIME`, enabled by `"realtime": true` in the manifest |
+| Last production deployment | `2026-12-22T20:01:41Z` — bundle `assets/index-RPeE0FQz.js`, Worker `worker-dist/worker.js` (302.3 kb), `/api/health` `{"status":"ok","db":"ok"}` |
 
 The manifest (`sites.manifest.json`) sets `"spa": true`, `"realtime": true`, `assetsDirectory: "dist"` and one ES module `worker.js` pointing to `worker-dist/worker.js`.
 
@@ -53,6 +54,8 @@ Bindings come from the platform and the manifest:
 - `DB`: D1 database
 - `REALTIME`: Freebuff Sites realtime helper
 - `ASSETS`: static assets from `dist/`
+
+The Worker counts each workflow's webhook rate in the D1 table `webhook_rate` (one upsert per valid webhook request) and failed sign-ins in the D1 table `auth_rate` (one upsert per failed sign-in, cleared on a successful sign-in) so both limits are shared across isolates; the Node server keeps the same counters in memory.
 
 Optional Worker environment variables: `WEBHOOK_RATE_LIMIT` (default 120), `ALERT_RETENTION_DAYS` (default 30), `APP_SECRET` (keys AES-256-GCM encryption of stored webhook secrets; recommended), `APP_ORIGIN` (fixed origin for realtime tickets), `APP_VERSION` (shown in `/api/health`). No secret keys are stored in the repository or in the manifest. Deploy credentials are held outside the repository (project secrets in the hosting tool).
 
@@ -90,7 +93,7 @@ After a deploy, check:
 
 1. `GET https://<host>/api/health` returns `200` with `"status":"ok"` and `"db":"ok"`.
 2. The served HTML references the new bundle file name in `dist/index.html`.
-3. Run the live API suite: `node tests/live-test.mjs https://<host>` (70 checks).
+3. Run the live API suite: `node tests/live-test.mjs https://<host>` (80 checks) and `node tests/phase34-live.mjs https://<host>` (27 checks).
 4. Open the channel feed and send a webhook alert. Confirm it appears without a reload.
 
 Never deploy by uploading `.env`, `data/`, `*.db`, logs or `node_modules/`. The deploy manifest lists only `worker-dist/worker.js` and `dist/`.

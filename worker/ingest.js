@@ -135,39 +135,35 @@ async function loginKey(ip, email) {
   return `loginfail:${(await hashSecret(`${ip}|${email}`)).slice(0, 40)}`;
 }
 
+// Failed sign-in counts are shared in D1 (auth_rate) so the lockout holds across Worker isolates.
 export async function checkLoginFailures(env, ip, email) {
   const key = await loginKey(ip, email);
-  const rec = loginFailures.get(key);
-  if (!rec) return 0;
-  if (Date.now() - rec.windowStart > 15 * 60 * 1000) {
-    loginFailures.delete(key);
-    return 0;
-  }
-  return rec.count || 0;
+  const row = await one(env, 'SELECT window_start, count FROM auth_rate WHERE key = ?', key);
+  if (!row) return 0;
+  if (Date.now() - Number(row.window_start) > 15 * 60 * 1000) return 0;
+  return Number(row.count) || 0;
 }
 
 export async function noteLoginFailure(env, ip, email) {
   const key = await loginKey(ip, email);
   const now = Date.now();
-  const windowStart = Math.floor(now / (15 * 60 * 1000)) * (15 * 60 * 1000);
-  let rec = loginFailures.get(key);
-  if (!rec || rec.windowStart !== windowStart) rec = { windowStart, count: 0, lockedUntil: 0, eventSent: false };
-  rec.count += 1;
-  if (rec.count >= 5) {
-    rec.lockedUntil = now + Math.min(15 * 60 * 1000, 60000 * (2 ** Math.min(4, rec.count - 5)));
-    if (!rec.eventSent) {
-      rec.eventSent = true;
-      await logSecurityEvent(env, 'security.login_locked', 'Failed sign-in threshold reached; sign-in temporarily locked', ip);
-    }
-  }
-  loginFailures.set(key, rec);
-  if (loginFailures.size > MAX_RATE_KEYS) {
-    for (const [entryKey, value] of loginFailures) if (value.windowStart !== windowStart) loginFailures.delete(entryKey);
+  const windowMs = 15 * 60 * 1000;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  await run(env, `
+    INSERT INTO auth_rate (key, window_start, count) VALUES (?, ?, 1)
+    ON CONFLICT(key) DO UPDATE SET
+      count = CASE WHEN auth_rate.window_start = excluded.window_start THEN auth_rate.count + 1 ELSE 1 END,
+      window_start = excluded.window_start
+  `, key, windowStart);
+  const row = await one(env, 'SELECT count FROM auth_rate WHERE key = ?', key);
+  const count = Math.max(1, Number(row?.count) || 1);
+  if (count === 5) {
+    await logSecurityEvent(env, 'security.login_locked', 'Failed sign-in threshold reached; sign-in temporarily locked', ip);
   }
 }
 
 export async function clearLoginFailures(env, ip, email) {
-  loginFailures.delete(await loginKey(ip, email));
+  await run(env, 'DELETE FROM auth_rate WHERE key = ?', await loginKey(ip, email));
 }
 
 export async function checkWebhookRate(env, workflowId) {
@@ -175,21 +171,26 @@ export async function checkWebhookRate(env, workflowId) {
   const limit = Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : 120;
   const now = Date.now();
   const windowStart = Math.floor(now / 60000) * 60000;
-  let bucket = webhookRateBuckets.get(workflowId);
-  if (!bucket || bucket.windowStart !== windowStart) bucket = { windowStart, count: 0, eventSent: false };
-  bucket.count += 1;
-  webhookRateBuckets.set(workflowId, bucket);
-  if (bucket.count > limit && !bucket.eventSent) {
-    bucket.eventSent = true;
+  // Shared counter in D1 so the limit holds across Worker isolates and regions.
+  await run(env, `
+    INSERT INTO webhook_rate (workflow_id, window_start, count) VALUES (?, ?, 1)
+    ON CONFLICT(workflow_id) DO UPDATE SET
+      count = CASE WHEN webhook_rate.window_start = excluded.window_start THEN webhook_rate.count + 1 ELSE 1 END,
+      window_start = excluded.window_start
+  `, workflowId, windowStart);
+  const row = await one(env, 'SELECT count, window_start FROM webhook_rate WHERE workflow_id = ?', workflowId);
+  const count = Math.max(1, Number(row?.count) || 1);
+  if (count === limit + 1) {
     await logSecurityEvent(env, 'security.webhook_rate_limited', 'Workflow webhook rate limit reached', '');
   }
-  if (webhookRateBuckets.size > MAX_RATE_KEYS) {
-    for (const [key, value] of webhookRateBuckets) if (value.windowStart !== windowStart) webhookRateBuckets.delete(key);
+  // Occasional old-window cleanup: one bounded delete when the map/table could grow.
+  if (count === 1 && Math.floor(now / 60000) % 60 === 0) {
+    await run(env, 'DELETE FROM webhook_rate WHERE window_start < ?', now - 2 * 60000).catch(() => {});
   }
   return {
-    allowed: bucket.count <= limit,
+    allowed: count <= limit,
     limit,
-    remaining: Math.max(0, limit - bucket.count),
+    remaining: Math.max(0, limit - count),
     retryAfter: Math.max(1, Math.ceil((windowStart + 60000 - now) / 1000)),
   };
 }

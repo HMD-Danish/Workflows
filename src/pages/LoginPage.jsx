@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, User, UserPlus,
+  AlertCircle, ArrowRight, Check, Eye, EyeOff, Lock, Mail, User, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';

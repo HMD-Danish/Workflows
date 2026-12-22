@@ -5,9 +5,14 @@ const ThemeContext = createContext(null);
 const ToastContext = createContext(null);
 
 const THEME_PREFS = ['auto', 'light', 'dark'];
+const THEME_KEY = 'ft:theme';
 
 function normalizeTheme(value) {
   return THEME_PREFS.includes(value) ? value : 'auto';
+}
+
+function storedTheme() {
+  try { return normalizeTheme(localStorage.getItem(THEME_KEY)); } catch { return 'auto'; }
 }
 
 function systemTheme() {
@@ -16,7 +21,7 @@ function systemTheme() {
 }
 
 export function ThemeProvider({ children }) {
-  const themePref = 'auto';
+  const [themePref, setThemePrefState] = useState(storedTheme);
   const [system, setSystem] = useState(systemTheme);
 
   useEffect(() => {
@@ -28,20 +33,34 @@ export function ThemeProvider({ children }) {
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
-  const mode = system;
+  const mode = themePref === 'auto' ? system : themePref;
+
+  useEffect(() => {
+    try {
+      if (themePref === 'auto') localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, themePref);
+    } catch { /* ignore storage errors */ }
+  }, [themePref]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
     document.documentElement.dataset.themePreference = themePref;
     document.documentElement.style.colorScheme = mode;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', mode === 'dark' ? '#0B0F12' : '#F5F5F7');
-
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      const media = meta.getAttribute('media') || '';
+      const matches = mode === 'dark' ? /dark/.test(media) || !media : /light/.test(media) || !media;
+      if (matches) meta.setAttribute('content', mode === 'dark' ? '#0B0F12' : '#F5F5F7');
+    });
   }, [mode, themePref]);
 
-  const setThemePref = useCallback(() => {}, []);
-  const setMode = useCallback(() => {}, []);
-  const toggleTheme = useCallback(() => {}, []);
+  const setThemePref = useCallback((value) => { setThemePrefState(normalizeTheme(value)); }, []);
+  const setMode = useCallback((value) => { setThemePrefState(value === 'dark' || value === 'light' ? value : 'auto'); }, []);
+  const toggleTheme = useCallback(() => {
+    setThemePrefState((current) => {
+      const effective = current === 'auto' ? systemTheme() : current;
+      return effective === 'dark' ? 'light' : 'dark';
+    });
+  }, []);
   const value = useMemo(() => ({
     mode, themePref, setThemePref, setMode, toggleTheme,
   }), [mode, themePref, setThemePref, setMode, toggleTheme]);

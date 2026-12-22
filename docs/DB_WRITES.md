@@ -2,7 +2,7 @@
 
 Last updated: 21 December 2026. This document records why Freebuff Sites paused the app for **“free daily database rows written limit reached”**, what changed, the measured before/after row counts, and what to do if usage ever outgrows the free allowance. It contains no secrets.
 
-> **Current status:** the write fixes are implemented for both backends (`server/*` Node/SQLite and `worker/*` Cloudflare Worker/D1), built and tested locally. The Freebuff preview and production URLs were still paused at 21:23 UTC on 21 December 2026 (`dailyD1Writes` 20,041 / 20,000) and reset at **00:00 UTC on 22 December 2026**. Deploying the new build is blocked until that reset.
+> **Current status (22 December 2026):** the write fixes and monitoring build are deployed to production (`https://workflows.freebuff.site`, bundle `assets/index-RPeE0FQz.js`, deployed `2026-12-22T20:01:41Z`) and `/api/health` is `ok`. Local `tests/measure-writes.mjs` rechecked read-only page loads: 25 authenticated `GET /api/bootstrap` calls and 60 `GET /api/health` calls wrote **0 data rows / 0 estimated D1 rows**. The Worker now keeps the per-workflow webhook rate counter in D1 (`webhook_rate`, one upsert per valid webhook request, about one extra row write per webhook alert) and failed sign-in counters in D1 (`auth_rate`, one upsert per failed sign-in, deleted on a successful sign-in), so both limits hold across Worker isolates. The Sites quota snapshot seen on 22 December was cached at `19:32:40Z` (`dailyD1Writes` 120 / 20,000, `d1Writes` 49,178 / 200,000), so writes made after that time could not be read from the panel during this test round.
 
 ## 1. Cause first
 
