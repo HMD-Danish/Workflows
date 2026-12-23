@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, Check, Star, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText, prefersReducedMotion } from '../lib/utils.js';
+import { Icon } from './Icon.jsx';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_COMMENT = 500;
@@ -200,12 +200,12 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
           aria-label="Close feedback"
           disabled={phase === 'sending'}
         >
-          <X size={17} aria-hidden="true" />
+          <Icon name="X" size={17} />
         </button>
 
         {phase === 'sent' && doneView ? (
           <div className="fb-done" role="status">
-            <span className="fb-done-mark" aria-hidden="true"><Check size={28} strokeWidth={3} /></span>
+            <span className="fb-done-mark" aria-hidden="true"><Icon name="Check" size={28} /></span>
             <h2 id={titleId}>Thank you for your feedback</h2>
             <p>Your note is on its way to the FlowTeams team.</p>
             <button type="button" className="fb-done-btn" onClick={() => onCloseRef.current?.()}>Done</button>
@@ -249,7 +249,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                         if (error) setError('');
                       }}
                     >
-                      <Star key={`${star}-${popTick}`} size={32} className="fb-star-svg" strokeWidth={1.8} fill="currentColor" aria-hidden="true" />
+                      <Icon name="Star" key={`${star}-${popTick}`} size={32} className="fb-star-svg" fill="currentColor" />
                     </button>
                   );
                 })}
@@ -274,7 +274,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                 value={email}
                 disabled={phase !== 'idle'}
                 onChange={(event) => { setEmail(event.target.value); if (error) setError(''); }}
-              />
+             />
             </div>
 
             <div className="fb-field">
@@ -291,7 +291,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                 value={comment}
                 disabled={phase !== 'idle'}
                 onChange={(event) => { setComment(event.target.value.slice(0, MAX_COMMENT)); if (error) setError(''); }}
-              />
+             />
             </div>
 
             {/* Honeypot: hidden from people, tempting for bots. */}
@@ -305,13 +305,13 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                 autoComplete="off"
                 value={website}
                 onChange={(event) => setWebsite(event.target.value)}
-              />
+             />
             </div>
 
             <div className="fb-error-slot" aria-live="assertive">
               {error && (
                 <div key={shakeKey} className="fb-error" role="alert">
-                  <AlertCircle size={16} aria-hidden="true" />
+                  <Icon name="AlertCircle" size="sm" />
                   <span>{error}</span>
                 </div>
               )}

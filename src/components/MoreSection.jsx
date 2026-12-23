@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
-import { Info, Linkedin, MessageSquareHeart, Share2 } from 'lucide-react';
 import { cx } from '../lib/utils.js';
+import { Icon } from './Icon.jsx';
 
 export const LINKEDIN_PROFILE_URL = 'https://www.linkedin.com/in/hakeem-mohammad-danish-631188324/';
 export const SITE_SHARE_URL = 'https://workflows.freebuff.site/';
@@ -14,11 +14,11 @@ export const APP_VERSION = '1.0.0';
 export default function MoreSection({ onFeedback, onAbout, className = '' }) {
   const titleId = useId();
   const items = [
-    { key: 'feedback', label: 'Give feedback', icon: MessageSquareHeart, type: 'button', onClick: onFeedback },
+    { key: 'feedback', label: 'Give feedback', icon: 'MessageSquareHeart', type: 'button', onClick: onFeedback },
     {
       key: 'linkedin',
       label: 'Connect on LinkedIn',
-      icon: Linkedin,
+      icon: 'Linkedin',
       type: 'link',
       href: LINKEDIN_PROFILE_URL,
       external: true,
@@ -26,12 +26,12 @@ export default function MoreSection({ onFeedback, onAbout, className = '' }) {
     {
       key: 'share',
       label: 'Share on LinkedIn',
-      icon: Share2,
+      icon: 'Share2',
       type: 'link',
       href: LINKEDIN_SHARE_URL,
       external: true,
     },
-    { key: 'about', label: 'About me', icon: Info, type: 'button', onClick: onAbout },
+    { key: 'about', label: 'About me', icon: 'Info', type: 'button', onClick: onAbout },
   ];
 
   return (
@@ -39,10 +39,9 @@ export default function MoreSection({ onFeedback, onAbout, className = '' }) {
       <h2 id={titleId} className="more-title">More</h2>
       <div className="more-list">
         {items.map((item) => {
-          const Icon = item.icon;
-          const content = (
+                    const content = (
             <>
-              <span className="more-icon" aria-hidden="true"><Icon size={17} strokeWidth={1.9} /></span>
+              <span className="more-icon" aria-hidden="true"><Icon name={item.icon} size="sm" /></span>
               <span className="more-label">{item.label}</span>
             </>
           );

@@ -1,8 +1,8 @@
 import React from 'react';
-import { Linkedin } from 'lucide-react';
 import { Modal } from './ui.jsx';
 import { LogoMark } from './Logo.jsx';
 import { APP_VERSION, LINKEDIN_PROFILE_URL } from './MoreSection.jsx';
+import { Icon } from './Icon.jsx';
 
 export default function AboutSheet({ open, onClose }) {
   return (
@@ -21,7 +21,7 @@ export default function AboutSheet({ open, onClose }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <Linkedin size={17} aria-hidden="true" />
+          <Icon name="Linkedin" size={17} />
           <span>Connect on LinkedIn</span>
         </a>
         <p className="about-version">FlowTeams version {APP_VERSION}</p>

@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, Check, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { cx, errorText } from '../lib/utils.js';
 import { Button, Logo, LogoMark, ThemeToggle } from '../components/ui.jsx';
+import { Icon } from '../components/Icon.jsx';
 
 function strengthOf(password) {
   const value = String(password || '');
@@ -64,7 +64,7 @@ export default function ResetPasswordPage() {
           <section className="auth-card glass reset-card" aria-labelledby="reset-title">
             {done ? (
               <div className="reset-success" role="status">
-                <span className="reset-success-check" aria-hidden="true"><Check size={30} strokeWidth={3} /></span>
+                <span className="reset-success-check" aria-hidden="true"><Icon name="Check" size={30} /></span>
                 <p className="auth-eyebrow">Password updated</p>
                 <h1 id="reset-title">You can sign in now</h1>
                 <p className="auth-lede">All old sessions were signed out. Use your new password to sign in.</p>
@@ -72,7 +72,7 @@ export default function ResetPasswordPage() {
               </div>
             ) : (
               <form onSubmit={submit} noValidate>
-                <p className="auth-eyebrow"><ShieldCheck size={14} aria-hidden="true" /> Password reset</p>
+                <p className="auth-eyebrow"><Icon name="ShieldCheck" size={14} /> Password reset</p>
                 <h1 id="reset-title">Choose a new password</h1>
                 <p className="auth-lede">Your link expires 30 minutes after it was created and works only once.</p>
                 <div className="field">
@@ -81,10 +81,10 @@ export default function ResetPasswordPage() {
                     <span className="field-hint">At least 8 characters</span>
                   </div>
                   <div className="input-shell">
-                    <Lock size={17} aria-hidden="true" />
+                    <Icon name="Lock" size={17} />
                     <input id="reset-password" type={show ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => { setPassword(event.target.value); if (error) setError(''); }} placeholder="Make a strong password" maxLength={200} disabled={busy} autoFocus />
                     <button type="button" className="input-reveal" onClick={() => setShow((value) => !value)} aria-label={show ? 'Hide password' : 'Show password'}>
-                      {show ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                      {show ? <Icon name="EyeOff" size={17} /> : <Icon name="Eye" size={17} />}
                     </button>
                   </div>
                   <div className={cx('strength-meter', `is-${strength.tone}`)} aria-live="polite">
@@ -95,11 +95,11 @@ export default function ResetPasswordPage() {
                 <div className="field">
                   <label className="field-label" htmlFor="reset-confirm">Confirm new password</label>
                   <div className="input-shell">
-                    <Lock size={17} aria-hidden="true" />
+                    <Icon name="Lock" size={17} />
                     <input id="reset-confirm" type={show ? 'text' : 'password'} autoComplete="new-password" value={confirm} onChange={(event) => { setConfirm(event.target.value); if (error) setError(''); }} placeholder="Type it again" maxLength={200} disabled={busy} />
                   </div>
                 </div>
-                {error && <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{error}</span></div>}
+                {error && <div className="form-error" role="alert"><Icon name="AlertCircle" size="sm" /><span>{error}</span></div>}
                 <Button type="submit" variant="primary" size="lg" loading={busy} className="auth-submit">Update password</Button>
                 <p className="auth-small"><Link className="link-btn" to="/login">Back to sign in</Link></p>
               </form>

@@ -1,44 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Check, ChevronRight, Clock, Copy, KeyRound, Link2, LogOut, Plus, ScrollText, ShieldCheck, Sun, Trash2, User, UserPlus, Users, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
-import { useTheme, useToast } from '../lib/context.jsx';
+import { useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
 import { useDropletTabs } from '../lib/motion.js';
 import {
-  Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Segmented, Spinner,
+  Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Spinner,
 } from '../components/ui.jsx';
-
-function AppearanceCard() {
-  const { themePref, setThemePref } = useTheme();
-  return (
-    <section className="settings-card glass liquid-tilt settings-appearance" aria-labelledby="settings-appearance-title">
-      <div className="settings-card-head">
-        <span className="settings-card-icon"><Sun size={19} aria-hidden="true" /></span>
-        <div>
-          <h2 id="settings-appearance-title">Appearance</h2>
-          <p>Follow the system or pick a theme. Saved on this device.</p>
-        </div>
-      </div>
-      <div className="settings-appearance-row">
-        <span>Theme</span>
-        <Segmented
-          label="Theme"
-          value={themePref}
-          onChange={setThemePref}
-          options={[
-            { value: 'auto', label: 'Auto' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-        />
-      </div>
-    </section>
-  );
-}
+import { Icon } from '../components/Icon.jsx';
 
 function NoTeamsSettings({ onCreateTeam, user }) {
   const navigate = useNavigate();
@@ -53,13 +23,13 @@ function NoTeamsSettings({ onCreateTeam, user }) {
         <h1>Create a team to open settings</h1>
         <p className="empty-hero-copy">Team settings hold members, invite links, and the audit log. Your account settings are below once you have a team.</p>
         <div className="empty-hero-actions">
-          <Button variant="primary" size="lg" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
+          <Button variant="primary" size="lg" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
         </div>
       </section>
       {user?.role === 'admin' && (
         <section className="settings-card glass admin-entry" aria-labelledby="settings-admin-title">
           <div className="settings-card-head">
-            <span className="settings-card-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+            <span className="settings-card-icon"><Icon name="ShieldCheck" size={19} /></span>
             <div>
               <h2 id="settings-admin-title">Admin</h2>
               <p>Manage users, workflows, feedback and security.</p>
@@ -67,11 +37,10 @@ function NoTeamsSettings({ onCreateTeam, user }) {
           </div>
           <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/admin')}>
             <span>Open Admin</span>
-            <ChevronRight size={17} aria-hidden="true" />
+            <Icon name="ChevronRight" size={17} />
           </button>
         </section>
       )}
-      <AppearanceCard />
     </div>
   );
 }
@@ -241,7 +210,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
         toast(`You left ${activeTeam?.name || 'the team'}.`, 'success');
       } else {
         await api(`/teams/${teamId}/members/${confirm.member.id}`, { method: 'DELETE' });
-        toast(`${confirm.member.name} was removed from ${activeTeam?.name || 'the team'}.`, 'success');
+        toast(`${confirm.member.name} was deleted from ${activeTeam?.name || 'the team'}.`, 'success');
       }
       setConfirm(null);
       reload();
@@ -332,7 +301,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
         {user?.role === 'admin' && (
           <section className="settings-card glass admin-entry" aria-labelledby="settings-admin-title">
             <div className="settings-card-head">
-              <span className="settings-card-icon"><ShieldCheck size={19} aria-hidden="true" /></span>
+              <span className="settings-card-icon"><Icon name="ShieldCheck" size={19} /></span>
               <div>
                 <h2 id="settings-admin-title">Admin</h2>
                 <p>Manage users, workflows, feedback and security.</p>
@@ -340,18 +309,18 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             </div>
             <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/admin')}>
               <span>Open Admin</span>
-              <ChevronRight size={17} aria-hidden="true" />
+              <Icon name="ChevronRight" size={17} />
             </button>
           </section>
         )}
         <section className="settings-card glass" aria-labelledby="settings-team-title">
           <div className="settings-card-head">
-            <span className="settings-card-icon"><Users size={19} aria-hidden="true" /></span>
+            <span className="settings-card-icon"><Icon name="Users" size={19} /></span>
             <div>
               <h2 id="settings-team-title">Team</h2>
               <p>{activeTeam ? activeTeam.name : 'Team'}</p>
             </div>
-            {activeTeam && <span className={cx('role-badge', activeTeam.role === 'Owner' && 'is-owner')}><ShieldCheck size={13} aria-hidden="true" /> {activeTeam.role}</span>}
+            {activeTeam && <span className={cx('role-badge', activeTeam.role === 'Owner' && 'is-owner')}><Icon name="ShieldCheck" size={13} /> {activeTeam.role}</span>}
           </div>
 
           {settingsLoading && !settings ? (
@@ -370,10 +339,10 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                         onChange={(event) => { setTeamName(event.target.value); if (teamError) setTeamError(''); }}
                         maxLength={80}
                         disabled={!owner || teamSaving}
-                      />
+                     />
                     </div>
                     {owner && (
-                      <Button type="submit" variant="secondary" icon={Check} loading={teamSaving} disabled={!teamName.trim() || teamName.trim() === settings.team.name}>
+                      <Button type="submit" variant="secondary" icon="Check" loading={teamSaving} disabled={!teamName.trim() || teamName.trim() === settings.team.name}>
                         Save
                       </Button>
                     )}
@@ -386,7 +355,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
               {owner && (
                 <div className="invite-box glass-inset">
                   <div className="invite-head">
-                    <span className="invite-icon"><UserPlus size={17} aria-hidden="true" /></span>
+                    <span className="invite-icon"><Icon name="UserPlus" size={17} /></span>
                     <div>
                       <h3>Invite people</h3>
                       <p>Anyone with this link can create an account and join as a Member. It expires after 7 days.</p>
@@ -400,13 +369,13 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                       </div>
                       <div className="invite-foot">
                         <span>Expires {formatDateTime(invite.expiresAt)}</span>
-                        <Button variant="ghost" size="sm" icon={Link2} loading={inviteBusy} onClick={createInvite}>Create new link</Button>
+                        <Button variant="ghost" size="sm" icon='Link2' loading={inviteBusy} onClick={createInvite}>Create new link</Button>
                       </div>
                     </>
                   ) : (
                     <div className="invite-empty">
                       <span>No active invite link.</span>
-                      <Button variant="primary" size="sm" icon={UserPlus} loading={inviteBusy} onClick={createInvite}>Create invite link</Button>
+                      <Button variant="primary" size="sm" icon='UserPlus' loading={inviteBusy} onClick={createInvite}>Create invite link</Button>
                     </div>
                   )}
                 </div>
@@ -421,7 +390,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                   <Button
                     variant="ghost"
                     className="btn-danger-text"
-                    icon={LogOut}
+                    icon='LogOut'
                     onClick={(event) => {
                       const rect = event.currentTarget.getBoundingClientRect();
                       setConfirm({ type: 'leave', origin: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
@@ -437,7 +406,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
 
         <section className="settings-card glass" aria-labelledby="settings-members-title">
           <div className="settings-card-head">
-            <span className="settings-card-icon"><UserPlus size={19} aria-hidden="true" /></span>
+            <span className="settings-card-icon"><Icon name="UserPlus" size={19} /></span>
             <div>
               <h2 id="settings-members-title">Members</h2>
               <p>{settings ? plural(members.length, 'person', 'people') + ` in ${settings.team.name}` : 'People in this team'}</p>
@@ -476,7 +445,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                           {roleBusyId === member.id && <Spinner size={14} />}
                           {!isSelf && (
                             <IconButton
-                              label={`Remove ${member.name} from the team`}
+                              label={`Delete ${member.name} from the team`}
                               className="btn-danger-text"
                               disabled={locked || confirmBusy}
                               onClick={(event) => {
@@ -484,7 +453,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                                 setConfirm({ type: 'remove', member, origin: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
                               }}
                             >
-                              <Trash2 size={16} />
+                              <Icon name="Trash2" size={16} />
                             </IconButton>
                           )}
                         </>
@@ -498,13 +467,13 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             </ul>
           ) : null}
           {settings && !owner && (
-            <p className="field-note">Only team Owners can change roles or remove members.</p>
+            <p className="field-note">Only team Owners can change roles or delete members.</p>
           )}
         </section>
 
         <section className="settings-card glass" aria-labelledby="settings-account-title">
           <div className="settings-card-head">
-            <span className="settings-card-icon"><User size={19} aria-hidden="true" /></span>
+            <span className="settings-card-icon"><Icon name="User" size={19} /></span>
             <div>
               <h2 id="settings-account-title">Your account</h2>
               <p>{user?.email}</p>
@@ -516,7 +485,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
               <label className="field-label" htmlFor="settings-account-name">Name</label>
               <div className="settings-inline-row">
                 <div className="input-shell">
-                  <User size={16} aria-hidden="true" />
+                  <Icon name="User" size={16} />
                   <input
                     id="settings-account-name"
                     type="text"
@@ -524,9 +493,9 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                     onChange={(event) => { setAccountName(event.target.value); if (accountError) setAccountError(''); }}
                     maxLength={80}
                     disabled={accountSaving}
-                  />
+                 />
                 </div>
-                <Button type="submit" variant="secondary" icon={Check} loading={accountSaving} disabled={!accountName.trim() || accountName.trim() === user?.name}>
+                <Button type="submit" variant="secondary" icon="Check" loading={accountSaving} disabled={!accountName.trim() || accountName.trim() === user?.name}>
                   Save
                 </Button>
               </div>
@@ -537,7 +506,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
           <div className="settings-divider" aria-hidden="true" />
 
           <form className="settings-form" onSubmit={savePassword} noValidate>
-            <h3 className="settings-subhead"><KeyRound size={15} aria-hidden="true" /> Change password</h3>
+            <h3 className="settings-subhead"><Icon name="KeyRound" size={15} /> Change password</h3>
             <div className="settings-two-col">
               <div className="field">
                 <label className="field-label" htmlFor="settings-current-password">Current password</label>
@@ -549,7 +518,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                     value={currentPassword}
                     onChange={(event) => { setCurrentPassword(event.target.value); if (passwordError) setPasswordError(''); }}
                     disabled={passwordSaving}
-                  />
+                 />
                 </div>
               </div>
               <div className="field">
@@ -562,14 +531,14 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                     value={newPassword}
                     onChange={(event) => { setNewPassword(event.target.value); if (passwordError) setPasswordError(''); }}
                     disabled={passwordSaving}
-                  />
+                 />
                 </div>
               </div>
             </div>
             {passwordError && <div className="form-error" role="alert"><span>{passwordError}</span></div>}
             <div className="settings-password-actions">
               <span className="field-note">At least 8 characters. Changing it signs out your other sessions.</span>
-              <Button type="submit" variant="secondary" icon={KeyRound} loading={passwordSaving} disabled={!currentPassword || !newPassword}>
+              <Button type="submit" variant="secondary" icon='KeyRound' loading={passwordSaving} disabled={!currentPassword || !newPassword}>
                 Change password
               </Button>
             </div>
@@ -579,7 +548,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
         {owner && (
           <section className="settings-card glass settings-audit" aria-labelledby="settings-audit-title">
             <div className="settings-card-head">
-              <span className="settings-card-icon"><ScrollText size={19} aria-hidden="true" /></span>
+              <span className="settings-card-icon"><Icon name="ScrollText" size={19} /></span>
               <div>
                 <h2 id="settings-audit-title">Audit log</h2>
                 <p>Recent changes in {activeTeam?.name}. Only team Owners can see this.</p>
@@ -602,7 +571,7 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                     <span className="audit-dot" aria-hidden="true" />
                     <div className="audit-main">
                       <p>{entry.detail || entry.action}</p>
-                      <span><strong>{entry.actorName || 'System'}</strong> · <Clock size={12} aria-hidden="true" /> {formatDateTime(entry.createdAt)}</span>
+                      <span><strong>{entry.actorName || 'System'}</strong> · <Icon name="Clock" size={12} /> {formatDateTime(entry.createdAt)}</span>
                     </div>
                   </li>
                 ))}
@@ -623,21 +592,20 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
           </section>
         )}
 
-        <AppearanceCard />
       </div>
 
       <ConfirmDialog
         open={Boolean(confirm)}
-        title={confirm?.type === 'leave' ? `Leave ${activeTeam?.name || 'this team'}?` : `Remove ${confirm?.member?.name || 'this member'}?`}
+        title={confirm?.type === 'leave' ? `Leave ${activeTeam?.name || 'this team'}?` : `Delete ${confirm?.member?.name || 'this member'}?`}
         message={confirm?.type === 'leave'
           ? 'You will lose access to this team’s channels and alerts. Only a new invite link can add you back.'
           : `${confirm?.member?.name || 'This member'} will lose access to the team and its channels. Their past alerts in channels stay where they are.`}
-        confirmLabel={confirm?.type === 'leave' ? 'Leave team' : 'Remove member'}
+        confirmLabel={confirm?.type === 'leave' ? 'Leave team' : 'Delete member'}
         onCancel={() => { if (!confirmBusy) setConfirm(null); }}
         onConfirm={confirmRemove}
         loading={confirmBusy}
         origin={confirm?.origin || null}
-      />
+     />
     </div>
   );
 }

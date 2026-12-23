@@ -55,7 +55,7 @@ export function LogoMark({
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeLinejoin="round"
-        />
+       />
       </svg>
     );
   }
@@ -65,15 +65,15 @@ export function LogoMark({
       <svg {...common}>
         <defs>
           <mask id={maskId}>
-            <rect width="100" height="100" fill="#ffffff" />
+            <rect width="100" height="100" fill="var(--white)" />
             <path
               d={LOGO_PATH}
               fill="none"
-              stroke="#000000"
+              stroke="var(--black)"
               strokeWidth={strokeWidth}
               strokeLinecap="round"
               strokeLinejoin="round"
-            />
+           />
           </mask>
         </defs>
         <rect width="100" height="100" rx={LOGO_RADIUS} fill="currentColor" mask={`url(#${maskId})`} />
@@ -91,8 +91,8 @@ export function LogoMark({
           x2={LOGO_GRADIENT.x2}
           y2={LOGO_GRADIENT.y2}
         >
-          <stop offset={LOGO_STOPS[0].offset} style={{ stopColor: `var(--teal, ${LOGO_STOPS[0].light})` }} />
-          <stop offset={LOGO_STOPS[1].offset} style={{ stopColor: `var(--teal-strong, ${LOGO_STOPS[1].light})` }} />
+          <stop offset={LOGO_STOPS[0].offset} style={{ stopColor: 'var(--teal)' }} />
+          <stop offset={LOGO_STOPS[1].offset} style={{ stopColor: 'var(--teal-strong)' }} />
         </linearGradient>
       </defs>
       <rect width="100" height="100" rx={LOGO_RADIUS} fill={`url(#${gradId})`} />
@@ -100,11 +100,11 @@ export function LogoMark({
         className="brand-logo-path"
         d={LOGO_PATH}
         fill="none"
-        stroke="#ffffff"
+        stroke="var(--white)"
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
+     />
     </svg>
   );
 }
@@ -123,7 +123,7 @@ export function Logo({ compact = false, to = null, size = 30, className = '' }) 
   );
   if (to) {
     return (
-      <Link to={to} className={classes} aria-label="FlowTeams home">
+      <Link to={to} className={classes} aria-label="FlowTeams home" title="FlowTeams home">
         {content}
       </Link>
     );

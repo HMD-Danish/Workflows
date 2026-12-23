@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pause, Play, RotateCcw } from 'lucide-react';
 import { prefersReducedMotion } from '../lib/utils.js';
 import { LogoMark } from './Logo.jsx';
+import { Icon } from './Icon.jsx';
 
 const START_DELAY = 300;
 
@@ -383,7 +383,7 @@ export default function LoginAd() {
             aria-label={reduced ? 'Pause and play are off with reduced motion' : playing ? 'Pause story' : 'Play story'}
             title={reduced ? 'Animations are off with reduced motion' : playing ? 'Pause' : 'Play'}
           >
-            {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+            {playing ? <Icon name="Pause" size={16} /> : <Icon name="Play" size={16} />}
           </button>
           <p className="fta-caption" aria-live="off" data-testid="login-ad-caption">{caption}</p>
           <button
@@ -393,7 +393,7 @@ export default function LoginAd() {
             aria-label="Replay story from the start"
             title="Replay"
           >
-            <RotateCcw size={15} aria-hidden="true" />
+            <Icon name="RotateCcw" size={15} />
             <span>Replay</span>
           </button>
         </div>

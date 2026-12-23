@@ -1,9 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import {
-  AlertTriangle, Check, Clock, Download, Eye, Gauge, KeyRound, LayoutDashboard, Lock, MessageSquare, Play, Power,
-  RefreshCw, ScrollText, Search, ShieldCheck, Star, Trash2, UserCheck, UserX, Users, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import AdminDashboard from '../components/AdminDashboard.jsx';
@@ -11,15 +7,16 @@ import { useToast } from '../lib/context.jsx';
 import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
 import { Button, CopyButton, Spinner } from '../components/ui.jsx';
+import { Icon } from '../components/Icon.jsx';
 
 const TABS = [
-  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'system', label: 'System', icon: Gauge },
-  { key: 'users', label: 'Users', icon: Users },
-  { key: 'workflows', label: 'Workflows', icon: WorkflowIcon },
-  { key: 'feedback', label: 'Feedback', icon: MessageSquare },
-  { key: 'audit', label: 'Audit log', icon: ScrollText },
-  { key: 'security', label: 'Security', icon: ShieldCheck },
+  { key: 'overview', label: 'Overview', icon: 'LayoutDashboard' },
+  { key: 'system', label: 'System', icon: 'Gauge' },
+  { key: 'users', label: 'Users', icon: 'Users' },
+  { key: 'workflows', label: 'Workflows', icon: 'Workflow' },
+  { key: 'feedback', label: 'Feedback', icon: 'MessageSquare' },
+  { key: 'audit', label: 'Audit log', icon: 'ScrollText' },
+  { key: 'security', label: 'Security', icon: 'ShieldCheck' },
 ];
 
 const ROLE_LABEL = { admin: 'Admin', user: 'Member' };
@@ -76,8 +73,8 @@ function Sheet({ open, onClose, title, subtitle, children }) {
             <h2>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
-          <button type="button" className="admin-sheet-close" onClick={onClose} aria-label="Close">
-            <X size={18} aria-hidden="true" />
+          <button type="button" className="admin-sheet-close" onClick={onClose} aria-label="Close" title="Close">
+            <Icon name="X" size={18} />
           </button>
         </div>
         {children}
@@ -89,7 +86,7 @@ function Sheet({ open, onClose, title, subtitle, children }) {
 function DoneMark({ label = 'Done' }) {
   return (
     <span className="admin-done" role="status">
-      <span className="admin-check" aria-hidden="true"><Check size={22} strokeWidth={3} /></span>
+      <span className="admin-check" aria-hidden="true"><Icon name="Check" size={22} /></span>
       <span>{label}</span>
     </span>
   );
@@ -106,7 +103,7 @@ function EmptyRow({ colSpan, children }) {
 function LoadError({ message, onRetry }) {
   return (
     <div className="admin-error" role="alert">
-      <AlertTriangle size={16} aria-hidden="true" />
+      <Icon name="AlertTriangle" size="sm" />
       <span>{message}</span>
       {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>}
     </div>
@@ -153,8 +150,8 @@ function OverviewPanel() {
   return (
     <div className="admin-overview">
       <div className="admin-overview-head">
-        <p className="admin-note"><ShieldCheck size={15} aria-hidden="true" /> Overview counts only. It shows no private message or alert content.</p>
-        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button>
+        <p className="admin-note"><Icon name="ShieldCheck" size={15} /> Overview counts only. It shows no private message or alert content.</p>
+        <Button variant="secondary" size="sm" icon='RefreshCw' onClick={load} loading={loading}>Refresh</Button>
       </div>
       {error && <LoadError message={error} onRetry={load} />}
       <div className="admin-stat-grid">
@@ -346,8 +343,8 @@ function SystemPanel() {
   return (
     <div className="admin-overview admin-system">
       <div className="admin-overview-head">
-        <p className="admin-note"><Gauge size={15} aria-hidden="true" /> Rows written today, the daily allowance and the tables that wrote them. This view is read-only.</p>
-        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button>
+        <p className="admin-note"><Icon name="Gauge" size={15} /> Rows written today, the daily allowance and the tables that wrote them. This view is read-only.</p>
+        <Button variant="secondary" size="sm" icon='RefreshCw' onClick={load} loading={loading}>Refresh</Button>
       </div>
       {error && <LoadError message={error} onRetry={load} />}
       <section className={cx('sys-meter glass', data.warning && 'is-warning', mode === 'low' && 'is-low', mode === 'paused' && 'is-paused')} aria-label="Database write budget">
@@ -361,7 +358,7 @@ function SystemPanel() {
               r={radius}
               strokeDasharray={circumference}
               strokeDashoffset={offset}
-            />
+           />
           </svg>
           <div className="sys-ring-center">
             <strong>{Number(data.rowsWritten || 0).toLocaleString()}</strong>
@@ -375,7 +372,7 @@ function SystemPanel() {
           <p className="sys-reset">Resets {formatDateTime(new Date(data.resetsAt).getTime())} (00:00 UTC). Counter updates at most every 5 minutes.</p>
           {data.warning && (
             <div className={cx('sys-warning', mode === 'paused' && 'is-paused')} role="status">
-              <AlertTriangle size={17} aria-hidden="true" />
+              <Icon name="AlertTriangle" size="sm" />
               <div>
                 <strong>{mode === 'paused' ? 'Daily write budget reached' : mode === 'low' ? 'Low-write mode is active' : 'Write budget warning'}</strong>
                 <span>{warningText}</span>
@@ -412,7 +409,7 @@ function SystemPanel() {
         </div>
         {freebuff.warning && (
           <div className={cx('sys-warning', freebuff.lowUsage && 'is-paused')} role="status">
-            <AlertTriangle size={17} aria-hidden="true" />
+            <Icon name="AlertTriangle" size="sm" />
             <div>
               <strong>{freebuff.paused ? 'Hosting allowance paused' : freebuff.lowUsage ? 'Low-usage mode is active' : 'Hosting usage warning'}</strong>
               <span>{freebuff.paused ? 'Non-essential work is paused until the next UTC reset. Alerts, sign-in and webhooks keep working; webhooks return 503 with Retry-After when the write budget is full.' : 'Usage is above 70% of a daily allowance. Non-essential work will pause at 90%; alerts, sign-in and webhooks stay available.'}</span>
@@ -448,7 +445,7 @@ function SystemPanel() {
       </div>
       {behind && (
         <div className="ret-alert" role="status">
-          <AlertTriangle size={17} aria-hidden="true" />
+          <Icon name="AlertTriangle" size="sm" />
           <div>
             <strong>Cleanup cannot keep up yet</strong>
             <span>{runResult?.stoppedReason || 'Storage is still above target. Cleanup stops at its daily write budget and continues on the next UTC day.'}</span>
@@ -484,7 +481,7 @@ function SystemPanel() {
                 main={storageAvailable ? `${storagePercent.toFixed(0)}%` : '—'}
                 sub={storageAvailable ? `${formatBytes(storage.usedBytes)} / ${formatBytes(storage.limitBytes)}` : 'not available'}
                 tone={storageAvailable && storagePercent >= 80 ? 'amber' : 'blue'}
-              />
+             />
               <div>
                 <strong>Database storage</strong>
                 <span>{storageAvailable ? `Limit ${formatBytes(storage.limitBytes)} total. At 80% cleanup removes the oldest cleanable rows until below 70%.` : 'This runtime does not report storage size. Cleanup still follows retention periods and its write budget.'}</span>
@@ -497,7 +494,7 @@ function SystemPanel() {
                 main={`${Number(cleanupBudget.usedToday || 0).toLocaleString()}`}
                 sub={`of ${Number(cleanupBudget.limit || 0).toLocaleString()} (${cleanupBudget.percentOfDailyLimit ?? 5}% cap)`}
                 tone={budgetPercent >= 100 ? 'red' : budgetPercent >= 80 ? 'amber' : 'green'}
-              />
+             />
               <div>
                 <strong>Cleanup write budget</strong>
                 <span>Cleanup stops when this budget is reached (5% of the daily write limit) and continues the next UTC day. It counts deletes and their index writes.</span>
@@ -506,15 +503,15 @@ function SystemPanel() {
           </div>
           {pop && (
             <div className="ret-success" role="status">
-              <span className="ret-check"><Check size={15} aria-hidden="true" /></span>
+              <span className="ret-check"><Icon name="Check" size={15} /></span>
               {pop}
             </div>
           )}
           <div className="ret-actions">
-            <Button variant="secondary" size="sm" icon={Eye} onClick={openPreview} loading={previewing} disabled={running}>Dry-run preview</Button>
-            <Button variant="primary" size="sm" icon={Play} onClick={runNow} loading={running} disabled={disabled || previewing}>Run cleanup now</Button>
+            <Button variant="secondary" size="sm" icon='Eye' onClick={openPreview} loading={previewing} disabled={running}>Dry-run preview</Button>
+            <Button variant="primary" size="sm" icon='Play' onClick={runNow} loading={running} disabled={disabled || previewing}>Run cleanup now</Button>
             <a className="ret-link-btn" href="/api/admin/cleanup/export" download>
-              <Download size={14} aria-hidden="true" /> Deleted-alert export
+              <Icon name="Download" size={14} /> Deleted-alert export
             </a>
           </div>
           <p className={cx('ret-export-note', !cleanup.canStoreExports && 'is-warning')}>
@@ -547,7 +544,7 @@ function SystemPanel() {
                       onChange={(event) => setDraft((prev) => ({ ...prev, [key]: event.target.value }))}
                       disabled={saving}
                       aria-label={`${def.label} (${def.unit})`}
-                    />
+                   />
                     <em>{def.unit}</em>
                   </span>
                   <small>Min {def.min}, max {def.max}. Zero is not allowed.</small>
@@ -572,12 +569,12 @@ function SystemPanel() {
               </button>
             </div>
             <div className="ret-actions">
-              <Button type="submit" variant="primary" size="sm" icon={Check} loading={saving}>Save retention</Button>
-              <span className="ret-hardcoded"><Lock size={13} aria-hidden="true" /> The cleanable table list is hardcoded and cannot be edited here.</span>
+              <Button type="submit" variant="primary" size="sm" icon='Check' loading={saving}>Save retention</Button>
+              <span className="ret-hardcoded"><Icon name="Lock" size={13} /> The cleanable table list is hardcoded and cannot be edited here.</span>
             </div>
           </form>
           <div className="ret-protected">
-            <h4><ShieldCheck size={15} aria-hidden="true" /> Never deleted</h4>
+            <h4><Icon name="ShieldCheck" size={15} /> Never deleted</h4>
             <p>Accounts, users, teams, channels, memberships, roles, workflows, webhook signatures, settings, secrets, feedback, new-account records, and the audit log of admin actions and role changes. New tables are protected by default; only tables on the explicit cleanable list are touched.</p>
           </div>
         </section>
@@ -628,18 +625,18 @@ function SystemPanel() {
           <div className="ret-sheet">
             {preview.permanentWarning ? (
               <div className="ret-alert" role="status">
-                <AlertTriangle size={17} aria-hidden="true" />
+                <Icon name="AlertTriangle" size="sm" />
                 <div><strong>Alert deletion is permanent</strong><span>Storage is nearly full, so a compact export cannot be kept. Deleted alerts cannot be restored.</span></div>
               </div>
             ) : (
-              <p className="ret-sheet-note"><ShieldCheck size={15} aria-hidden="true" /> {preview.permanentNote}</p>
+              <p className="ret-sheet-note"><Icon name="ShieldCheck" size={15} /> {preview.permanentNote}</p>
             )}
             <div className="ret-preview-stats">
               <div><strong>{Number(preview.totalRows || 0).toLocaleString()}</strong><span>eligible rows</span></div>
               <div><strong>{Number(preview.cleanupBudget?.remainingToday || 0).toLocaleString()}</strong><span>cleanup writes left today</span></div>
               <div><strong>{Number(preview.estimatedWrites || 0).toLocaleString()}</strong><span>estimated write cost</span></div>
             </div>
-            <p className="ret-sheet-note"><ShieldCheck size={15} aria-hidden="true" /> {preview.recentAlertNote} Newest {preview.keepNewestAlertsPerChannel} alerts per channel stay. Cleanup runs in batches of at most 200, stops at its write budget, and continues the next day.</p>
+            <p className="ret-sheet-note"><Icon name="ShieldCheck" size={15} /> {preview.recentAlertNote} Newest {preview.keepNewestAlertsPerChannel} alerts per channel stay. Cleanup runs in batches of at most 200, stops at its write budget, and continues the next day.</p>
             <div className="ret-preview-list" role="table" aria-label="Dry-run cleanup rules">
               {(preview.rules || []).map((rule) => (
                 <div className={cx('ret-preview-row', rule.rows === 0 && 'is-empty')} role="row" key={rule.rule}>
@@ -658,7 +655,7 @@ function SystemPanel() {
               </div>
             )}
             <div className="ret-actions ret-sheet-actions">
-              <Button variant="primary" size="sm" icon={Play} onClick={runNow} loading={running} disabled={disabled}>{disabled ? 'Cleanup is off' : 'Run cleanup now'}</Button>
+              <Button variant="primary" size="sm" icon='Play' onClick={runNow} loading={running} disabled={disabled}>{disabled ? 'Cleanup is off' : 'Run cleanup now'}</Button>
               <Button variant="secondary" size="sm" onClick={() => setSheetOpen(false)}>Close</Button>
             </div>
           </div>
@@ -779,7 +776,7 @@ function UsersPanel() {
     <div className="admin-panel-inner">
       <div className="admin-toolbar">
         <label className="admin-search">
-          <Search size={16} aria-hidden="true" />
+          <Icon name="Search" size={16} />
           <input
             type="search"
             value={q}
@@ -787,7 +784,7 @@ function UsersPanel() {
             placeholder="Search by name or email"
             aria-label="Search users"
             maxLength={100}
-          />
+         />
         </label>
         <span className="admin-count">{data.total} user{data.total === 1 ? '' : 's'}</span>
       </div>
@@ -824,22 +821,22 @@ function UsersPanel() {
                 <td className="admin-col-actions">
                   <div className="admin-row-actions">
                     <button type="button" className="admin-action-btn" onClick={() => openSheet('role', row)}>
-                      <KeyRound size={14} aria-hidden="true" /> Role
+                      <Icon name="KeyRound" size={14} /> Role
                     </button>
                     {row.disabled ? (
                       <button type="button" className="admin-action-btn" onClick={() => openSheet('enable', row)}>
-                        <UserCheck size={14} aria-hidden="true" /> Enable
+                        <Icon name="UserCheck" size={14} /> Enable
                       </button>
                     ) : (
                       <button type="button" className="admin-action-btn is-danger" onClick={() => openSheet('disable', row)}>
-                        <UserX size={14} aria-hidden="true" /> Disable
+                        <Icon name="UserX" size={14} /> Disable
                       </button>
                     )}
                     <button type="button" className="admin-action-btn" onClick={() => openSheet('signout', row)}>
-                      <Power size={14} aria-hidden="true" /> Sign out
+                      <Icon name="Power" size={14} /> Sign out
                     </button>
                     <button type="button" className="admin-action-btn" onClick={() => openSheet('reset-link', row)}>
-                      <KeyRound size={14} aria-hidden="true" /> Create reset link
+                      <Icon name="KeyRound" size={14} /> Create reset link
                     </button>
                   </div>
                 </td>
@@ -848,7 +845,7 @@ function UsersPanel() {
           </tbody>
         </table>
       </div>
-      <p className="admin-note"><Lock size={14} aria-hidden="true" /> Role changes, disabling and sign-out need your password again. An admin cannot remove or demote the last admin.</p>
+      <p className="admin-note"><Icon name="Lock" size={14} /> Role changes, disabling and sign-out need your password again. An admin cannot remove or demote the last admin.</p>
 
       <Sheet
         open={Boolean(sheet)}
@@ -888,9 +885,9 @@ function UsersPanel() {
                 placeholder="Enter your password to confirm"
                 disabled={busy || done}
                 maxLength={200}
-              />
+             />
             </label>
-            {sheetError && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{sheetError}</span></div>}
+            {sheetError && <div className="admin-error" role="alert"><Icon name="AlertTriangle" size="sm" /><span>{sheetError}</span></div>}
             {resetUrl && (
               <div className="admin-reset-link">
                 <label className="admin-field">
@@ -996,7 +993,7 @@ function WorkflowsPanel() {
     <div className="admin-panel-inner">
       <div className="admin-toolbar">
         <label className="admin-search">
-          <Search size={16} aria-hidden="true" />
+          <Icon name="Search" size={16} />
           <input
             type="search"
             value={q}
@@ -1004,7 +1001,7 @@ function WorkflowsPanel() {
             placeholder="Search workflows, teams or channels"
             aria-label="Search workflows"
             maxLength={100}
-          />
+         />
         </label>
         <span className="admin-count">{data.total} workflow{data.total === 1 ? '' : 's'}</span>
       </div>
@@ -1059,7 +1056,7 @@ function WorkflowsPanel() {
                 <td className="admin-col-actions">
                   <div className="admin-row-actions">
                     <button type="button" className="admin-action-btn is-danger" onClick={() => openRegenerate(workflow)}>
-                      <RefreshCw size={14} aria-hidden="true" /> Regenerate URL
+                      <Icon name="RefreshCw" size={14} /> Regenerate URL
                     </button>
                   </div>
                 </td>
@@ -1068,7 +1065,7 @@ function WorkflowsPanel() {
           </tbody>
         </table>
       </div>
-      <p className="admin-note"><Lock size={14} aria-hidden="true" /> FlowTeams never shows full webhook URLs or signatures in the Admin area. Only the last 4 characters appear. A regenerated URL replaces the old URL at once.</p>
+      <p className="admin-note"><Icon name="Lock" size={14} /> FlowTeams never shows full webhook URLs or signatures in the Admin area. Only the last 4 characters appear. A regenerated URL replaces the old URL at once.</p>
 
       <Sheet
         open={Boolean(sheet)}
@@ -1089,9 +1086,9 @@ function WorkflowsPanel() {
                 placeholder="Enter your password to confirm"
                 disabled={sheetBusy || done}
                 maxLength={200}
-              />
+             />
             </label>
-            {sheetError && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{sheetError}</span></div>}
+            {sheetError && <div className="admin-error" role="alert"><Icon name="AlertTriangle" size="sm" /><span>{sheetError}</span></div>}
             <div className="admin-sheet-actions">
               {done ? <DoneMark label="New URL active" /> : (
                 <>
@@ -1173,7 +1170,7 @@ function FeedbackPanel() {
     <div className="admin-panel-inner">
       <div className="admin-toolbar admin-toolbar-wrap">
         <label className="admin-search">
-          <Search size={16} aria-hidden="true" />
+          <Icon name="Search" size={16} />
           <input
             type="search"
             value={q}
@@ -1181,7 +1178,7 @@ function FeedbackPanel() {
             placeholder="Search email or comment"
             aria-label="Search feedback"
             maxLength={100}
-          />
+         />
         </label>
         <label className="admin-filter">
           <span>Rating</span>
@@ -1200,7 +1197,7 @@ function FeedbackPanel() {
         </label>
         <div className="admin-toolbar-end">
           <span className="admin-count">{data.total} entr{data.total === 1 ? 'y' : 'ies'}</span>
-          <Button variant="secondary" size="sm" icon={Download} loading={exporting} onClick={exportCsv}>Export CSV</Button>
+          <Button variant="secondary" size="sm" icon='Download' loading={exporting} onClick={exportCsv}>Export CSV</Button>
         </div>
       </div>
       {error && <LoadError message={error} onRetry={() => load(queryString())} />}
@@ -1224,7 +1221,7 @@ function FeedbackPanel() {
               <tr key={entry.id}>
                 <td>
                   <span className="admin-stars" aria-label={`${entry.rating} out of 5 stars`}>
-                    <Star size={14} aria-hidden="true" />
+                    <Icon name="Star" size={14} />
                     <strong>{entry.rating}/5</strong>
                   </span>
                 </td>
@@ -1237,7 +1234,7 @@ function FeedbackPanel() {
           </tbody>
         </table>
       </div>
-      <p className="admin-note"><ShieldCheck size={14} aria-hidden="true" /> Viewing and exporting feedback is recorded in the audit log. Use this content only to follow up on feedback.</p>
+      <p className="admin-note"><Icon name="ShieldCheck" size={14} /> Viewing and exporting feedback is recorded in the audit log. Use this content only to follow up on feedback.</p>
     </div>
   );
 }
@@ -1297,7 +1294,7 @@ function AuditPanel() {
           ))}
         </div>
         <label className="admin-search">
-          <Search size={16} aria-hidden="true" />
+          <Icon name="Search" size={16} />
           <input
             type="search"
             value={q}
@@ -1305,7 +1302,7 @@ function AuditPanel() {
             placeholder="Search actor, action or detail"
             aria-label="Search the audit log"
             maxLength={100}
-          />
+         />
         </label>
         <span className="admin-count">{data.total} entr{data.total === 1 ? 'y' : 'ies'}</span>
       </div>
@@ -1340,7 +1337,7 @@ function AuditPanel() {
           </tbody>
         </table>
       </div>
-      <p className="admin-note"><Clock size={14} aria-hidden="true" /> The audit log records sign-ins, role changes, deletes, URL regenerations and admin actions.</p>
+      <p className="admin-note"><Icon name="Clock" size={14} /> The audit log records sign-ins, role changes, deletes, URL regenerations and admin actions.</p>
     </div>
   );
 }
@@ -1438,7 +1435,7 @@ function SecurityPanel() {
     <div className="admin-security">
       <section className="admin-security-card glass">
         <div className="admin-security-head">
-          <span className="admin-security-icon"><ShieldCheck size={22} aria-hidden="true" /></span>
+          <span className="admin-security-icon"><Icon name="ShieldCheck" size={22} /></span>
           <div>
             <h2>Two-factor authentication</h2>
             <p>Use a 6-digit code from an authenticator app when you sign in as admin.</p>
@@ -1450,7 +1447,7 @@ function SecurityPanel() {
             <DoneMark label={done} />
           </div>
         )}
-        {error && <div className="admin-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /><span>{error}</span></div>}
+        {error && <div className="admin-error" role="alert"><Icon name="AlertTriangle" size="sm" /><span>{error}</span></div>}
 
         {!status?.enabled && !setup && (
           <form className="admin-form" onSubmit={startSetup} noValidate>
@@ -1465,10 +1462,10 @@ function SecurityPanel() {
                 placeholder="Enter your password"
                 disabled={busy === 'setup'}
                 maxLength={200}
-              />
+             />
             </label>
             <div className="admin-sheet-actions">
-              <Button type="submit" variant="primary" loading={busy === 'setup'} icon={KeyRound}>Set up 2FA</Button>
+              <Button type="submit" variant="primary" loading={busy === 'setup'} icon='KeyRound'>Set up 2FA</Button>
             </div>
           </form>
         )}
@@ -1493,7 +1490,7 @@ function SecurityPanel() {
                 onChange={(event) => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
                 disabled={busy === 'enable'}
                 maxLength={6}
-              />
+             />
             </label>
             <div className="admin-sheet-actions">
               <Button type="button" variant="secondary" onClick={() => { setSetup(null); setCode(''); setError(''); }} disabled={busy === 'enable'}>Cancel</Button>
@@ -1516,7 +1513,7 @@ function SecurityPanel() {
                   placeholder="Enter your password"
                   disabled={busy === 'disable'}
                   maxLength={200}
-                />
+               />
               </label>
               <label className="admin-field">
                 <span>Current 6-digit code</span>
@@ -1530,7 +1527,7 @@ function SecurityPanel() {
                   onChange={(event) => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
                   disabled={busy === 'disable'}
                   maxLength={6}
-                />
+               />
               </label>
             </div>
             <div className="admin-sheet-actions">
@@ -1539,7 +1536,7 @@ function SecurityPanel() {
           </form>
         )}
       </section>
-      <p className="admin-note"><Lock size={14} aria-hidden="true" /> Admin routes are rate limited. People who are not admins get a generic permission error and see no admin data.</p>
+      <p className="admin-note"><Icon name="Lock" size={14} /> Admin routes are rate limited. People who are not admins get a generic permission error and see no admin data.</p>
     </div>
   );
 }
@@ -1566,7 +1563,7 @@ export default function AdminPage() {
   return (
     <div className="admin-page">
       <header className="admin-head glass">
-        <span className="admin-head-icon"><ShieldCheck size={24} aria-hidden="true" /></span>
+        <span className="admin-head-icon"><Icon name="ShieldCheck" size={24} /></span>
         <div className="admin-head-text">
           <p className="admin-eyebrow">Settings</p>
           <h1>Admin</h1>
@@ -1575,7 +1572,7 @@ export default function AdminPage() {
       </header>
 
       <nav ref={adminTabsRef} className="admin-tabs glass droplet-tabs" role="tablist" aria-label="Admin sections">
-        {TABS.map(({ key, label, icon: Icon }) => (
+        {TABS.map(({ key, label, icon }) => (
           <button
             key={key}
             type="button"
@@ -1584,7 +1581,7 @@ export default function AdminPage() {
             className={cx('admin-tab', tab === key && 'is-active')}
             onClick={() => setTab(key)}
           >
-            <Icon size={16} aria-hidden="true" />
+            <Icon name={icon} size="sm" />
             <span>{label}</span>
           </button>
         ))}

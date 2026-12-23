@@ -2,21 +2,19 @@ import React, {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  Check, ChevronDown, ChevronUp, Copy, Loader2, Moon, Search, Sun, X,
-} from 'lucide-react';
+import { Icon } from './Icon.jsx';
 import { useTheme, useToast } from '../lib/context.jsx';
 import { copyText, cx, hueForName, initials, prefersReducedMotion } from '../lib/utils.js';
 
 export { Logo, LogoMark } from './Logo.jsx';
 
 export function Spinner({ size = 16, className = '' }) {
-  return <Loader2 size={size} className={cx('spinner', className)} aria-hidden="true" />;
+  return <Icon name="Loader2" size={size} className={cx('spinner', className)} />;
 }
 
 export function Button({
   children, variant = 'primary', size = 'md', className = '', loading = false, disabled = false,
-  icon: Icon = null, iconRight: IconRight = null, onClick, type = 'button', raw = false, ...rest
+  icon = null, iconRight = null, onClick, type = 'button', raw = false, ...rest
 }) {
   const [ripples, setRipples] = useState([]);
   const timers = useRef(new Set());
@@ -54,11 +52,11 @@ export function Button({
       {ripples.map((ripple) => (
         <span key={ripple.id} className="ripple" style={{ left: ripple.x, top: ripple.y, width: ripple.size, height: ripple.size }} aria-hidden="true" />
       ))}
-      {loading ? <Spinner size={16} /> : Icon ? <Icon size={size === 'sm' ? 15 : 17} aria-hidden="true" /> : null}
+      {loading ? <Spinner size={16} /> : icon ? <Icon name={icon} size={size === 'sm' ? 'sm' : 'md'} /> : null}
       {raw
         ? children
         : (children !== undefined && children !== null && <span className="btn-label">{children}</span>)}
-      {IconRight && !loading ? <IconRight size={size === 'sm' ? 15 : 17} aria-hidden="true" /> : null}
+      {iconRight && !loading ? <Icon name={iconRight} size={size === 'sm' ? 'sm' : 'md'} /> : null}
     </button>
   );
 }
@@ -75,7 +73,7 @@ export function Avatar({ name, size = 'md', className = '', color = '' }) {
   return (
     <span
       className={cx('avatar', `avatar-${size}`, className)}
-      style={{ '--avatar-h': `${hueForName(name)}deg`, ...(color ? { background: color, color: '#fff' } : {}) }}
+      style={{ '--avatar-h': `${hueForName(name)}deg`, ...(color ? { background: color, color: 'var(--white)' } : {}) }}
       aria-hidden="true"
     >
       {initials(name)}
@@ -196,7 +194,7 @@ export function Modal({
           </div>
           {onClose && (
             <IconButton label="Close dialog" onClick={onClose} className="modal-close">
-              <X size={18} />
+              <Icon name="X" size="md" />
             </IconButton>
           )}
         </header>
@@ -340,10 +338,10 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
   );
 }
 
-export function MenuItem({ icon: Icon, children, onClick, danger = false, disabled = false, hint = '' }) {
+export function MenuItem({ icon, children, onClick, danger = false, disabled = false, hint = '' }) {
   return (
     <button type="button" role="menuitem" className={cx('menu-item', danger && 'is-danger')} disabled={disabled} onClick={onClick}>
-      {Icon && <Icon size={16} aria-hidden="true" />}
+      {icon && <Icon name={icon} size="sm" />}
       <span className="menu-item-label">{children}</span>
       {hint && <span className="menu-hint">{hint}</span>}
     </button>
@@ -387,7 +385,7 @@ export function CopyButton({
         title={iconOnly ? label : undefined}
       >
         <span className="copy-label" aria-hidden="true">
-          <Copy size={size === 'sm' ? 14 : 16} className="copy-glyph" />
+          <Icon name="Copy" size="sm" className="copy-glyph" />
           {!iconOnly && <span className="copy-text">{label}</span>}
         </span>
         <svg className="copy-chk" viewBox="0 0 24 24" aria-hidden="true">
@@ -490,11 +488,11 @@ export function SearchSelect({
           aria-controls={listId}
         >
           <span className="select-value">{selected ? selected.label : <span className="select-placeholder">{placeholder}</span>}</span>
-          <ChevronDown size={17} aria-hidden="true" />
+          <Icon name="ChevronDown" size="sm" />
         </button>
       ) : (
         <div className="select-search-row">
-          <Search size={16} aria-hidden="true" />
+          <Icon name="Search" size="sm" />
           <input
             ref={inputRef}
             id={id}
@@ -510,8 +508,8 @@ export function SearchSelect({
             placeholder={searchPlaceholder}
             autoComplete="off"
             spellCheck="false"
-          />
-          <ChevronUp size={17} aria-hidden="true" />
+         />
+          <Icon name="ChevronUp" size="sm" />
         </div>
       )}
       {open && (
@@ -532,7 +530,7 @@ export function SearchSelect({
                 <span className="select-option-label">{option.label}</span>
                 {option.sublabel && <span className="select-option-sub">{option.sublabel}</span>}
               </span>
-              {option.value === value && <Check size={15} aria-hidden="true" />}
+              {option.value === value && <Icon name="Check" size="sm" />}
             </button>
           ))}
         </div>
@@ -592,7 +590,7 @@ export function Segmented({ options, value, onChange, label, className = '' }) {
           aria-pressed={value === option.value}
           onClick={() => onChange?.(option.value)}
         >
-          {option.icon && <option.icon size={15} aria-hidden="true" />}
+          {option.icon && <Icon name={option.icon} size="sm" />}
           {option.label}
         </button>
       ))}

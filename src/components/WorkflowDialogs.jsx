@@ -1,8 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileJson,
-  History, LayoutGrid, Pencil, Play, Power, RefreshCw, RotateCw, Search, Send, Trash2, Webhook, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
@@ -10,6 +6,7 @@ import { useToast } from '../lib/context.jsx';
 import {
   cx, errorText, formatDateTime, formatRelative, plural, pointerOrigin, prettyPayload, sourceLabel,
 } from '../lib/utils.js';
+import { Icon } from './Icon.jsx';
 import {
   Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Spinner,
 } from './ui.jsx';
@@ -30,7 +27,7 @@ export function TemplateCard({ onUse, disabled, compact = false }) {
   return (
     <article className={cx('template-card glass-inset liquid-tilt', compact && 'is-compact')}>
       <div className="template-art" aria-hidden="true">
-        <span className="template-art-webhook"><Webhook size={22} /></span>
+        <span className="template-art-webhook"><Icon name="Webhook" size={22} /></span>
         <span className="template-art-line"><i /><i /><i /></span>
         <span className="template-art-alert">
           <span className="ta-strip" />
@@ -47,7 +44,7 @@ export function TemplateCard({ onUse, disabled, compact = false }) {
         <Button
           variant="primary"
           size="sm"
-          iconRight={!disabled ? ArrowRight : undefined}
+          iconRight={!disabled ? 'ArrowRight' : undefined}
           onClick={onUse}
           disabled={disabled}
         >
@@ -142,7 +139,7 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
   return (
     <form className="wf-form" onSubmit={handleSubmit} noValidate>
       <div className="wf-form-intro">
-        <span className="wf-form-icon"><Webhook size={20} aria-hidden="true" /></span>
+        <span className="wf-form-icon"><Icon name="Webhook" size={20} /></span>
         <div>
           <h3>{mode === 'edit' ? 'Edit this workflow' : TEMPLATE_NAME}</h3>
           <p>{mode === 'edit'
@@ -174,7 +171,7 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
                 placeholder={TEMPLATE_NAME}
                 maxLength={80}
                 disabled={saving}
-              />
+             />
             </div>
             <p className="field-note">Shown above each alert as “{name.trim() || TEMPLATE_NAME} via Workflows”.</p>
           </div>
@@ -190,7 +187,7 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
               searchPlaceholder="Search teams…"
               disabled={saving}
               emptyText="No teams match."
-            />
+           />
             <SearchSelect
               id="wf-channel"
               label="Channel"
@@ -202,7 +199,7 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
               disabled={saving || !teamId}
               emptyText={teamId ? 'This team has no channels you can open. Create one first.' : 'Choose a team first.'}
               note={teamId && !loadingOptions && channelOptions.length === 0 ? 'No channels are available in this team. Create a channel first.' : ''}
-            />
+           />
           </div>
         </>
       )}
@@ -219,18 +216,18 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
             state: saving ? 'run' : error ? 'fail' : 'wait',
           },
         ]}
-      />
+     />
 
       {error && <div className="form-error" role="alert"><span>{error}</span></div>}
 
       <div className="wf-form-actions">
-        <Button variant="secondary" icon={ArrowLeft} onClick={handleBack} disabled={saving}>
+        <Button variant="secondary" icon='ArrowLeft' onClick={handleBack} disabled={saving}>
           Back
         </Button>
         <Button
           type="submit"
           variant="primary"
-          icon={Check}
+          icon='Check'
           disabled={saveDisabled}
           loading={saving}
         >
@@ -258,7 +255,7 @@ export function WorkflowSetupDialog({ open, mode = 'create', initial = {}, onClo
           onBack={onClose}
           onCancel={onClose}
           onSaved={onSaved}
-        />
+       />
       )}
     </Modal>
   );
@@ -293,7 +290,7 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
         </span>
         <span className="run-summary-side">
           <span className="run-time" title={formatDateTime(run.createdAt)}>{formatRelative(run.createdAt)}</span>
-          <ChevronRight size={16} className={cx('run-chevron', open && 'is-open')} aria-hidden="true" />
+          <Icon name="ChevronRight" size={16} className={cx('run-chevron', open && 'is-open')} />
         </span>
       </button>
 
@@ -316,9 +313,9 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
                 state: run.statusCode >= 200 && run.statusCode < 300 && !hasError ? 'ok' : 'wait',
               },
             ]}
-          />
+         />
           <div className="run-meta">
-            <span><Clock size={13} aria-hidden="true" /> {formatDateTime(run.createdAt)}</span>
+            <span><Icon name="Clock" size={13} /> {formatDateTime(run.createdAt)}</span>
             <span className="run-id">
               Run #{run.id}
               <CopyButton
@@ -328,7 +325,7 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
                 copiedLabel="Run ID copied"
                 variant="ghost"
                 tooltip={false}
-              />
+             />
             </span>
             {run.durationMs > 0 && <span>{run.durationMs} ms</span>}
           </div>
@@ -340,11 +337,11 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
           )}
           <div className="run-grid">
             <div className="run-block">
-              <h4><FileJson size={14} aria-hidden="true" /> Payload</h4>
+              <h4><Icon name="FileJson" size={14} /> Payload</h4>
               <pre className="code-block" tabIndex={0}>{prettyPayload(run.payload)}</pre>
             </div>
             <div className="run-block">
-              <h4><LayoutGrid size={14} aria-hidden="true" /> Rendered card</h4>
+              <h4><Icon name="LayoutGrid" size={14} /> Rendered card</h4>
               {run.card ? (
                 <div className="run-card-preview">
                   <AdaptiveCardView card={run.card} ariaLabel="Rendered alert card from this run" />
@@ -360,7 +357,7 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
               <Button
                 variant="secondary"
                 size="sm"
-                icon={RotateCw}
+                icon='RotateCw'
                 loading={resubmitting}
                 onClick={() => onResubmit(run)}
               >
@@ -537,21 +534,21 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
     <div className="wd">
       {onBack && (
         <button type="button" className="wd-back" onClick={onBack}>
-          <ArrowLeft size={16} aria-hidden="true" /> Back to workflows
+          <Icon name="ArrowLeft" size={16} /> Back to workflows
         </button>
       )}
       {error && <div className="form-error" role="alert"><span>{error}</span></div>}
 
       <div className="wd-head">
         <div className="wd-title-wrap">
-          <span className="wd-icon"><WorkflowIcon size={20} aria-hidden="true" /></span>
+          <span className="wd-icon"><Icon name="Workflow" size={20} /></span>
           <div>
             <h3 className="wd-title">{workflow.name}</h3>
             <p className="wd-meta">
-              {workflow.teamName} <ChevronRight size={12} aria-hidden="true" /> #{workflow.channelName}
+              {workflow.teamName} <Icon name="ChevronRight" size={12} /> #{workflow.channelName}
               {onOpenChannel && (
                 <button type="button" className="link-btn wd-open" onClick={() => onOpenChannel(workflow)}>
-                  Open channel <ExternalLink size={12} aria-hidden="true" />
+                  Open channel <Icon name="ExternalLink" size={12} />
                 </button>
               )}
             </p>
@@ -561,7 +558,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
       </div>
 
       <div className="wd-last-run">
-        <Clock size={14} aria-hidden="true" />
+        <Icon name="Clock" size={14} />
         <span>Last run: <strong>{workflow.lastRunAt ? formatDateTime(workflow.lastRunAt) : 'Never'}</strong></span>
       </div>
 
@@ -573,17 +570,17 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
             copiedLabel="Copied to clipboard"
             variant="primary"
             size="md"
-          />
+         />
         )}
         {canManage && (
           <>
-            <Button variant="secondary" icon={Power} loading={toggling} onClick={handleToggle}>
+            <Button variant="secondary" icon='Power' loading={toggling} onClick={handleToggle}>
               {workflow.active ? 'Turn off' : 'Turn on'}
             </Button>
-            <Button variant="secondary" icon={Pencil} onClick={() => onEdit?.(workflow)}>Edit</Button>
+            <Button variant="secondary" icon='Pencil' onClick={() => onEdit?.(workflow)}>Edit</Button>
             <Button
               variant="ghost"
-              icon={Trash2}
+              icon='Trash2'
               className="btn-danger-text"
               onClick={(event) => { setDialogOrigin(pointerOrigin(event)); setConfirmDelete(true); }}
             >
@@ -615,14 +612,14 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
               variant="secondary"
               size="md"
               className="wh-copy"
-            />
+           />
           </div>
           <div className="wh-url-foot">
             <span>Anyone with this link can post alerts. Keep it private.</span>
             <Button
               variant="ghost"
               size="sm"
-              icon={RefreshCw}
+              icon='RefreshCw'
               onClick={(event) => { setDialogOrigin(pointerOrigin(event)); setConfirmRegenerate(true); }}
             >
               Regenerate link
@@ -652,7 +649,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
 
       <section className="wd-section" aria-labelledby="runs-title">
         <div className="wd-section-head">
-          <h4 id="runs-title"><History size={15} aria-hidden="true" /> Run history</h4>
+          <h4 id="runs-title"><Icon name="History" size={15} /> Run history</h4>
           <span className="muted-count">{plural(runs.length, 'run')} loaded</span>
         </div>
         {runs.length === 0 ? (
@@ -667,7 +664,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
                 channelName={workflow.channelName}
                 onResubmit={handleResubmit}
                 resubmitting={resubmittingId === run.id}
-              />
+             />
             ))}
           </div>
         )}
@@ -687,7 +684,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
         onConfirm={handleDelete}
         loading={deleting}
         origin={dialogOrigin}
-      />
+     />
       <ConfirmDialog
         open={confirmRegenerate}
         title="Regenerate the webhook link?"
@@ -698,7 +695,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
         onConfirm={handleRegenerate}
         loading={regenerating}
         origin={dialogOrigin}
-      />
+     />
     </div>
   );
 }
@@ -713,7 +710,7 @@ export function WorkflowDetailDialog({ open, workflowId, initialWorkflow, onClos
           onEdit={onEdit}
           onDeleted={onDeleted}
           onOpenChannel={onOpenChannel}
-        />
+       />
       )}
     </Modal>
   );
@@ -819,21 +816,21 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
       footer={step === 'browse' ? (
         <div className="hub-footer">
           <span className="hub-footer-note">Post alerts from any app, without FlowTeams sign-in.</span>
-          <Button variant="primary" iconRight={ArrowRight} onClick={onNavigateWorkflows}>Workflows Home</Button>
+          <Button variant="primary" iconRight='ArrowRight' onClick={onNavigateWorkflows}>Workflows Home</Button>
         </div>
       ) : undefined}
     >
       {step === 'browse' && (
         <div className="hub">
           <div className="hub-search input-shell">
-            <Search size={17} aria-hidden="true" />
+            <Icon name="Search" size={17} />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search templates and workflows"
               aria-label="Search templates and workflows"
-            />
+           />
           </div>
 
           <section className="hub-section" aria-labelledby="hub-template-title">
@@ -841,8 +838,8 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
               <h3 id="hub-template-title">Start with a template</h3>
               <div className="carousel-nav" aria-label="Template carousel">
                 <span className="carousel-dot is-active" aria-label="Template 1 of 1" />
-                <IconButton label="Previous template" size="sm" disabled><ChevronLeft size={16} /></IconButton>
-                <IconButton label="Next template" size="sm" disabled><ChevronRight size={16} /></IconButton>
+                <IconButton label="Previous template" size="sm" disabled><Icon name="ChevronLeft" size={16} /></IconButton>
+                <IconButton label="Next template" size="sm" disabled><Icon name="ChevronRight" size={16} /></IconButton>
               </div>
             </div>
             {templateMatches ? (
@@ -874,13 +871,13 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
                     className="hub-workflow"
                     onClick={() => { setSelectedId(workflow.id); setInitialWorkflow(null); setStep('detail'); }}
                   >
-                    <span className="hub-workflow-icon"><WorkflowIcon size={17} aria-hidden="true" /></span>
+                    <span className="hub-workflow-icon"><Icon name="Workflow" size={17} /></span>
                     <span className="hub-workflow-main">
                       <strong>{workflow.name}</strong>
                       <span>Last run: {workflow.lastRunAt ? formatRelative(workflow.lastRunAt) : 'Never'}</span>
                     </span>
                     <StatusPill active={workflow.active} />
-                    <ChevronRight size={16} aria-hidden="true" />
+                    <Icon name="ChevronRight" size={16} />
                   </button>
                 ))}
               </div>
@@ -895,7 +892,7 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
           initial={setupInitial || { channelId }}
           onBack={() => setStep('browse')}
           onSaved={handleSaved}
-        />
+       />
       )}
 
       {step === 'edit' && editWorkflow && (
@@ -909,7 +906,7 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
           }}
           onBack={() => setStep('detail')}
           onSaved={handleSaved}
-        />
+       />
       )}
 
       {step === 'detail' && selectedId && (
@@ -920,7 +917,7 @@ export function WorkflowsHubDialog({ open, onClose, channelId, channelName, chan
           onEdit={(workflow) => { setEditWorkflow(workflow); setStep('edit'); }}
           onDeleted={handleDetailDeleted}
           onOpenChannel={onOpenChannel}
-        />
+       />
       )}
     </Modal>
   );

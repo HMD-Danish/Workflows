@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Archive, Bell, BellOff, BellRing, Check, ChevronDown, ChevronRight, Copy, EyeOff, Hash, Link2, Lock, LogOut,
-  MoreHorizontal, Pencil, Plus, Settings2, Trash2, UserPlus, Users, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { copyText, cx, errorText } from '../lib/utils.js';
 import { Avatar, Button, ConfirmDialog, IconButton, MenuItem, Modal, PopMenu } from './ui.jsx';
 import { ManageChannelDialog } from './ChannelDialogs.jsx';
+import { Icon } from './Icon.jsx';
 
 const OPEN_KEY = 'ft:openTeams';
 const HIDDEN_KEY = 'ft:hiddenTeams';
@@ -172,14 +169,14 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
       <div className="rail-section-head teams-head">
         <span>Teams</span>
         <IconButton label="Create or join a team" size="sm" onClick={(event) => { setAddMenuAnchor(event.currentTarget); setAddMenuOpen((value) => !value); }}>
-          <Plus size={16} />
+          <Icon name="Plus" size={16} />
         </IconButton>
       </div>
       <PopMenu open={addMenuOpen} anchorEl={addMenuAnchor} onClose={() => setAddMenuOpen(false)} width={224} label="Team actions">
         {({ close }) => (
           <>
-            <MenuItem icon={Plus} onClick={() => { close(); onCreateTeam?.(); }}>Create team</MenuItem>
-            <MenuItem icon={UserPlus} onClick={() => { close(); setJoinOpen(true); setJoinError(''); setJoinValue(''); }}>Join team with link or code</MenuItem>
+            <MenuItem icon='Plus' onClick={() => { close(); onCreateTeam?.(); }}>Create team</MenuItem>
+            <MenuItem icon='UserPlus' onClick={() => { close(); setJoinOpen(true); setJoinError(''); setJoinValue(''); }}>Join team with link or code</MenuItem>
           </>
         )}
       </PopMenu>
@@ -195,10 +192,10 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
             <div key={team.id} className={cx('team-group', isOpen && 'is-open')}>
               <div className={cx('team-row', team.id === activeTeam?.id && 'is-active')}>
                 <button type="button" className="team-row-main" onClick={() => toggleTeam(team.id)} aria-expanded={isOpen}>
-                  <ChevronRight size={13} className="team-chevron" aria-hidden="true" />
+                  <Icon name="ChevronRight" size={13} className="team-chevron" />
                   <Avatar name={team.name} size="xs" color={team.avatarColor} />
                   <span className="team-row-name">{team.name}</span>
-                  {team.privacy === 'private' && <Lock size={12} className="team-private-lock" aria-label="Private team" />}
+                  {team.privacy === 'private' && <Icon name="Lock" size={12} className="team-private-lock" label="Private team" />}
                 </button>
                 <IconButton
                   label={`Team actions for ${team.name}`}
@@ -207,7 +204,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
                   onClick={(event) => { setTeamMenu(team); setTeamMenuAnchor(event.currentTarget); }}
                   aria-haspopup="menu"
                 >
-                  <MoreHorizontal size={16} />
+                  <Icon name="MoreHorizontal" size={16} />
                 </IconButton>
               </div>
               {isOpen && (
@@ -217,9 +214,9 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
                     return (
                       <div key={channel.id} className={cx('team-channel-row', channel.id === activeChannelId && 'is-active', unreadCount > 0 && 'has-unread')}>
                         <button type="button" className="team-channel-main" onClick={() => navigate(`/app/channels/${channel.id}`)} title={channel.name}>
-                          {channel.visibility === 'private' ? <Lock size={13} aria-hidden="true" /> : <Hash size={14} aria-hidden="true" />}
+                          {channel.visibility === 'private' ? <Icon name="Lock" size={13} /> : <Icon name="Hash" size={14} />}
                           <span className="team-channel-name">{channel.name}</span>
-                          {channel.archived ? <Archive size={12} aria-label="Archived" /> : null}
+                          {channel.archived ? <Icon name="Archive" size="sm" label="Archived" /> : null}
                           {unreadCount > 0 && <span className="unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
                         </button>
                         <IconButton
@@ -228,7 +225,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
                           className="channel-row-more"
                           onClick={(event) => { setRowMenu({ team, channel, anchorEl: event.currentTarget }); }}
                         >
-                          <MoreHorizontal size={15} />
+                          <Icon name="MoreHorizontal" size={15} />
                         </IconButton>
                       </div>
                     );
@@ -252,15 +249,15 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
           return (
             <>
               <div className="menu-title">{team.name}</div>
-              <MenuItem icon={Plus} onClick={() => { close(); onCreateChannel?.(team.id); }}>Add channel</MenuItem>
-              <MenuItem icon={UserPlus} onClick={() => { close(); setMemberTeam(team); setMemberEmail(''); setMemberRole('Member'); setMemberError(''); setMemberInvite(''); }}>Add member</MenuItem>
-              <MenuItem icon={Users} onClick={() => { close(); navigate('/app/settings'); }}>Manage team</MenuItem>
-              <MenuItem icon={Settings2} onClick={() => { close(); navigate('/app/settings'); }}>Team settings</MenuItem>
-              <MenuItem icon={Link2} onClick={() => { close(); teamLink(team); }}>Copy link</MenuItem>
+              <MenuItem icon='Plus' onClick={() => { close(); onCreateChannel?.(team.id); }}>Add channel</MenuItem>
+              <MenuItem icon='UserPlus' onClick={() => { close(); setMemberTeam(team); setMemberEmail(''); setMemberRole('Member'); setMemberError(''); setMemberInvite(''); }}>Add member</MenuItem>
+              <MenuItem icon='Users' onClick={() => { close(); navigate('/app/settings'); }}>Manage team</MenuItem>
+              <MenuItem icon='Settings2' onClick={() => { close(); navigate('/app/settings'); }}>Team settings</MenuItem>
+              <MenuItem icon='Link2' onClick={() => { close(); teamLink(team); }}>Copy link</MenuItem>
               <div className="menu-sep" role="separator" />
-              <MenuItem icon={EyeOff} onClick={() => { close(); hideTeam(team); }}>Hide</MenuItem>
-              <MenuItem icon={LogOut} onClick={() => { close(); setConfirmTeamLeave(team); }}>Leave team</MenuItem>
-              {isOwner ? <MenuItem icon={Trash2} danger onClick={() => { close(); setDeleteTeam(team); setDeleteText(''); }}>Delete team</MenuItem> : null}
+              <MenuItem icon='EyeOff' onClick={() => { close(); hideTeam(team); }}>Hide</MenuItem>
+              <MenuItem icon='LogOut' onClick={() => { close(); setConfirmTeamLeave(team); }}>Leave team</MenuItem>
+              {isOwner ? <MenuItem icon='Trash2' danger onClick={() => { close(); setDeleteTeam(team); setDeleteText(''); }}>Delete team</MenuItem> : null}
             </>
           );
         })()}
@@ -270,16 +267,16 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
         {({ close }) => rowMenu && (
           <>
             <div className="menu-title">#{rowMenu.channel.name}</div>
-            <MenuItem icon={WorkflowIcon} onClick={() => { close(); navigate(`/app/channels/${rowMenu.channel.id}`); }}>Workflows</MenuItem>
-            <MenuItem icon={Settings2} onClick={() => { close(); setManageChannel(rowMenu.channel); }}>Manage channel</MenuItem>
-            <MenuItem icon={Bell} onClick={() => { close(); setNotification(rowMenu.channel, 'all'); }}>Notifications: All</MenuItem>
-            <MenuItem icon={BellRing} onClick={() => { close(); setNotification(rowMenu.channel, 'mentions'); }}>Notifications: Mentions</MenuItem>
-            <MenuItem icon={BellOff} onClick={() => { close(); setNotification(rowMenu.channel, 'mute'); }}>Notifications: Mute</MenuItem>
-            <MenuItem icon={Link2} onClick={() => { close(); copy(`${window.location.origin}/app/channels/${rowMenu.channel.id}`, 'Channel link copied.'); }}>Copy link</MenuItem>
-            <MenuItem icon={EyeOff} onClick={() => { close(); hideChannel(rowMenu.channel); }}>Hide</MenuItem>
-            <MenuItem icon={Archive} onClick={() => { close(); mutateChannel(rowMenu.channel, { archived: !rowMenu.channel.archived }, rowMenu.channel.archived ? 'Channel unarchived.' : 'Channel archived.'); }}>{rowMenu.channel.archived ? 'Unarchive' : 'Archive'}</MenuItem>
+            <MenuItem icon='Workflow' onClick={() => { close(); navigate(`/app/channels/${rowMenu.channel.id}`); }}>Workflows</MenuItem>
+            <MenuItem icon='Settings2' onClick={() => { close(); setManageChannel(rowMenu.channel); }}>Manage channel</MenuItem>
+            <MenuItem icon='Bell' onClick={() => { close(); setNotification(rowMenu.channel, 'all'); }}>Notifications: All</MenuItem>
+            <MenuItem icon='BellRing' onClick={() => { close(); setNotification(rowMenu.channel, 'mentions'); }}>Notifications: Mentions</MenuItem>
+            <MenuItem icon='BellOff' onClick={() => { close(); setNotification(rowMenu.channel, 'mute'); }}>Notifications: Mute</MenuItem>
+            <MenuItem icon='Link2' onClick={() => { close(); copy(`${window.location.origin}/app/channels/${rowMenu.channel.id}`, 'Channel link copied.'); }}>Copy link</MenuItem>
+            <MenuItem icon='EyeOff' onClick={() => { close(); hideChannel(rowMenu.channel); }}>Hide</MenuItem>
+            <MenuItem icon="Archive" onClick={() => { close(); mutateChannel(rowMenu.channel, { archived: !rowMenu.channel.archived }, rowMenu.channel.archived ? 'Channel unarchived.' : 'Channel archived.'); }}>{rowMenu.channel.archived ? 'Unarchive' : 'Archive'}</MenuItem>
             <div className="menu-sep" role="separator" />
-            <MenuItem icon={Trash2} danger onClick={() => { close(); setConfirmChannel(rowMenu.channel); }}>Delete channel</MenuItem>
+            <MenuItem icon='Trash2' danger onClick={() => { close(); setConfirmChannel(rowMenu.channel); }}>Delete channel</MenuItem>
           </>
         )}
       </PopMenu>
@@ -288,7 +285,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
         <form className="dialog-form" onSubmit={joinTeam} noValidate>
           <div className="field">
             <label className="field-label" htmlFor="join-team-value">Invite link or code</label>
-            <div className="input-shell"><Link2 size={17} aria-hidden="true" /><input id="join-team-value" type="text" value={joinValue} onChange={(event) => { setJoinValue(event.target.value); if (joinError) setJoinError(''); }} placeholder="https://…/join/… or code" autoFocus disabled={joinBusy} /></div>
+            <div className="input-shell"><Icon name="Link2" size={17} /><input id="join-team-value" type="text" value={joinValue} onChange={(event) => { setJoinValue(event.target.value); if (joinError) setJoinError(''); }} placeholder="https://…/join/… or code" autoFocus disabled={joinBusy} /></div>
           </div>
           {joinError && <div className="form-error" role="alert"><span>{joinError}</span></div>}
           <div className="dialog-actions">
@@ -302,7 +299,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
         <form className="dialog-form" onSubmit={addMember} noValidate>
           <div className="field">
             <label className="field-label" htmlFor="team-member-email">Email</label>
-            <div className="input-shell"><UserPlus size={17} aria-hidden="true" /><input id="team-member-email" type="email" value={memberEmail} onChange={(event) => { setMemberEmail(event.target.value); if (memberError) setMemberError(''); }} placeholder="name@company.com" disabled={memberBusy} /></div>
+            <div className="input-shell"><Icon name="UserPlus" size={17} /><input id="team-member-email" type="email" value={memberEmail} onChange={(event) => { setMemberEmail(event.target.value); if (memberError) setMemberError(''); }} placeholder="name@company.com" disabled={memberBusy} /></div>
           </div>
           <div className="field">
             <span className="field-label">Role</span>
@@ -313,7 +310,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
             </div>
           </div>
           {memberError && <div className="form-error" role="alert"><span>{memberError}</span></div>}
-          {memberInvite && <div className="admin-reset-link"><div className="input-shell"><input type="text" readOnly value={memberInvite} onFocus={(event) => event.target.select()} /></div><Button variant="secondary" size="sm" icon={Copy} onClick={() => copy(memberInvite, 'Invite link copied.')}>Copy invite link</Button></div>}
+          {memberInvite && <div className="admin-reset-link"><div className="input-shell"><input type="text" readOnly value={memberInvite} onFocus={(event) => event.target.select()} /></div><Button variant="secondary" size="sm" icon='Copy' onClick={() => copy(memberInvite, 'Invite link copied.')}>Copy invite link</Button></div>}
           <div className="dialog-actions">
             <Button variant="secondary" onClick={() => setMemberTeam(null)} disabled={memberBusy}>Cancel</Button>
             <Button type="submit" variant="primary" loading={memberBusy} disabled={!memberEmail.trim()}>Add member</Button>
@@ -325,11 +322,11 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
         <div className="dialog-form">
           <div className="field">
             <label className="field-label" htmlFor="delete-team-confirm">Type <strong>{deleteTeam?.name}</strong> to confirm</label>
-            <div className="input-shell"><Trash2 size={17} aria-hidden="true" /><input id="delete-team-confirm" type="text" value={deleteText} onChange={(event) => setDeleteText(event.target.value)} autoFocus disabled={deleteBusy} /></div>
+            <div className="input-shell"><Icon name="Trash2" size={17} /><input id="delete-team-confirm" type="text" value={deleteText} onChange={(event) => setDeleteText(event.target.value)} autoFocus disabled={deleteBusy} /></div>
           </div>
           <div className="dialog-actions">
             <Button variant="secondary" onClick={() => setDeleteTeam(null)} disabled={deleteBusy}>Cancel</Button>
-            <Button variant="danger" icon={Trash2} loading={deleteBusy} disabled={deleteText !== (deleteTeam?.name || '')} onClick={deleteTeamNow}>Delete team</Button>
+            <Button variant="danger" icon='Trash2' loading={deleteBusy} disabled={deleteText !== (deleteTeam?.name || '')} onClick={deleteTeamNow}>Delete team</Button>
           </div>
         </div>
       </Modal>

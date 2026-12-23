@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
 import { useToast } from '../lib/context.jsx';
 import {
   copyText, cx, formatDateTime, formatFriendlyLocal, formatFullUtc, formatRelative, statusLabel, truncateMiddle,
 } from '../lib/utils.js';
+import { Icon } from './Icon.jsx';
 import AdaptiveCardView from './AdaptiveCardView.jsx';
 
 // SF-style status symbols: warning triangle, half-filled clock, filled check circle.
@@ -12,7 +12,7 @@ function StatusSymbol({ status }) {
     return (
       <svg className="status-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
         <circle cx="8" cy="8" r="7" fill="currentColor" />
-        <path d="M4.7 8.2 6.9 10.4 11.4 5.8" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M4.7 8.2 6.9 10.4 11.4 5.8" fill="none" stroke="var(--white)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }
@@ -28,8 +28,8 @@ function StatusSymbol({ status }) {
   return (
     <svg className="status-symbol" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 1.3 2 13.7a.9.9 0 0 0 .8 1.3h10.4a.9.9 0 0 0 .8-1.3z" fill="currentColor" />
-      <path d="M8 5.5v4" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
-      <circle cx="8" cy="12.1" r=".95" fill="#fff" />
+      <path d="M8 5.5v4" stroke="var(--white)" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="8" cy="12.1" r=".95" fill="var(--white)" />
     </svg>
   );
 }
@@ -125,6 +125,8 @@ function collectTextBlocks(node, out = []) {
     node.forEach((item) => collectTextBlocks(item, out));
     return out;
   }
+  // Table cells are rendered by the card itself, not as the structured alert message.
+  if (node.type === 'Table') return out;
   if (node.type === 'TextBlock' && typeof node.text === 'string') {
     out.push({ text: node.text, subtle: Boolean(node.isSubtle) });
   }
@@ -136,7 +138,14 @@ function collectTextBlocks(node, out = []) {
 
 const CHILD_KEYS = ['body', 'items', 'columns', 'cells', 'rows'];
 
-// Remove the title, facts and message that the structured card already shows, and keep
+function hasTableElement(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(hasTableElement);
+  if (node.type === 'Table') return true;
+  return CHILD_KEYS.some((key) => hasTableElement(node[key]));
+}
+
+// Remove the title and message that the structured card already shows, and keep
 // everything else (columns, tables, inputs, images and action buttons) interactive.
 function stripResidualCard(node, suppress) {
   if (Array.isArray(node)) return node.map((item) => stripResidualCard(item, suppress)).filter(Boolean);
@@ -144,7 +153,7 @@ function stripResidualCard(node, suppress) {
   if (node.type === 'FactSet') return null;
   if (node.type === 'TextBlock') {
     const plain = normText(node.text);
-    if (plain && suppress.has(plain)) return null;
+    if (plain && (suppress.exact.has(plain) || suppress.prefixes.some((prefix) => plain.startsWith(prefix)))) return null;
     return node;
   }
   const copy = { ...node };
@@ -169,6 +178,7 @@ function buildAlertModel(alert) {
   const title = normText(alert.title);
   const details = String(alert.details || '').trim();
   const facts = hasCard ? collectFacts(alert.card) : [];
+  const tableCard = hasCard && hasTableElement(alert.card);
 
   // Long Message / Details: prefer a full fact value, then the longest card text block.
   let message = '';
@@ -183,16 +193,23 @@ function buildAlertModel(alert) {
       .filter((text) => text && normText(text) !== title && (!details || normText(text) !== normText(details) || text.includes('\n')));
     if (blocks.length > 0) {
       message = blocks.reduce((best, text) => (text.length > best.length ? text : best), '');
-    } else if (details && normText(details) !== title) {
+    } else if (details && !tableCard && normText(details) !== title) {
       message = details;
     }
   }
   if (normText(message) === title) message = '';
 
-  const suppressed = new Set();
-  for (const value of [alert.title, details, details.replace(/…$/, ''), message]) {
+  // Only hide text that is shown in the structured area. A long title can be truncated
+  // in the alert record but full in the card, so also match its prefix without the ellipsis.
+  const suppressed = { exact: new Set(), prefixes: [] };
+  for (const value of [alert.title, message]) {
     const plain = normText(value);
-    if (plain) suppressed.add(plain);
+    if (!plain) continue;
+    suppressed.exact.add(plain);
+    if (/(…|\.\.\.)$/.test(plain)) {
+      const stem = plain.replace(/(…|\.\.\.)$/, '').trim();
+      if (stem.length >= 12) suppressed.prefixes.push(stem);
+    }
   }
 
   let residual = null;
@@ -305,7 +322,7 @@ export default function AlertCard({ alert, onSubmit }) {
                     aria-label={`Copy incident number ${incident}`}
                     title={`Copy incident number: ${incident}`}
                   >
-                    {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                    {copied ? <Icon name="Check" size={13} /> : <Icon name="Copy" size={13} />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                 </span>
@@ -347,6 +364,16 @@ export default function AlertCard({ alert, onSubmit }) {
         <p className="alert-no-card">This alert has no card content. See Details in Workflows for the original payload.</p>
       )}
 
+      {model.showResidual && (
+        <div className="alert-card-extra">
+          <AdaptiveCardView
+            card={model.residual}
+            onSubmit={onSubmit}
+            ariaLabel={`Alert card details: ${alert.title}`}
+         />
+        </div>
+      )}
+
       <div className="alert-foot">
         {incident && (
           <button
@@ -358,22 +385,12 @@ export default function AlertCard({ alert, onSubmit }) {
           >
             <span className="incident-text">{truncateMiddle(incident, 26)}</span>
             <span className="incident-copy-icon" aria-hidden="true">
-              {copied ? <Check size={12} /> : <Copy size={12} />}
+              {copied ? <Icon name="Check" size={12} /> : <Icon name="Copy" size={12} />}
             </span>
           </button>
         )}
         {source && <span className="alert-foot-source" title={source}>{source}</span>}
       </div>
-
-      {model.showResidual && (
-        <div className="alert-card-extra">
-          <AdaptiveCardView
-            card={model.residual}
-            onSubmit={onSubmit}
-            ariaLabel={`Alert card details: ${alert.title}`}
-          />
-        </div>
-      )}
     </div>
   );
 }

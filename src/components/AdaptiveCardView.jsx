@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as AdaptiveCards from 'adaptivecards';
+// The package marks itself side-effect free, so import Table explicitly to keep the module
+// that registers the "Table" card element in the bundle.
+import { Table as AdaptiveTable } from 'adaptivecards';
 import markdownit from 'markdown-it';
 import { useTheme } from '../lib/context.jsx';
 
@@ -28,10 +31,38 @@ if (typeof window !== 'undefined' && !window.markdownit) {
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif';
 const MONO = '"SF Mono", ui-monospace, Menlo, monospace';
 
-let hostConfigs = null;
+// Register the Table card element once at load; importing it also keeps its module in the bundle.
+AdaptiveCards.GlobalRegistry.defaultElements.register('Table', AdaptiveTable, AdaptiveCards.Versions.v1_5);
+
+// Read the active design tokens from the CSS token file so Adaptive Card colours always match the theme.
+function readThemeTokens(themeMode) {
+  if (typeof document === 'undefined') return {};
+  const probe = document.createElement('div');
+  probe.dataset.theme = themeMode;
+  probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  const value = (name) => style.getPropertyValue(name).trim();
+  const tokens = {
+    text: value('--text'),
+    subtle: value('--text-2'),
+    accent: value('--teal'),
+    good: value('--green-text'),
+    warning: value('--amber-text'),
+    attention: value('--red-text'),
+    stroke: value('--stroke-2'),
+    emphasisBg: value('--glass-inset'),
+    accentBg: value('--teal-soft'),
+    goodBg: value('--green-bg'),
+    warningBg: value('--amber-bg'),
+    attentionBg: value('--red-bg'),
+  };
+  probe.remove();
+  return tokens;
+}
 
 function buildHostConfig(themeMode) {
-  const dark = themeMode === 'dark';
+  const tokens = readThemeTokens(themeMode);
   // v3 requires an object argument; with no argument the legacy font type is not initialised.
   const hc = new AdaptiveCards.HostConfig({});
   hc.supportsInteractivity = true;
@@ -43,7 +74,7 @@ function buildHostConfig(themeMode) {
   if (hc.imageSizes) Object.assign(hc.imageSizes, { small: 56, medium: 112, large: 180 });
   if (hc.separator) {
     hc.separator.lineThickness = 1;
-    hc.separator.lineColor = dark ? 'rgba(255,255,255,0.12)' : 'rgba(29,29,31,0.10)';
+    hc.separator.lineColor = tokens.stroke;
   }
   if (hc.factSet) {
     if (hc.factSet.title) hc.factSet.title.maxWidth = 150;
@@ -55,44 +86,33 @@ function buildHostConfig(themeMode) {
     // Leave actions.showCard.actionMode at its default (Inline enum value); it is numeric, not a string.
   }
 
-  const text = dark ? '#F5F5F7' : '#1D1D1F';
-  const subtle = dark ? '#98989D' : '#6E6E73';
-  const accent = dark ? '#0A84FF' : '#007AFF';
-  const good = dark ? '#30D158' : '#248A3D';
-  const warning = dark ? '#FF9F0A' : '#C93400';
-  const attention = dark ? '#FF6961' : '#D70015';
   const backgrounds = {
     default: 'transparent',
-    emphasis: dark ? 'rgba(255,255,255,0.07)' : 'rgba(118,118,128,0.08)',
-    accent: dark ? 'rgba(10,132,255,0.18)' : 'rgba(0,122,255,0.10)',
-    good: dark ? 'rgba(48,209,88,0.16)' : 'rgba(52,199,89,0.12)',
-    warning: dark ? 'rgba(255,159,10,0.16)' : 'rgba(255,149,0,0.13)',
-    attention: dark ? 'rgba(255,69,58,0.17)' : 'rgba(255,59,48,0.11)',
+    emphasis: tokens.emphasisBg,
+    accent: tokens.accentBg,
+    good: tokens.goodBg,
+    warning: tokens.warningBg,
+    attention: tokens.attentionBg,
   };
 
   for (const styleName of ['default', 'emphasis', 'accent', 'good', 'warning', 'attention']) {
     const style = hc.containerStyles.getStyleByName(styleName);
     if (!style) continue;
     style.backgroundColor = backgrounds[styleName];
-    if (style.borderColor !== undefined) style.borderColor = dark ? 'rgba(255,255,255,0.12)' : 'rgba(29,29,31,0.10)';
+    if (style.borderColor !== undefined) style.borderColor = tokens.stroke;
     const fg = style.foregroundColors;
     for (const key of ['default', 'dark', 'light']) {
       if (!fg[key]) continue;
-      fg[key].default = text;
-      fg[key].subtle = subtle;
+      fg[key].default = tokens.text;
+      fg[key].subtle = tokens.subtle;
     }
-    if (fg.accent) { fg.accent.default = accent; fg.accent.subtle = accent; }
-    if (fg.good) { fg.good.default = good; fg.good.subtle = good; }
-    if (fg.warning) { fg.warning.default = warning; fg.warning.subtle = warning; }
-    if (fg.attention) { fg.attention.default = attention; fg.attention.subtle = attention; }
+    for (const tone of ['accent', 'good', 'warning', 'attention']) {
+      if (!fg[tone]) continue;
+      fg[tone].default = tokens[tone];
+      fg[tone].subtle = tokens[tone];
+    }
   }
   return hc;
-}
-
-function getHostConfig(themeMode) {
-  if (!hostConfigs) hostConfigs = {};
-  if (!hostConfigs[themeMode]) hostConfigs[themeMode] = buildHostConfig(themeMode);
-  return hostConfigs[themeMode];
 }
 
 function sanitizeRenderedDom(container) {
@@ -138,7 +158,7 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
     let adaptiveCard;
     try {
       adaptiveCard = new AdaptiveCards.AdaptiveCard();
-      adaptiveCard.hostConfig = getHostConfig(mode);
+      adaptiveCard.hostConfig = buildHostConfig(mode);
       adaptiveCard.onAnchorClicked = (element, anchor, event) => {
         const href = anchor?.getAttribute('href') || anchor?.href || '';
         if (!isHttpUrl(href)) {
@@ -210,6 +230,6 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
       data-ac-theme={mode}
       role="group"
       aria-label={ariaLabel}
-    />
+   />
   );
 }

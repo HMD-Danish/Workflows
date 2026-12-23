@@ -1,18 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, Check, Database, Download, Gauge, Globe, HardDrive, Pause, Play, RefreshCw, Save, Shield } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
 import { Button, Spinner } from './ui.jsx';
+import { Icon } from './Icon.jsx';
 
 const TABS = [
-  ['overview', 'Overview', Activity],
-  ['performance', 'Performance', Gauge],
-  ['database', 'Database', Database],
-  ['storage', 'Storage', HardDrive],
-  ['network', 'Network', Globe],
-  ['security', 'Security', Shield],
-  ['limits', 'Limits', Gauge],
-  ['alerts', 'Alerts', AlertTriangle],
+  ['overview', 'Overview', 'Activity'],
+  ['performance', 'Performance', 'Gauge'],
+  ['database', 'Database', 'Database'],
+  ['storage', 'Storage', 'HardDrive'],
+  ['network', 'Network', 'Globe'],
+  ['security', 'Security', 'Shield'],
+  ['limits', 'Limits', 'Gauge'],
+  ['alerts', 'Alerts', 'AlertTriangle'],
 ];
 
 function bytes(value) {
@@ -249,13 +249,13 @@ export default function AdminDashboard() {
         </div>
         <div className="admin-dashboard-actions">
           <span className="admin-last-updated">{updatedAt ? `Last updated ${updatedAt.toLocaleTimeString()}` : 'Loading…'}</span>
-          <Button variant="secondary" icon={paused ? Play : Pause} onClick={() => setPaused((v) => !v)}>{paused ? 'Resume' : 'Pause'}</Button>
-          <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => load()}>Refresh</Button>
+          <Button variant="secondary" icon={paused ? 'Play' : 'Pause'} onClick={() => setPaused((v) => !v)}>{paused ? 'Resume' : 'Pause'}</Button>
+          <Button variant="secondary" icon='RefreshCw' loading={loading} onClick={() => load()}>Refresh</Button>
         </div>
       </div>
       <div className="admin-dash-tabs" role="tablist" aria-label="Monitoring sections">
-        {TABS.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}><Icon size={16} aria-hidden="true" /> {label}</button>
+        {TABS.map(([key, label, iconName]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}><Icon name={iconName} size="sm" /> {label}</button>
         ))}
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
@@ -274,7 +274,7 @@ export default function AdminDashboard() {
                   title="Availability (outside-in checks)"
                   value={data.uptime.available24h == null ? 'No checks yet' : `${data.uptime.available24h}%`}
                   sub={data.uptime.available24h == null ? 'Run an outside-in check in the Network tab or connect an external monitor.' : `${data.uptime.checks24h} check(s) in 24h; ${data.uptime.available7d}% over 7 days (${data.uptime.checks7d} checks).`}
-                />
+               />
                 <Card title="Version" value={data.version} sub={data.deployAt ? `Deployed ${time(data.deployAt)}` : 'Last deploy time is not exposed on this plan.'} />
                 <Card title="Webhook success 24h" value={num(p.webhook.successRate, '%')} sub={`${p.webhook.count24h} run(s), ${p.webhook.failed24h} failed`} />
                 <Card title="Active sessions" value={num(s.activeSessions)} />
@@ -332,23 +332,23 @@ export default function AdminDashboard() {
                   title="Query p50 / p95 (this load)"
                   value={`${db.p50Ms == null ? '—' : `${db.p50Ms} ms`} / ${db.p95Ms == null ? '—' : `${db.p95Ms} ms`}`}
                   sub={`${db.sampleCount ?? 0} read queries timed on this load.`}
-                />
+               />
                 <Card
                   title="Slow queries (this load)"
                   value={db.slowQueries?.length ? `${db.slowQueries.length} at or above ${db.slowThresholdMs} ms` : `None at or above ${db.slowThresholdMs} ms`}
                   sub="Only queries from this dashboard load are timed."
-                />
+               />
                 <Card
                   title="Failed queries (this load)"
                   value={db.failedQueries == null ? 'Not available' : String(db.failedQueries)}
                   sub="Counted while this dashboard load ran. Historical failure counts are not kept."
-                />
+               />
                 <Card title="Rows written today" value={`${db.rowsWrittenToday} / ${db.dailyWriteLimit}`} sub="Daily write limit shared by the app." />
                 <Card
                   title="Growth projection"
                   value={db.growth?.available && db.growth.daysLeft != null ? `${db.growth.daysLeft} day(s) left` : 'Not available'}
                   sub={db.growth?.reason || (db.growth?.growthPerDayBytes != null ? `Storage grows about ${bytes(db.growth.growthPerDayBytes)} per day over ${db.growth.sampleDays} day(s) of hourly samples.` : 'No growth estimate yet.')}
-                />
+               />
               </div>
               <p className="admin-section-sub">{db.note}</p>
               <div className="admin-dash-split">
@@ -408,7 +408,7 @@ export default function AdminDashboard() {
                 title="Outside-in checks (24h)"
                 value={n.outsideIn.total24h === 0 ? 'No checks yet' : `${n.outsideIn.availability24h}% ok`}
                 sub={n.outsideIn.total24h === 0 ? 'Run a check below or connect an external monitor.' : `${n.outsideIn.ok24h} of ${n.outsideIn.total24h} passed in 24h; ${n.outsideIn.ok7d} of ${n.outsideIn.total7d} passed in 7 days.`}
-              />
+             />
               <Card title="TLS certificate expiry" unavailable={n.tlsReason} />
               <Card title="Blocked IPs" value={n.blockedIps.length ? n.blockedIps.join(', ') : 'None recorded'} sub="Kept in security-alerts and audits for 30 days." />
               <Card title="Failed webhook statuses (401/403/413/429)" value={num(n.statusCodes.failedWebhook401_403_413_429)} />
@@ -421,7 +421,7 @@ export default function AdminDashboard() {
               <div className="admin-dash-block glass">
                 <h3>Outside-in health check history</h3>
                 <div className="admin-tool-row">
-                  <Button variant="secondary" icon={Activity} loading={checkingOutside} onClick={runOutsideIn}>Run outside-in check now</Button>
+                  <Button variant="secondary" icon='Activity' loading={checkingOutside} onClick={runOutsideIn}>Run outside-in check now</Button>
                 </div>
                 {outsideMessage && <p className="admin-section-sub" role="status">{outsideMessage}</p>}
                 <p className="admin-section-sub">{n.outsideIn.note} Results are kept for {n.outsideIn.retentionDays} days.</p>
@@ -463,7 +463,7 @@ export default function AdminDashboard() {
                   sub={s.lastAlertDelivery
                     ? `Last grouped alert (${s.lastAlertDelivery.action}) ${time(s.lastAlertDelivery.at)}: system-health ${s.lastAlertDelivery.systemHealth?.posted ? 'posted' : s.lastAlertDelivery.systemHealth?.skipped ? 'skipped' : 'failed'}, external ${s.lastAlertDelivery.delivered}/${s.lastAlertDelivery.destinationsConfigured} delivered.`
                     : (s.destinations?.note || 'No grouped alert delivered yet.')}
-                />
+               />
                 <Card title="Feedback" value={s.feedbackCount == null ? 'Not available' : `${s.feedbackCount} response(s)`} sub={s.feedbackAvgRating == null ? 'No ratings yet.' : `Average rating ${s.feedbackAvgRating} / 5.`} />
               </div>
               <div className="admin-dash-block glass"><h3>Alerts per channel (24h)</h3>{s.alertsPerChannel24h.length === 0 ? <p className="admin-dash-empty">No alerts in the last 24 hours.</p> : <ul className="admin-kv-list">{s.alertsPerChannel24h.map((row) => <li key={row.channelId}><span>{row.channelId}</span><strong>{row.count}</strong></li>)}</ul>}</div>
@@ -526,9 +526,9 @@ export default function AdminDashboard() {
                   })}
                 </div>
                 <div className="admin-tool-row">
-                  <Button variant="primary" icon={Save} loading={saving} onClick={saveRules} disabled={!dirty}>Save rules</Button>
-                  <Button variant="secondary" icon={Play} loading={evaluating} onClick={evaluateNow}>Evaluate now</Button>
-                  <Button variant="secondary" icon={Check} onClick={resetDraft} disabled={!dirty || saving}>Discard changes</Button>
+                  <Button variant="primary" icon='Save' loading={saving} onClick={saveRules} disabled={!dirty}>Save rules</Button>
+                  <Button variant="secondary" icon='Play' loading={evaluating} onClick={evaluateNow}>Evaluate now</Button>
+                  <Button variant="secondary" icon='Check' onClick={resetDraft} disabled={!dirty || saving}>Discard changes</Button>
                 </div>
                 {evalMessage && <p className="admin-section-sub" role="status">{evalMessage}</p>}
               </div>
@@ -555,8 +555,8 @@ export default function AdminDashboard() {
               <div className="admin-dash-block glass">
                 <h3>Tools</h3>
                 <div className="admin-tool-row">
-                  <Button variant="secondary" icon={Activity} loading={checking} onClick={runHealthCheck}>Run health check now</Button>
-                  <Button variant="secondary" icon={Download} onClick={exportReport}>Export report (JSON)</Button>
+                  <Button variant="secondary" icon='Activity' loading={checking} onClick={runHealthCheck}>Run health check now</Button>
+                  <Button variant="secondary" icon='Download' onClick={exportReport}>Export report (JSON)</Button>
                 </div>
                 {health && <p className="admin-section-sub" role="status">Health check: HTTP {health.status} · database {health.db} · version {health.version} · {new Date(health.checkedAt).toLocaleTimeString()}. This check writes nothing.</p>}
                 <p className="admin-section-sub">Clear test data and cleanup dry run are available in the Retention and cleanup section below.</p>

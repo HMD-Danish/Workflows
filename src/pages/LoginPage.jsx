@@ -1,14 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  AlertCircle, ArrowRight, Check, Eye, EyeOff, Lock, Mail, User, UserPlus,
-} from 'lucide-react';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, Modal, ThemeToggle } from '../components/ui.jsx';
 import LoginAd from '../components/LoginAd.jsx';
+import { Icon } from '../components/Icon.jsx';
 
 export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const { status, signIn, signUp, refreshBoot } = useApp();
@@ -144,7 +142,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
 
           {joinToken && joinInfo && (
             <div className="join-banner" role="status">
-              <UserPlus size={17} aria-hidden="true" />
+              <Icon name="UserPlus" size={17} />
               <span>You are joining <strong>{joinInfo.teamName}</strong>. Sign in or create an account to continue.</span>
             </div>
           )}
@@ -180,7 +178,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               <div className="field-morph-inner">
                 <label className="field-label" htmlFor="auth-name">Name</label>
                 <div className="input-shell">
-                  <User size={17} aria-hidden="true" />
+                  <Icon name="User" size={17} />
                   <input
                     id="auth-name"
                     name="name"
@@ -192,7 +190,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                     disabled={!isCreate || busy}
                     tabIndex={isCreate ? 0 : -1}
                     maxLength={80}
-                  />
+                 />
                 </div>
               </div>
             </div>
@@ -200,7 +198,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             <div className="field">
               <label className="field-label" htmlFor="auth-email">Email</label>
               <div className="input-shell">
-                <Mail size={17} aria-hidden="true" />
+                <Icon name="Mail" size={17} />
                 <input
                   id="auth-email"
                   name="email"
@@ -214,7 +212,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                   autoCapitalize="none"
                   spellCheck="false"
                   maxLength={254}
-                />
+               />
               </div>
             </div>
 
@@ -224,7 +222,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                 {isCreate && <span className="field-hint">At least 8 characters</span>}
               </div>
               <div className="input-shell">
-                <Lock size={17} aria-hidden="true" />
+                <Icon name="Lock" size={17} />
                 <input
                   id="auth-password"
                   name="password"
@@ -235,15 +233,16 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                   onChange={(event) => { setPassword(event.target.value); if (error) setError(''); }}
                   disabled={busy}
                   maxLength={200}
-                />
+               />
                 <button
                   type="button"
                   className="input-reveal"
                   onClick={() => setShowPassword((value) => !value)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Hide password' : 'Show password'}
                   tabIndex={0}
                 >
-                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                  {showPassword ? <Icon name="EyeOff" size={17} /> : <Icon name="Eye" size={17} />}
                 </button>
               </div>
             </div>
@@ -263,7 +262,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                   <span className="field-hint">6 digits</span>
                 </div>
                 <div className="input-shell">
-                  <Lock size={17} aria-hidden="true" />
+                  <Icon name="Lock" size={17} />
                   <input
                     id="auth-totp"
                     name="totp"
@@ -278,7 +277,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                     maxLength={6}
                     autoCapitalize="none"
                     spellCheck="false"
-                  />
+                 />
                 </div>
               </div>
             )}
@@ -286,7 +285,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             <div className={cx('form-error-slot', error && 'has-error')} aria-live="assertive">
               {error && (
                 <div className="form-error" role="alert" ref={errorRef} tabIndex={-1}>
-                  <AlertCircle size={17} aria-hidden="true" />
+                  <Icon name="AlertCircle" size="sm" />
                   <span>{error}</span>
                 </div>
               )}
@@ -298,7 +297,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               size="lg"
               loading={busy}
               className="auth-submit"
-              iconRight={!busy ? ArrowRight : undefined}
+              iconRight={!busy ? 'ArrowRight' : undefined}
             >
               {isCreate ? 'Create account' : 'Sign in'}
             </Button>
@@ -339,7 +338,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             <div className="field">
               <label className="field-label" htmlFor="forgot-email">Email</label>
               <div className="input-shell">
-                <Mail size={17} aria-hidden="true" />
+                <Icon name="Mail" size={17} />
                 <input id="forgot-email" type="email" autoComplete="email" value={forgotEmail} onChange={(event) => { setForgotEmail(event.target.value); if (forgotError) setForgotError(''); }} placeholder="name@company.com" maxLength={254} disabled={forgotBusy} autoFocus />
               </div>
             </div>
@@ -347,7 +346,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
               <label htmlFor="forgot-website">Website</label>
               <input id="forgot-website" tabIndex={-1} autoComplete="off" value={forgotTrap} onChange={(event) => setForgotTrap(event.target.value)} />
             </div>
-            {forgotError && <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{forgotError}</span></div>}
+            {forgotError && <div className="form-error" role="alert"><Icon name="AlertCircle" size="sm" /><span>{forgotError}</span></div>}
             <div className="dialog-actions">
               <Button variant="secondary" onClick={() => setForgotOpen(false)} disabled={forgotBusy}>Cancel</Button>
               <Button type="submit" variant="primary" loading={forgotBusy} disabled={!forgotEmail.trim()}>Send reset link</Button>
@@ -355,7 +354,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
           </form>
         ) : (
           <div className="forgot-sent">
-            <span className="forgot-check" aria-hidden="true"><Check size={26} strokeWidth={3} /></span>
+            <span className="forgot-check" aria-hidden="true"><Icon name="Check" size={26} /></span>
             <p><strong>If an account exists, we've sent a reset link.</strong></p>
             <p className="field-note">Open the link in the same browser within 30 minutes. If you did not ask for it, ignore the email.</p>
             <div className="dialog-actions">

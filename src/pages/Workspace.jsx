@@ -1,9 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router-dom';
-import {
-  Bell, BellOff, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Hash, Lock, LogOut, Menu, Plus,
-  Settings, UserPlus, Users, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { connectRealtime } from '../../freebuff-realtime/browser.js';
 import { on, emit } from '../lib/bus.js';
@@ -13,6 +9,7 @@ import { cx, errorText, plural, pointerOrigin, prefersReducedMotion } from '../l
 import {
   AmbientBlobs, Avatar, Button, IconButton, LogoMark, Modal, PopMenu, Spinner, ThemeToggle,
 } from '../components/ui.jsx';
+import { Icon } from '../components/Icon.jsx';
 import { Logo } from '../components/Logo.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
 import AboutSheet from '../components/AboutSheet.jsx';
@@ -133,10 +130,9 @@ function GlideNav({ items, orientation = 'vertical', className = '', label }) {
           '--ind-height': `${indicator.height}px`,
         }}
         aria-hidden="true"
-      />
+     />
       {items.map((item) => {
-        const Icon = item.icon;
-        return (
+                return (
           <button
             key={item.key}
             type="button"
@@ -146,7 +142,7 @@ function GlideNav({ items, orientation = 'vertical', className = '', label }) {
             onClick={item.onClick}
             title={item.title || item.label}
           >
-            {Icon && <Icon size={orientation === 'vertical' ? 19 : 20} aria-hidden="true" />}
+            {item.icon && <Icon name={item.icon} size="md" />}
             <span className="glide-label">{item.label}</span>
             {item.badge > 0 && <span className="glide-badge" aria-label={`${item.badge} unread`}>{item.badge > 99 ? '99+' : item.badge}</span>}
           </button>
@@ -174,10 +170,10 @@ function NoTeamsState({ onCreateTeam, title = 'Create your first team' }) {
           A team holds your channels, webhook workflows and alerts. Create one now. You will be its Owner, and you can invite people later.
         </p>
         <div className="empty-hero-actions">
-          <Button variant="primary" size="lg" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
+          <Button variant="primary" size="lg" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
         </div>
         <p className="empty-hero-note">
-          <UserPlus size={14} aria-hidden="true" /> Got an invite link? Open it in this browser to join someone else&apos;s team.
+          <Icon name="UserPlus" size={14} /> Got an invite link? Open it in this browser to join someone else&apos;s team.
         </p>
       </section>
     </div>
@@ -201,7 +197,7 @@ function NoChannelsState({ team, onCreateChannel }) {
             : 'Channels hold your alerts. Make one, then set up a workflow to give it a private webhook URL.'}
         </p>
         <div className="empty-hero-actions">
-          <Button variant="primary" size="lg" icon={Plus} onClick={onCreateChannel}>Create a channel</Button>
+          <Button variant="primary" size="lg" icon='Plus' onClick={onCreateChannel}>Create a channel</Button>
         </div>
       </section>
     </div>
@@ -246,7 +242,7 @@ function ChannelUnavailable() {
         <h1>We cannot open that channel</h1>
         <p className="empty-hero-copy">It may have been deleted, or you may not have access to it anymore.</p>
         <div className="empty-hero-actions">
-          <Button variant="primary" icon={Bell} onClick={() => navigate('/app/alerts')}>Back to Alerts</Button>
+          <Button variant="primary" icon="Bell" onClick={() => navigate('/app/alerts')}>Back to Alerts</Button>
         </div>
       </section>
     </div>
@@ -270,7 +266,7 @@ function MobileChannelsSheet({
         {teams.length === 0 ? (
           <div className="sheet-empty">
             <p>Create a team to start using channels and workflows.</p>
-            <Button variant="primary" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
+            <Button variant="primary" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
           </div>
         ) : (
           <>
@@ -284,7 +280,7 @@ function MobileChannelsSheet({
                   className={cx('sheet-team-chip', team.id === activeTeam?.id && 'is-active')}
                   onClick={() => onSelectTeam(team.id)}
                 >
-                  <Users size={14} aria-hidden="true" /> {team.name}
+                  <Icon name="Users" size={14} /> {team.name}
                 </button>
               ))}
             </div>
@@ -293,7 +289,7 @@ function MobileChannelsSheet({
               <>
                 <div className="sheet-section-head">
                   <h3>Channels</h3>
-                  <Button variant="secondary" size="sm" icon={Plus} onClick={onCreateChannel}>New channel</Button>
+                  <Button variant="secondary" size="sm" icon='Plus' onClick={onCreateChannel}>New channel</Button>
                 </div>
                 {visible.length === 0 ? (
                   <p className="sheet-empty-text">No visible channels in {activeTeam.name} yet.</p>
@@ -307,10 +303,10 @@ function MobileChannelsSheet({
                         onClick={() => onOpenChannel(channel.id)}
                       >
                         <span className="sheet-channel-icon">
-                          {channel.visibility === 'private' ? <Lock size={16} aria-hidden="true" /> : <Hash size={17} aria-hidden="true" />}
+                          {channel.visibility === 'private' ? <Icon name="Lock" size={16} /> : <Icon name="Hash" size={17} />}
                         </span>
                         <span className="sheet-channel-name">{channel.name}</span>
-                        {channel.muted && <BellOff size={14} className="sheet-muted" aria-label="Muted" />}
+                        {channel.muted && <Icon name="BellOff" size={14} className="sheet-muted" label="Muted" />}
                         {unread[channel.id] > 0 && <span className="unread-badge">{unread[channel.id] > 99 ? '99+' : unread[channel.id]}</span>}
                       </button>
                     ))}
@@ -319,22 +315,22 @@ function MobileChannelsSheet({
 
                 {hidden.length > 0 && (
                   <div className="sheet-hidden">
-                    <h3><EyeOff size={14} aria-hidden="true" /> Hidden channels</h3>
+                    <h3><Icon name="EyeOff" size={14} /> Hidden channels</h3>
                     {hidden.map((channel) => (
                       <div key={channel.id} className="sheet-hidden-row">
                         <button type="button" className="sheet-hidden-name" onClick={() => onOpenChannel(channel.id)}>
-                          {channel.visibility === 'private' ? <Lock size={14} aria-hidden="true" /> : <Hash size={15} aria-hidden="true" />}
+                          {channel.visibility === 'private' ? <Icon name="Lock" size={14} /> : <Icon name="Hash" size={15} />}
                           <span>{channel.name}</span>
                         </button>
-                        <Button variant="secondary" size="sm" icon={Eye} onClick={() => onShowChannel(channel.id)}>Show</Button>
+                        <Button variant="secondary" size="sm" icon='Eye' onClick={() => onShowChannel(channel.id)}>Show</Button>
                       </div>
                     ))}
                   </div>
                 )}
 
                 <div className="sheet-actions">
-                  <Button variant="secondary" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
-                  <Button variant="primary" icon={Hash} onClick={onCreateChannel}>Create a channel</Button>
+                  <Button variant="secondary" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
+                  <Button variant="primary" icon='Hash' onClick={onCreateChannel}>Create a channel</Button>
                 </div>
               </>
             )}
@@ -579,30 +575,29 @@ export default function Workspace() {
     {
       key: 'alerts',
       label: 'Alerts',
-      icon: Bell,
-      active: onAlerts,
+      icon: 'Bell', active: onAlerts,
       onClick: () => navigate(alertsTarget),
     },
     {
       key: 'workflows',
       label: 'Workflows',
-      icon: WorkflowIcon,
+      icon: 'Workflow',
       active: onWorkflows,
       onClick: () => navigate('/app/workflows'),
     },
     {
       key: 'settings',
       label: 'Settings',
-      icon: Settings,
+      icon: 'Settings',
       active: onSettings,
       onClick: () => navigate('/app/settings'),
     },
   ];
 
   const mobileItems = [
-    { key: 'alerts', label: 'Alerts', icon: Bell, active: onAlerts, onClick: () => navigate(alertsTarget) },
-    { key: 'workflows', label: 'Workflows', icon: WorkflowIcon, active: onWorkflows, onClick: () => navigate('/app/workflows') },
-    { key: 'settings', label: 'Settings', icon: Settings, active: onSettings, onClick: () => navigate('/app/settings') },
+    { key: 'alerts', label: 'Alerts', icon: 'Bell', active: onAlerts, onClick: () => navigate(alertsTarget) },
+    { key: 'workflows', label: 'Workflows', icon: 'Workflow', active: onWorkflows, onClick: () => navigate('/app/workflows') },
+    { key: 'settings', label: 'Settings', icon: 'Settings', active: onSettings, onClick: () => navigate('/app/settings') },
   ];
 
   return (
@@ -619,7 +614,7 @@ export default function Workspace() {
             aria-pressed={railCollapsed}
             title={railCollapsed ? 'Expand side menu' : 'Collapse side menu'}
           >
-            {railCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}
+            {railCollapsed ? <Icon name="ChevronRight" size={16} /> : <Icon name="ChevronLeft" size={16} />}
           </button>
         </div>
 
@@ -639,11 +634,11 @@ export default function Workspace() {
                 <strong>{activeTeam.name}</strong>
                 <small>{activeTeam.role} · {plural(activeTeam.memberCount || 1, 'member')}</small>
               </span>
-              <ChevronDown size={16} aria-hidden="true" />
+              <Icon name="ChevronDown" size={16} />
             </button>
           ) : (
             <button type="button" className="team-switch-btn" onClick={openCreateTeam} title="Create a team" aria-label="Create a team">
-              <span className="team-switch-plus"><Plus size={17} aria-hidden="true" /></span>
+              <span className="team-switch-plus"><Icon name="Plus" size={17} /></span>
               <span className="team-switch-text"><strong>Create a team</strong><small>Start here</small></span>
             </button>
           )}
@@ -661,12 +656,12 @@ export default function Workspace() {
                   >
                     <Avatar name={team.name} size="xs" />
                     <span className="menu-item-label"><strong>{team.name}</strong><small>{team.role}</small></span>
-                    {team.id === activeTeam?.id && <Check size={15} aria-hidden="true" />}
+                    {team.id === activeTeam?.id && <Icon name="Check" size={15} />}
                   </button>
                 ))}
                 <div className="menu-sep" role="separator" />
                 <button type="button" role="menuitem" className="menu-item" onClick={(event) => { close(); openCreateTeam(event); }}>
-                  <Plus size={16} aria-hidden="true" /><span className="menu-item-label">Create a team</span>
+                  <Icon name="Plus" size={16} /><span className="menu-item-label">Create a team</span>
                 </button>
               </>
             )}
@@ -684,7 +679,7 @@ export default function Workspace() {
             refreshBoot={refreshBoot}
             onCreateTeam={openCreateTeam}
             onCreateChannel={(teamId) => { setCreateChannelTeamId(teamId); setCreateChannelOpen(true); setCreateChannelOrigin(null); }}
-          />
+         />
         </div>
 
         <div className="rail-bottom">
@@ -698,7 +693,7 @@ export default function Workspace() {
           <div className="rail-user-actions">
             <ThemeToggle />
             <IconButton label="Sign out" onClick={handleSignOut} loading={signingOut}>
-              <LogOut size={18} />
+              <Icon name="LogOut" size={18} />
             </IconButton>
           </div>
         </div>
@@ -707,15 +702,15 @@ export default function Workspace() {
           onFeedback={() => setFeedbackOpen(true)}
           onAbout={() => setAboutOpen(true)}
           className="rail-more"
-        />
+       />
       </aside>
 
       <header className="mobile-top glass">
         <Logo compact to="/app/alerts" size={30} />
         <button type="button" className="mobile-team-btn" onClick={() => setSheetOpen(true)} aria-label="Open teams and channels">
-          <Menu size={17} aria-hidden="true" />
+          <Icon name="Menu" size={17} />
           <span>{activeTeam?.name || 'Menu'}</span>
-          <ChevronDown size={15} aria-hidden="true" />
+          <Icon name="ChevronDown" size={15} />
         </button>
         <ThemeToggle />
       </header>
@@ -723,7 +718,7 @@ export default function Workspace() {
       <main className="main-area">
         <div className="route-stage" key={location.pathname}>
         <Routes>
-          <Route index element={<Navigate to="/app/alerts" replace />} />
+          <Route index element={<Navigate to="/app/alerts" replace  />} />
           <Route
             path="alerts"
             element={(
@@ -735,7 +730,7 @@ export default function Workspace() {
                 onCreateChannel={openCreateChannel}
               />
             )}
-          />
+         />
           <Route
             path="channels/:channelId"
             element={activeChannel ? (
@@ -750,7 +745,7 @@ export default function Workspace() {
             ) : (
               <ChannelUnavailable />
             )}
-          />
+         />
           <Route
             path="workflows"
             element={(
@@ -761,7 +756,7 @@ export default function Workspace() {
                 onCreateTeam={openCreateTeam}
               />
             )}
-          />
+         />
           <Route
             path="settings"
             element={(
@@ -773,12 +768,12 @@ export default function Workspace() {
                 onCreateTeam={openCreateTeam}
               />
             )}
-          />
+         />
           <Route
             path="settings/admin"
             element={user?.role === 'admin' ? <AdminPage /> : <Navigate to="/app/settings" replace />}
-          />
-          <Route path="*" element={<Navigate to="/app/alerts" replace />} />
+         />
+          <Route path="*" element={<Navigate to="/app/alerts" replace  />} />
         </Routes>
         </div>
       </main>
@@ -799,7 +794,7 @@ export default function Workspace() {
         onCreateTeam={openCreateTeam}
         onFeedback={openFeedbackFromMenu}
         onAbout={openAboutFromMenu}
-      />
+     />
 
       <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
       <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
@@ -810,14 +805,14 @@ export default function Workspace() {
         onClose={() => setCreateTeamOpen(false)}
         onCreated={handleTeamCreated}
         origin={createTeamOrigin}
-      />
+     />
       <CreateChannelDialog
         open={createChannelOpen}
         onClose={() => setCreateChannelOpen(false)}
         onCreated={handleChannelCreated}
         initialTeamId={createChannelTeamId || activeTeam?.id || ''}
         origin={createChannelOrigin}
-      />
+     />
     </div>
   );
 }

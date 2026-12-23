@@ -160,7 +160,8 @@ The compact card rules in `cards.css` are scoped to `.alert-card` and override t
 
 - Status is shown with a text label and a symbol, not colour alone.
 - Focus rings use a 2 px system-blue outline with offset.
-- All icon-only buttons have `aria-label` or `title`.
+- All icon-only buttons have both `aria-label` and a `title` tooltip.
+- Destructive actions show the word **Delete** (Delete team, Delete channel, Delete workflow, Delete member).
 - Menus and dialogs close on Escape and on backdrop click; focus is moved to errors and inputs where useful.
 - `aria-pressed` marks active React buttons; `aria-expanded` marks open Reply buttons; the "New alerts" pill is a normal button.
 - Reduced motion is respected everywhere.
@@ -168,8 +169,8 @@ The compact card rules in `cards.css` are scoped to `.alert-card` and override t
 
 ## Apple HIG foundations and layout update (22 December 2026)
 
-- **Icon set:** Lucide (`lucide-react`), ISC licence, free for commercial use. Lucide is chosen because it is a single consistent 24 px grid outline family with configurable stroke, it maps cleanly to the Apple symbol names used for actions, and it is already bundled. Sizes are 16, 20 and 24 px with one stroke value.
-- **Colour tokens:** `src/styles/base.css` defines light and dark semantic tokens (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`, `--glass`, `--stroke-2`, accent and status colours). Light uses `#F5F5F7` and white; dark uses `#000000`, `#1C1C1E` and layered elevated surfaces. Status colours brighten in dark mode.
+- **Icon set:** Lucide (`lucide-react`), ISC licence, free for commercial use. Lucide is chosen because it is a single consistent 24 px grid outline family with configurable stroke, it maps cleanly to the Apple symbol names used for actions, and it is already bundled. All icons go through the central `src/components/Icon.jsx` component and its `ICONS` map; other files do not import Lucide directly. Sizes are 16, 20 and 24 px (`sm`, `md`, `lg`) with one stroke value (1.75).
+- **Colour tokens:** `src/styles/base.css` is the only stylesheet token file; `src/lib/brand.js` holds the fixed logo gradient stops for asset generation. Raw colour values live only in those files. Base tokens define light and dark semantic colours (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`, `--glass`, `--stroke-2`, accent and status colours) plus fixed palette, swatch and decorative tokens used by the other stylesheets and components. Component code reads tokens at runtime where raw values are required (Adaptive Cards, avatar swatches, theme-color meta).
 - **System dark mode:** `ThemeProvider` listens to `prefers-color-scheme` live. There is no saved theme preference and `ThemeToggle` renders nothing. The `meta[name=theme-color]` value follows the active mode.
 - **Accessibility:** `prefers-contrast: more` strengthens text, borders and status colours for light and dark separately. `prefers-reduced-transparency: reduce` replaces glass blur with solid elevated surfaces. Reduced-motion rules disable spring and shrink animations (the test-alert panel fades only).
 - **Layout:** More section at the bottom of the rail/drawer; login ends with the sign-in card and video; alert cards use a roomy 16–20 px padded layout with two-column facts and full-width long values; Send test alert success panel closes after about 1.2 s, pauses on hover/focus, and stays open with a red failed step and Retry on error.

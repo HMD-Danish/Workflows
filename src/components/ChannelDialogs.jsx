@@ -1,18 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle, Check, Code2, Globe, Hash, Link2, Lock, Plus, Send, ShieldCheck, Trash2, UserPlus, Users, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
-import { cx, errorText, pointerOrigin } from '../lib/utils.js';
+import { cx, errorText, pointerOrigin, readCssToken } from '../lib/utils.js';
 import {
   Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Segmented, Spinner,
 } from './ui.jsx';
+import { Icon } from './Icon.jsx';
 
 // ---------------------------------------------------------------------------
 // Team creation
 // ---------------------------------------------------------------------------
+
+const AVATAR_SWATCHES = [
+  { token: '--swatch-blue', label: 'Blue' },
+  { token: '--swatch-green', label: 'Green' },
+  { token: '--swatch-amber', label: 'Amber' },
+  { token: '--swatch-pink', label: 'Pink' },
+  { token: '--swatch-purple', label: 'Purple' },
+  { token: '--swatch-cyan', label: 'Cyan' },
+];
 
 export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
   const { refreshBoot } = useApp();
@@ -21,7 +28,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [privacy, setPrivacy] = useState('private');
-  const [avatarColor, setAvatarColor] = useState('#0a84ff');
+  const [avatarColor, setAvatarColor] = useState(AVATAR_SWATCHES[0].token);
   const [members, setMembers] = useState([]);
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState('Member');
@@ -33,7 +40,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
 
   useEffect(() => {
     if (!open) return;
-    setStep(1); setName(''); setDescription(''); setPrivacy('private'); setAvatarColor('#0a84ff');
+    setStep(1); setName(''); setDescription(''); setPrivacy('private'); setAvatarColor(AVATAR_SWATCHES[0].token);
     setMembers([]); setMemberEmail(''); setMemberRole('Member'); setInviteLink(false); setChannelName('General');
     setError(''); setSaving(false); setCreated(null);
   }, [open]);
@@ -61,7 +68,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
       const data = await api('/teams', {
         method: 'POST',
         body: {
-          name: name.trim(), description: description.trim(), privacy, avatarColor,
+          name: name.trim(), description: description.trim(), privacy, avatarColor: readCssToken(avatarColor),
           members, channelName: channelName.trim() || 'General',
           generateInvite: inviteLink || members.some((item) => item.pending) || inviteLink,
         },
@@ -78,7 +85,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
     return (
       <Modal open={open} onClose={onClose} title="Team ready" subtitle="Your new team and first channel are ready." size="sm" origin={origin}>
         <div className="team-success">
-          <span className="reset-success-check" aria-hidden="true"><Check size={28} strokeWidth={3} /></span>
+          <span className="reset-success-check" aria-hidden="true"><Icon name="Check" size={28} /></span>
           <p><strong>{created.team.name}</strong> is ready with #{created.team.channels?.[0]?.name || channelName || 'General'}.</p>
           {created.inviteUrl && <div className="team-success-link"><div className="input-shell"><input type="text" readOnly value={created.inviteUrl} onFocus={(event) => event.target.select()} /></div><CopyButton value={created.inviteUrl} label="Copy invite link" /></div>}
           <div className="dialog-actions"><Button variant="primary" onClick={() => { onClose?.(); }}>Done</Button></div>
@@ -95,7 +102,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
           <>
             <div className="field">
               <label className="field-label" htmlFor="team-name">Team name</label>
-              <div className="input-shell"><Users size={17} aria-hidden="true" /><input id="team-name" type="text" value={name} onChange={(event) => { setName(event.target.value); if (error) setError(''); }} placeholder="For example: Platform Operations" maxLength={80} autoFocus disabled={saving} /></div>
+              <div className="input-shell"><Icon name="Users" size={17} /><input id="team-name" type="text" value={name} onChange={(event) => { setName(event.target.value); if (error) setError(''); }} placeholder="For example: Platform Operations" maxLength={80} autoFocus disabled={saving} /></div>
             </div>
             <div className="field">
               <label className="field-label" htmlFor="team-description">Description <span className="field-hint">Optional</span></label>
@@ -103,14 +110,14 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
             </div>
             <div className="field">
               <span className="field-label">Privacy</span>
-              <Segmented label="Team privacy" value={privacy} onChange={setPrivacy} options={[{ value: 'private', label: 'Private', icon: Lock }, { value: 'public', label: 'Public', icon: Globe }]} />
+              <Segmented label="Team privacy" value={privacy} onChange={setPrivacy} options={[{ value: 'private', label: 'Private', icon: 'Lock' }, { value: 'public', label: 'Public', icon: 'Globe' }]} />
               <p className="field-note">{privacy === 'private' ? 'Only invited people see this team.' : 'People with the team link can find this team.'}</p>
             </div>
             <div className="field">
               <span className="field-label">Avatar colour</span>
               <div className="color-row" role="radiogroup" aria-label="Avatar colour">
-                {['#0a84ff', '#30d158', '#ff9f0a', '#ff375f', '#bf5af2', '#64d2ff'].map((color) => (
-                  <button key={color} type="button" role="radio" aria-checked={avatarColor === color} aria-label={`Colour ${color}`} className={cx('color-swatch', avatarColor === color && 'is-active')} style={{ background: color }} onClick={() => setAvatarColor(color)} />
+                {AVATAR_SWATCHES.map(({ token, label }) => (
+                  <button key={token} type="button" role="radio" aria-checked={avatarColor === token} aria-label={`Colour ${label}`} className={cx('color-swatch', avatarColor === token && 'is-active')} style={{ background: `var(${token})` }} onClick={() => setAvatarColor(token)} />
                 ))}
               </div>
             </div>
@@ -121,12 +128,12 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
             <div className="field">
               <label className="field-label" htmlFor="team-member-email">Add member by email</label>
               <div className="inline-add">
-                <div className="input-shell"><UserPlus size={17} aria-hidden="true" /><input id="team-member-email" type="email" value={memberEmail} onChange={(event) => { setMemberEmail(event.target.value); if (error) setError(''); }} placeholder="name@company.com" disabled={saving} /></div>
+                <div className="input-shell"><Icon name="UserPlus" size={17} /><input id="team-member-email" type="email" value={memberEmail} onChange={(event) => { setMemberEmail(event.target.value); if (error) setError(''); }} placeholder="name@company.com" disabled={saving} /></div>
                 <select className="select" value={memberRole} onChange={(event) => setMemberRole(event.target.value)} aria-label="Role" disabled={saving}><option>Member</option><option>Owner</option></select>
                 <Button type="button" variant="secondary" onClick={addMember}>Add</Button>
               </div>
             </div>
-            {members.length > 0 && <ul className="member-list">{members.map((item) => <li key={item.email}><span><strong>{item.email}</strong><small>{item.role}</small></span><IconButton label={`Remove ${item.email}`} onClick={() => setMembers((items) => items.filter((m) => m.email !== item.email))}><X size={15} /></IconButton></li>)}</ul>}
+            {members.length > 0 && <ul className="member-list">{members.map((item) => <li key={item.email}><span><strong>{item.email}</strong><small>{item.role}</small></span><IconButton label={`Delete ${item.email}`} onClick={() => setMembers((items) => items.filter((m) => m.email !== item.email))}><Icon name="X" size={15} /></IconButton></li>)}</ul>}
             <label className="ret-toggle-row"><span><strong>Also create an invite link</strong><small>Share one link so other people can join as Members.</small></span><input type="checkbox" checked={inviteLink} onChange={(event) => setInviteLink(event.target.checked)} className="admin-toggle" /></label>
           </>
         )}
@@ -134,7 +141,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
           <>
             <div className="field">
               <label className="field-label" htmlFor="team-first-channel">First channel</label>
-              <div className="input-shell"><Hash size={17} aria-hidden="true" /><input id="team-first-channel" type="text" value={channelName} onChange={(event) => setChannelName(event.target.value)} placeholder="General" maxLength={80} autoFocus disabled={saving} /></div>
+              <div className="input-shell"><Icon name="Hash" size={17} /><input id="team-first-channel" type="text" value={channelName} onChange={(event) => setChannelName(event.target.value)} placeholder="General" maxLength={80} autoFocus disabled={saving} /></div>
               <p className="field-note">Default is General. You can add more channels later.</p>
             </div>
             <div className="team-summary glass-inset">
@@ -147,7 +154,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
         {error && <div className="form-error" role="alert"><span>{error}</span></div>}
         <div className="dialog-actions">
           {step > 1 ? <Button type="button" variant="secondary" onClick={() => setStep((n) => n - 1)} disabled={saving}>Back</Button> : <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>}
-          <Button type="submit" variant="primary" icon={step === 3 ? Check : undefined} loading={saving} disabled={step === 1 && !name.trim()}>{step < 3 ? 'Next' : 'Create team'}</Button>
+          <Button type="submit" variant="primary" icon={step === 3 ? 'Check' : undefined} loading={saving} disabled={step === 1 && !name.trim()}>{step < 3 ? 'Next' : 'Create team'}</Button>
         </div>
       </form>
     </Modal>
@@ -212,7 +219,7 @@ export function CreateChannelDialog({ open, onClose, onCreated, initialTeamId = 
     return (
       <Modal open={open} onClose={onClose} title="Channel ready" subtitle="Your webhook workflow is active. Copy the private URL into your alert tool." size="md" origin={origin}>
         <div className="dialog-form">
-          <div className="field"><label className="field-label" htmlFor="new-webhook-url">Webhook URL</label><div className="input-shell"><Code2 size={17} aria-hidden="true" /><input id="new-webhook-url" type="text" readOnly value={workflowUrl} onFocus={(event) => event.target.select()} /></div></div>
+          <div className="field"><label className="field-label" htmlFor="new-webhook-url">Webhook URL</label><div className="input-shell"><Icon name="Code2" size={17} /><input id="new-webhook-url" type="text" readOnly value={workflowUrl} onFocus={(event) => event.target.select()} /></div></div>
           <div className="dialog-actions"><CopyButton value={workflowUrl} label="Copy webhook URL" /><Button variant="primary" onClick={onClose}>Done</Button></div>
         </div>
       </Modal>
@@ -225,7 +232,7 @@ export function CreateChannelDialog({ open, onClose, onCreated, initialTeamId = 
         <SearchSelect id="channel-team" label="Team" value={teamId} onChange={(value) => { setTeamId(value); setError(''); }} options={teamOptions} placeholder="Choose a team" searchPlaceholder="Search teams…" disabled={saving} />
         <div className="field">
           <label className="field-label" htmlFor="channel-name">Channel name</label>
-          <div className="input-shell"><Hash size={17} aria-hidden="true" /><input id="channel-name" type="text" value={name} onChange={(event) => { setName(event.target.value); if (error) setError(''); }} placeholder="alerts-prod" maxLength={80} autoFocus disabled={saving} /></div>
+          <div className="input-shell"><Icon name="Hash" size={17} /><input id="channel-name" type="text" value={name} onChange={(event) => { setName(event.target.value); if (error) setError(''); }} placeholder="alerts-prod" maxLength={80} autoFocus disabled={saving} /></div>
         </div>
         <div className="field">
           <label className="field-label" htmlFor="channel-description">Description <span className="field-hint">Optional</span></label>
@@ -233,7 +240,7 @@ export function CreateChannelDialog({ open, onClose, onCreated, initialTeamId = 
         </div>
         <div className="field">
           <span className="field-label">Privacy</span>
-          <Segmented label="Channel privacy" value={visibility} onChange={setVisibility} options={[{ value: 'public', label: 'Standard', icon: Globe }, { value: 'private', label: 'Private', icon: Lock }]} />
+          <Segmented label="Channel privacy" value={visibility} onChange={setVisibility} options={[{ value: 'public', label: 'Standard', icon: 'Globe' }, { value: 'private', label: 'Private', icon: 'Lock' }]} />
           <p className="field-note">{visibility === 'public' ? 'Everyone in the team can open a standard channel.' : 'Only the people you add can open a private channel.'}</p>
         </div>
         <div className="field">
@@ -247,7 +254,7 @@ export function CreateChannelDialog({ open, onClose, onCreated, initialTeamId = 
         {error && <div className="form-error" role="alert"><span>{error}</span></div>}
         <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" variant="primary" icon={Check} loading={saving} disabled={!name.trim() || !teamId || !canCreate}>Create channel</Button>
+          <Button type="submit" variant="primary" icon='Check' loading={saving} disabled={!name.trim() || !teamId || !canCreate}>Create channel</Button>
         </div>
       </form>
     </Modal>
@@ -372,7 +379,7 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
             <div className="field">
               <label className="field-label" htmlFor="manage-channel-name">Channel name</label>
               <div className="input-shell">
-                <Hash size={17} aria-hidden="true" />
+                <Icon name="Hash" size={17} />
                 <input
                   id="manage-channel-name"
                   type="text"
@@ -380,7 +387,7 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
                   onChange={(event) => { setName(event.target.value); if (error) setError(''); }}
                   maxLength={80}
                   disabled={!canManage || saving}
-                />
+               />
               </div>
             </div>
             <div className="field">
@@ -394,11 +401,11 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
                 maxLength={300}
                 placeholder="What belongs in this channel?"
                 disabled={!canManage || saving}
-              />
+             />
             </div>
             <div className="manage-meta">
               <span className={cx('channel-vis', isPrivate ? 'is-private' : 'is-public')}>
-                {isPrivate ? <Lock size={13} aria-hidden="true" /> : <Globe size={13} aria-hidden="true" />}
+                {isPrivate ? <Icon name="Lock" size={13} /> : <Icon name="Globe" size={13} />}
                 {isPrivate ? 'Private channel' : 'Public channel'}
               </span>
               <span>Created by a team member</span>
@@ -407,13 +414,13 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
             {canManage && (
               <div className="dialog-actions">
                 <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-                <Button type="submit" variant="primary" icon={Check} loading={saving} disabled={!name.trim()}>Save changes</Button>
+                <Button type="submit" variant="primary" icon='Check' loading={saving} disabled={!name.trim()}>Save changes</Button>
               </div>
             )}
           </form>
 
           <section className="manage-section" aria-labelledby="manage-members-title">
-            <h3 id="manage-members-title"><Users size={16} aria-hidden="true" /> Members</h3>
+            <h3 id="manage-members-title"><Icon name="Users" size={16} /> Members</h3>
             {!isPrivate ? (
               <p className="manage-note">Public channel — everyone in the team can open it and see its alerts.</p>
             ) : !canManage ? (
@@ -445,7 +452,7 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
                           title={locked ? (member.id === channel.createdBy ? 'The channel creator cannot be removed.' : 'You cannot remove yourself.') : undefined}
                         >
                           <span className="switch-thumb" aria-hidden="true">
-                            {togglingId === member.id ? <Spinner size={11} /> : member.inChannel ? <Check size={12} /> : <Plus size={12} />}
+                            {togglingId === member.id ? <Spinner size={11} /> : member.inChannel ? <Icon name="Check" size={12} /> : <Icon name="Plus" size={12} />}
                           </span>
                         </button>
                       </li>
@@ -458,11 +465,11 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
 
           {canManage && (
             <section className="manage-section danger-zone" aria-labelledby="manage-danger-title">
-              <h3 id="manage-danger-title"><AlertTriangle size={16} aria-hidden="true" /> Delete channel</h3>
+              <h3 id="manage-danger-title"><Icon name="AlertTriangle" size={16} /> Delete channel</h3>
               <p className="manage-note">Deleting the channel removes its alerts and workflows. Their webhook URLs stop working right away. This cannot be undone.</p>
               <Button
                 variant="danger"
-                icon={Trash2}
+                icon='Trash2'
                 onClick={(event) => { setConfirmOrigin(pointerOrigin(event)); setConfirmDelete(true); }}
               >
                 Delete channel
@@ -481,7 +488,7 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
         onConfirm={handleDelete}
         loading={deleting}
         origin={confirmOrigin}
-      />
+     />
     </>
   );
 }
@@ -575,16 +582,16 @@ export function SnippetsDialog({
           <div className="hub-loading" role="status"><Spinner size={18} /> Loading your webhook URL…</div>
         ) : !selected ? (
           <div className="snippets-empty">
-            <span className="snippets-empty-icon"><WorkflowIcon size={24} aria-hidden="true" /></span>
+            <span className="snippets-empty-icon"><Icon name="Workflow" size={24} /></span>
             <h3>No webhook URL for this channel yet</h3>
             <p>Set up a workflow for this channel. Then you get a private URL, ready-to-run snippets, and a test alert button.</p>
-            <Button variant="primary" icon={WorkflowIcon} onClick={onOpenWorkflows}>Set up workflow</Button>
+            <Button variant="primary" icon='Workflow' onClick={onOpenWorkflows}>Set up workflow</Button>
           </div>
         ) : (
           <>
             <div className="snippets-url-box">
               <div className="snippets-url-head">
-                <span className="field-label"><Link2 size={14} aria-hidden="true" /> Workflow</span>
+                <span className="field-label"><Icon name="Link2" size={14} /> Workflow</span>
                 <span className="owner-tag">Owners only</span>
               </div>
               <div className="wh-url-row">
@@ -613,7 +620,7 @@ export function SnippetsDialog({
                   { value: 'powershell', label: 'PowerShell' },
                   { value: 'python', label: 'Python' },
                 ]}
-              />
+             />
               <CopyButton value={code} label="Copy snippet" copiedLabel="Copied to clipboard" variant="secondary" />
             </div>
             <pre className="code-block snippet-code" tabIndex={0} aria-label={`${tabLabel} snippet`} data-testid={`snippet-${tab}`}>{code}</pre>
@@ -642,7 +649,7 @@ export function SnippetsDialog({
         <div className="dialog-actions snippets-actions">
           <Button variant="secondary" onClick={onClose}>Close</Button>
           {selected && (
-            <Button variant="primary" icon={Send} loading={sendingTest} onClick={onSendTest} disabled={!selected.active}>
+            <Button variant="primary" icon='Send' loading={sendingTest} onClick={onSendTest} disabled={!selected.active}>
               Send test alert
             </Button>
           )}

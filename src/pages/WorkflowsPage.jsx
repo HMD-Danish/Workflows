@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Clock, Home, Layers, MoreHorizontal, Pencil, Play, Plus, Power, Search, Trash2, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
 import { useToast } from '../lib/context.jsx';
 import {
   cx, errorText, formatDateTime, formatRelative, plural, pointerOrigin,
 } from '../lib/utils.js';
+import { Icon } from '../components/Icon.jsx';
 import {
   Button, ConfirmDialog, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Segmented, Spinner,
 } from '../components/ui.jsx';
@@ -195,7 +193,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
         <div className="page-head-actions">
           <Button
             variant="primary"
-            icon={Plus}
+            icon='Plus'
             onClick={(event) => openSetup(event, { mode: 'create', initial: {} })}
             disabled={!canSetup}
             title={!canSetup ? 'Only team Owners can set up workflows.' : undefined}
@@ -232,7 +230,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                 <p className="run-report-sub">Live results from the workflow run.</p>
               </div>
               <IconButton label="Close run results" className="run-report-close" onClick={() => setRunReport(null)}>
-                <X size={16} />
+                <Icon name="X" size={16} />
               </IconButton>
             </div>
             <RunSteps label="Workflow run steps" steps={steps} />
@@ -247,10 +245,10 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'home', label: 'Home', icon: Home },
-            { value: 'templates', label: 'Templates', icon: Layers },
+            { value: 'home', label: 'Home', icon: 'Home' },
+            { value: 'templates', label: 'Templates', icon: 'Layers' },
           ]}
-        />
+       />
       </div>
 
       {tab === 'home' && (
@@ -260,20 +258,20 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
               <span className="page-empty-icon"><LogoMark size={38} variant="color" /></span>
               <h2>Create a team to start</h2>
               <p>Workflows belong to a team and post into one of its channels. Create your first team, then set up the template.</p>
-              <Button variant="primary" icon={Plus} onClick={onCreateTeam}>Create a team</Button>
+              <Button variant="primary" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
             </div>
           ) : (
             <>
               <div className="wf-toolbar">
                 <div className="input-shell wf-search">
-                  <Search size={17} aria-hidden="true" />
+                  <Icon name="Search" size={17} />
                   <input
                     type="search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Search workflows"
                     aria-label="Search workflows"
-                  />
+                 />
                 </div>
                 <span className="wf-count">{plural(filtered.length, 'workflow')}</span>
               </div>
@@ -299,7 +297,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                   {workflows.length === 0 && (
                     <Button
                       variant="primary"
-                      icon={Plus}
+                      icon='Plus'
                       onClick={(event) => openSetup(event, { mode: 'create', initial: {} })}
                       disabled={!canSetup}
                     >
@@ -330,7 +328,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                             aria-label={`Open details for ${workflow.name}`}
                           >
                             <span className="wf-row-name">
-                              <span className="wf-row-icon"><WorkflowIcon size={18} aria-hidden="true" /></span>
+                              <span className="wf-row-icon"><Icon name="Workflow" size={18} /></span>
                               <span className="wf-row-text">
                                 <strong>{workflow.name}</strong>
                                 <small>{workflow.teamName} <span aria-hidden="true">›</span> #{workflow.channelName}</small>
@@ -338,7 +336,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                             </span>
                             <span className="wf-row-status"><StatusPill active={workflow.active} /></span>
                             <span className="wf-row-last" title={workflow.lastRunAt ? formatDateTime(workflow.lastRunAt) : 'This workflow has not run yet'}>
-                              <Clock size={14} aria-hidden="true" />
+                              <Icon name="Clock" size="sm" />
                               {workflow.lastRunAt ? formatRelative(workflow.lastRunAt) : 'Never'}
                             </span>
                           </button>
@@ -350,7 +348,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                               aria-expanded={menu?.workflow.id === workflow.id}
                               onClick={(event) => setMenu({ workflow, anchorEl: event.currentTarget, origin: pointerOrigin(event) })}
                             >
-                              <MoreHorizontal size={19} />
+                              <Icon name="MoreHorizontal" size={19} />
                             </IconButton>
                           </div>
                         </div>
@@ -370,7 +368,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
             <TemplateCard
               onUse={(event) => openSetup(event, { mode: 'create', initial: {} })}
               disabled={!canSetup}
-            />
+           />
             <div className="templates-steps glass-inset">
               <h3>How it works</h3>
               <ol>
@@ -395,7 +393,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
             <>
               <div className="menu-title">{workflow.name}</div>
               <MenuItem
-                icon={Play}
+                icon='Play'
                 disabled={!canManage || !workflow.active || runBusyId === workflow.id}
                 hint={!canManage ? 'Owners only' : !workflow.active ? 'Off' : ''}
                 onClick={() => { closeMenu(); handleRunNow(workflow, origin); }}
@@ -403,18 +401,18 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                 Run now
               </MenuItem>
               <MenuItem
-                icon={Power}
+                icon='Power'
                 disabled={!canManage || toggleBusyId === workflow.id}
                 hint={!canManage ? 'Owners only' : ''}
                 onClick={() => { closeMenu(); handleToggle(workflow); }}
               >
                 {workflow.active ? 'Turn off' : 'Turn on'}
               </MenuItem>
-              <MenuItem icon={WorkflowIcon} onClick={(event) => { closeMenu(); openDetail(workflow, event, false); }}>
+              <MenuItem icon='Workflow' onClick={(event) => { closeMenu(); openDetail(workflow, event, false); }}>
                 Details
               </MenuItem>
               <MenuItem
-                icon={Pencil}
+                icon='Pencil'
                 disabled={!canManage}
                 hint={!canManage ? 'Owners only' : ''}
                 onClick={(event) => {
@@ -431,7 +429,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
               </MenuItem>
               <div className="menu-sep" role="separator" />
               <MenuItem
-                icon={Trash2}
+                icon='Trash2'
                 danger
                 disabled={!canManage}
                 hint={!canManage ? 'Owners only' : ''}
@@ -457,7 +455,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
         onConfirm={handleDelete}
         loading={deleting}
         origin={confirmDelete?.origin || null}
-      />
+     />
 
       <WorkflowSetupDialog
         open={Boolean(setup)}
@@ -466,7 +464,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
         onClose={() => setSetup(null)}
         onSaved={handleSaved}
         origin={setup?.origin || null}
-      />
+     />
 
       <WorkflowDetailDialog
         open={Boolean(detail)}
@@ -491,7 +489,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
           navigate(`/app/channels/${workflow.channelId}`);
         }}
         origin={detail?.origin || null}
-      />
+     />
     </div>
   );
 }

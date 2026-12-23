@@ -82,7 +82,7 @@ The interface uses the Aurora motion kit, bound to FlowTeams tokens and colours 
 - Live alerts drop in with a short blur-to-sharp shimmer (old alerts never animate, bursts are capped), and deleted workflow rows melt away.
 - Drifting accent-tinted blobs behind the glass on every screen, pausing when the tab is hidden.
 - Feedback stars pop in sequence with a glow, errors shake the form, and Send morphs to a checkmark on success.
-- Theme Auto / Light / Dark in Settings, remembered in `localStorage` under `ft:theme`.
+- Theme follows the system live (Auto, Light or Dark from the device settings); there is no in-app theme switch or saved theme preference.
 
 `prefers-reduced-motion` replaces movement with simple fades and removes tilt, blob drift and shimmer.
 
