@@ -4,6 +4,7 @@ import { broadcastChannel } from './realtime.js';
 import { newToken, safeEqual } from './security.js';
 import { isLowWrite, noteD1Result } from './budget.js';
 import { runDailyCleanup } from './cleanup.js';
+import { maybeRunWeeklyLogCleanup } from './logs.js';
 import { audit } from './access.js';
 import { noteWebhookRun, noteAlertCreated } from './metrics.js';
 
@@ -396,6 +397,7 @@ export async function deliverAlert(env, workflow, rawPayload, parsedPayload, sou
   await noteAlertCounter(env, workflow.id, summary, alertId, createdAt);
   if (source !== 'system_health') {
     try { await runDailyCleanup(env, createdAt, { trigger: 'auto' }); } catch { /* cleanup must not break alert delivery */ }
+    try { await maybeRunWeeklyLogCleanup(env, createdAt); } catch { /* weekly log cleanup must not break alert delivery */ }
   }
   const row = await one(env, 'SELECT * FROM alerts WHERE id = ?', alertId);
   const alert = serializeAlertRow(row);

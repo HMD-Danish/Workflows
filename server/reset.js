@@ -99,6 +99,7 @@ export function notifySecurityAlert(kind, message, incidentNumber = '') {
       reset_completed: 'Password reset completed',
       reset_rate_limited: 'Many password reset requests',
       admin_reset_link: 'Admin created a password reset link',
+      user_deleted: 'User deleted',
     };
     const payload = {
       source: 'FlowTeams security',

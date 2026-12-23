@@ -6,7 +6,7 @@ import {
   Hash, History, Home, Info, KeyRound, Layers, LayoutDashboard, LayoutGrid, Link2, Linkedin, Loader2,
   Lock, LogOut, Mail, Menu, MessageSquare, MessageSquareHeart, MoreHorizontal, Moon, Pause, Pencil,
   Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Save, ScrollText, Search, Send, Settings,
-  Settings2, Share2, Shield, ShieldCheck, SmilePlus, Star, Sun, Trash2, User, UserCheck, UserPlus,
+  Settings2, Shield, ShieldCheck, SmilePlus, Star, Sun, Trash2, User, UserCheck, UserPlus,
   UserX, Users, Webhook, Workflow, X,
 } from 'lucide-react';
 
@@ -73,7 +73,6 @@ export const ICONS = {
   Send,
   Settings,
   Settings2,
-  Share2,
   Shield,
   ShieldCheck,
   SmilePlus,

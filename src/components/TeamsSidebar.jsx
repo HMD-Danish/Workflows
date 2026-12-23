@@ -9,18 +9,16 @@ import { ManageChannelDialog } from './ChannelDialogs.jsx';
 import { Icon } from './Icon.jsx';
 
 const OPEN_KEY = 'ft:openTeams';
-const HIDDEN_KEY = 'ft:hiddenTeams';
 
 function readJson(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key) || ''); return value && typeof value === 'object' ? value : fallback; } catch { return fallback; }
 }
 
-export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unread, refreshBoot, onCreateTeam, onCreateChannel }) {
+export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unread, refreshBoot, onSwitchTeam, onCreateTeam, onCreateChannel }) {
   const { user } = useApp();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [openTeams, setOpenTeams] = useState(() => readJson(OPEN_KEY, {}));
-  const [hiddenTeams, setHiddenTeams] = useState(() => readJson(HIDDEN_KEY, {}));
   const [teamMenu, setTeamMenu] = useState(null);
   const [teamMenuAnchor, setTeamMenuAnchor] = useState(null);
   const [addMenuAnchor, setAddMenuAnchor] = useState(null);
@@ -45,11 +43,11 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
   const [expanded, setExpanded] = useState({});
 
   useEffect(() => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(openTeams)); } catch { /* ignore */ } }, [openTeams]);
-  useEffect(() => { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenTeams)); } catch { /* ignore */ } }, [hiddenTeams]);
 
-  const visibleTeams = useMemo(() => teams.filter((team) => !hiddenTeams[team.id]), [teams, hiddenTeams]);
+  // Every team the user belongs to stays in the list, so team switching works without the old summary card.
+  const visibleTeams = teams;
   useEffect(() => {
-    if (visibleTeams.length && !openTeams[activeTeam?.id]) setOpenTeams((prev) => (prev[activeTeam.id] ? prev : { ...prev, [activeTeam.id]: true }));
+    if (visibleTeams.length && activeTeam?.id && !openTeams[activeTeam.id]) setOpenTeams((prev) => (prev[activeTeam.id] ? prev : { ...prev, [activeTeam.id]: true }));
   }, [activeTeam?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleTeam = (teamId) => setOpenTeams((prev) => ({ ...prev, [teamId]: !prev[teamId] }));
@@ -64,11 +62,6 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
       const result = await api(`/teams/${team.id}/invites`, { method: 'POST', body: {} });
       await copy(result.url, 'Team invite link copied.');
     } catch (failure) { toast(errorText(failure, 'Could not create an invite link.'), 'error'); }
-  };
-
-  const hideTeam = (team) => {
-    setHiddenTeams((prev) => ({ ...prev, [team.id]: true }));
-    toast(`Team “${team.name}” hidden.`, 'success');
   };
 
   const joinTeam = async (event) => {
@@ -185,13 +178,26 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
         {visibleTeams.length === 0 && <p className="rail-empty">No teams yet. Use + to create one.</p>}
         {visibleTeams.map((team) => {
           const isOpen = Boolean(openTeams[team.id]);
-          const channels = team.channels.filter((channel) => !hiddenTeams[`c:${channel.id}`]);
+          const channels = team.channels;
           const visibleChannels = expanded[team.id] ? channels : channels.slice(0, 5);
           const isOwner = team.role === 'Owner';
           return (
             <div key={team.id} className={cx('team-group', isOpen && 'is-open')}>
               <div className={cx('team-row', team.id === activeTeam?.id && 'is-active')}>
-                <button type="button" className="team-row-main" onClick={() => toggleTeam(team.id)} aria-expanded={isOpen}>
+                <button
+                  type="button"
+                  className="team-row-main"
+                  onClick={() => {
+                    if (team.id !== activeTeam?.id) {
+                      onSwitchTeam?.(team.id);
+                      setOpenTeams((prev) => ({ ...prev, [team.id]: true }));
+                    } else {
+                      toggleTeam(team.id);
+                    }
+                  }}
+                  aria-expanded={isOpen}
+                  title={team.id === activeTeam?.id ? `Current team: ${team.name}` : `Switch to ${team.name}`}
+                >
                   <Icon name="ChevronRight" size={13} className="team-chevron" />
                   <Avatar name={team.name} size="xs" color={team.avatarColor} />
                   <span className="team-row-name">{team.name}</span>
@@ -255,7 +261,6 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
               <MenuItem icon='Settings2' onClick={() => { close(); navigate('/app/settings'); }}>Team settings</MenuItem>
               <MenuItem icon='Link2' onClick={() => { close(); teamLink(team); }}>Copy link</MenuItem>
               <div className="menu-sep" role="separator" />
-              <MenuItem icon='EyeOff' onClick={() => { close(); hideTeam(team); }}>Hide</MenuItem>
               <MenuItem icon='LogOut' onClick={() => { close(); setConfirmTeamLeave(team); }}>Leave team</MenuItem>
               {isOwner ? <MenuItem icon='Trash2' danger onClick={() => { close(); setDeleteTeam(team); setDeleteText(''); }}>Delete team</MenuItem> : null}
             </>

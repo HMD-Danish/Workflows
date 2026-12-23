@@ -30,6 +30,7 @@ import {
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { runDailyCleanup, takeCleanupNotices } from './cleanup.js';
+import { maybeRunWeeklyLogCleanup } from './logs.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
 import { noteHttpRequest, flushHourlySummary, reportExternalHealthCheck } from './metrics.js';
 import {
@@ -374,6 +375,14 @@ const adminLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many admin requests. Please wait a moment and try again.' },
 });
+// Extra limit for destructive admin actions (delete user, delete logs).
+const adminDangerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.ADMIN_DANGER_RATE_LIMIT) > 0 ? Number(process.env.ADMIN_DANGER_RATE_LIMIT) : 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many sensitive admin requests. Please wait a moment and try again.' },
+});
 function requireAdmin(req, res, next) {
   if (!req.user) return res.status(401).json({ error: errorMessages.auth });
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'You do not have permission to do that.' });
@@ -397,8 +406,13 @@ app.get('/api/admin/cleanup/export', (req, res) => {
   res.set('Content-Disposition', 'attachment; filename="flowteams-cleanup-exports.json"');
   res.send(JSON.stringify(payload, null, 2));
 });
+app.get('/api/admin/logs', (req, res) => res.json(adminApi.getLogsAdmin(req)));
+app.post('/api/admin/logs/preview', (req, res) => res.json(adminApi.previewLogsAdmin(req)));
+app.patch('/api/admin/logs/settings', (req, res) => res.json(adminApi.updateLogSettingsAdmin(req)));
+app.post('/api/admin/logs/delete', adminDangerLimiter, (req, res) => res.json(adminApi.runLogsAdmin(req)));
 app.get('/api/admin/users', (req, res) => res.json(adminApi.listUsers(req)));
 app.patch('/api/admin/users/:id', (req, res) => res.json(adminApi.updateUser(req)));
+app.delete('/api/admin/users/:id', adminDangerLimiter, (req, res) => res.json(adminApi.deleteUser(req)));
 app.post('/api/admin/users/:id/reset-link', async (req, res) => {
   const admin = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!admin || admin.role !== 'admin' || admin.disabled) throw httpError(403, 'You do not have permission to do that.');
@@ -1421,6 +1435,7 @@ if (process.env.NODE_ENV !== 'test') {
   // Safe automatic cleanup check: cheap in-memory day guard, runs at most once per UTC day.
   const cleanupTimer = setInterval(() => {
     try { runDailyCleanup(Date.now(), { trigger: 'scheduled' }); } catch { /* never crash the server */ }
+    try { maybeRunWeeklyLogCleanup(Date.now()); } catch { /* never crash the server */ }
   }, 15 * 60 * 1000);
   cleanupTimer.unref?.();
 

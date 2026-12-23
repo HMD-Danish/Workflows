@@ -14,7 +14,7 @@ import { Logo } from '../components/Logo.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
 import AboutSheet from '../components/AboutSheet.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
-import MoreSection from '../components/MoreSection.jsx';
+import ProfileMenu from '../components/ProfileMenu.jsx';
 import TeamsSidebar from '../components/TeamsSidebar.jsx';
 import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
@@ -255,7 +255,7 @@ function ChannelUnavailable() {
 
 function MobileChannelsSheet({
   open, onClose, teams, activeTeam, activeChannelId, unread, onSelectTeam, onOpenChannel, onShowChannel,
-  onCreateChannel, onCreateTeam, onFeedback, onAbout,
+  onCreateChannel, onCreateTeam,
 }) {
   const hidden = activeTeam ? activeTeam.channels.filter((channel) => channel.hidden) : [];
   const visible = activeTeam ? activeTeam.channels.filter((channel) => !channel.hidden) : [];
@@ -336,7 +336,6 @@ function MobileChannelsSheet({
             )}
           </>
         )}
-        <MoreSection onFeedback={onFeedback} onAbout={onAbout} className="sheet-more" />
       </div>
     </Modal>
   );
@@ -364,8 +363,6 @@ export default function Workspace() {
     } catch { return {}; }
   });
   const [unread, setUnread] = useState({});
-  const [teamMenuOpen, setTeamMenuOpen] = useState(false);
-  const [teamMenuAnchor, setTeamMenuAnchor] = useState(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
@@ -388,9 +385,6 @@ export default function Workspace() {
   useEffect(() => {
     try { localStorage.setItem('ft:railCollapsed', railCollapsed ? '1' : '0'); } catch { /* storage is optional */ }
   }, [railCollapsed]);
-
-  const openFeedbackFromMenu = () => { setSheetOpen(false); setFeedbackOpen(true); };
-  const openAboutFromMenu = () => { setSheetOpen(false); setAboutOpen(true); };
 
   const channelIdRef = useRef(activeChannelId);
   const channelsRef = useRef(allChannels);
@@ -511,8 +505,7 @@ export default function Workspace() {
   }, []);
 
   const openCreateTeam = useCallback((event) => {
-    setCreateTeamOrigin(event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
-    setTeamMenuOpen(false);
+    setCreateTeamOrigin(event && event.clientX != null && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
     setSheetOpen(false);
     setCreateTeamOpen(true);
   }, []);
@@ -541,7 +534,6 @@ export default function Workspace() {
 
   const switchTeam = (teamId) => {
     setActiveTeamId(teamId);
-    setTeamMenuOpen(false);
     if (channelMatch) navigate('/app/alerts');
   };
 
@@ -572,19 +564,6 @@ export default function Workspace() {
   const onSettings = location.pathname.startsWith('/app/settings');
 
   const railItems = [
-    {
-      key: 'alerts',
-      label: 'Alerts',
-      icon: 'Bell', active: onAlerts,
-      onClick: () => navigate(alertsTarget),
-    },
-    {
-      key: 'workflows',
-      label: 'Workflows',
-      icon: 'Workflow',
-      active: onWorkflows,
-      onClick: () => navigate('/app/workflows'),
-    },
     {
       key: 'settings',
       label: 'Settings',
@@ -618,58 +597,6 @@ export default function Workspace() {
           </button>
         </div>
 
-        <div className="rail-team">
-          {activeTeam ? (
-            <button
-              type="button"
-              className="team-switch-btn"
-              onClick={(event) => { setTeamMenuAnchor(event.currentTarget); setTeamMenuOpen((value) => !value); }}
-              aria-haspopup="menu"
-              aria-expanded={teamMenuOpen}
-              aria-label={`Current team: ${activeTeam.name}. Switch team.`}
-              title={`Current team: ${activeTeam.name}. Switch team.`}
-            >
-              <Avatar name={activeTeam.name} size="sm" />
-              <span className="team-switch-text">
-                <strong>{activeTeam.name}</strong>
-                <small>{activeTeam.role} · {plural(activeTeam.memberCount || 1, 'member')}</small>
-              </span>
-              <Icon name="ChevronDown" size={16} />
-            </button>
-          ) : (
-            <button type="button" className="team-switch-btn" onClick={openCreateTeam} title="Create a team" aria-label="Create a team">
-              <span className="team-switch-plus"><Icon name="Plus" size={17} /></span>
-              <span className="team-switch-text"><strong>Create a team</strong><small>Start here</small></span>
-            </button>
-          )}
-          <PopMenu open={teamMenuOpen} anchorEl={teamMenuAnchor} onClose={() => setTeamMenuOpen(false)} width={252} label="Switch team">
-            {({ close }) => (
-              <>
-                <div className="menu-title">Your teams</div>
-                {teams.map((team) => (
-                  <button
-                    key={team.id}
-                    type="button"
-                    role="menuitem"
-                    className={cx('menu-item team-option', team.id === activeTeam?.id && 'is-current')}
-                    onClick={() => { close(); switchTeam(team.id); }}
-                  >
-                    <Avatar name={team.name} size="xs" />
-                    <span className="menu-item-label"><strong>{team.name}</strong><small>{team.role}</small></span>
-                    {team.id === activeTeam?.id && <Icon name="Check" size={15} />}
-                  </button>
-                ))}
-                <div className="menu-sep" role="separator" />
-                <button type="button" role="menuitem" className="menu-item" onClick={(event) => { close(); openCreateTeam(event); }}>
-                  <Icon name="Plus" size={16} /><span className="menu-item-label">Create a team</span>
-                </button>
-              </>
-            )}
-          </PopMenu>
-        </div>
-
-        <GlideNav items={railItems} orientation="vertical" className="rail-nav" label="Main navigation" />
-
         <div className="rail-channels">
           <TeamsSidebar
             teams={teams}
@@ -677,32 +604,15 @@ export default function Workspace() {
             activeChannelId={activeChannelId}
             unread={unread}
             refreshBoot={refreshBoot}
+            onSwitchTeam={switchTeam}
             onCreateTeam={openCreateTeam}
             onCreateChannel={(teamId) => { setCreateChannelTeamId(teamId); setCreateChannelOpen(true); setCreateChannelOrigin(null); }}
          />
         </div>
 
-        <div className="rail-bottom">
-          <div className="rail-user">
-            <Avatar name={user?.name || ''} size="sm" />
-            <span className="rail-user-text">
-              <strong>{user?.name}</strong>
-              <small>{user?.email}</small>
-            </span>
-          </div>
-          <div className="rail-user-actions">
-            <ThemeToggle />
-            <IconButton label="Sign out" onClick={handleSignOut} loading={signingOut}>
-              <Icon name="LogOut" size={18} />
-            </IconButton>
-          </div>
+        <div className="rail-pinned">
+          <GlideNav items={railItems} orientation="vertical" className="rail-nav rail-nav-pinned" label="Main navigation" />
         </div>
-
-        <MoreSection
-          onFeedback={() => setFeedbackOpen(true)}
-          onAbout={() => setAboutOpen(true)}
-          className="rail-more"
-       />
       </aside>
 
       <header className="mobile-top glass">
@@ -792,10 +702,15 @@ export default function Workspace() {
         onShowChannel={showChannel}
         onCreateChannel={openCreateChannel}
         onCreateTeam={openCreateTeam}
-        onFeedback={openFeedbackFromMenu}
-        onAbout={openAboutFromMenu}
      />
 
+      <ProfileMenu
+        user={user}
+        onFeedback={() => setFeedbackOpen(true)}
+        onAbout={() => setAboutOpen(true)}
+        onSignOut={handleSignOut}
+        signingOut={signingOut}
+     />
       <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
       <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <AdminTwoFactorPrompt />

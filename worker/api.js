@@ -1183,14 +1183,16 @@ function route(method, pattern, handler, { auth = true } = {}) {
 
 // Admin routes: session role and database role are checked on the server. Non-admins get a
 // generic 403 with no detail. Requests are rate limited per IP.
-function adminRoute(handler) {
+function adminRoute(handler, { danger = false } = {}) {
   return async (ctx) => {
     const { request, env, user } = ctx;
     if (!user || user.role !== 'admin') {
       return json({ error: 'You do not have permission to do that.' }, 403, { 'Cache-Control': 'no-store' });
     }
-    const limit = Number(env.ADMIN_RATE_LIMIT) > 0 ? Number(env.ADMIN_RATE_LIMIT) : 180;
-    const rate = await checkAuthRate(env, requestIp(request), 'admin', limit, 15 * 60 * 1000);
+    const limit = danger
+      ? (Number(env.ADMIN_DANGER_RATE_LIMIT) > 0 ? Number(env.ADMIN_DANGER_RATE_LIMIT) : 20)
+      : (Number(env.ADMIN_RATE_LIMIT) > 0 ? Number(env.ADMIN_RATE_LIMIT) : 180);
+    const rate = await checkAuthRate(env, requestIp(request), danger ? 'admin-danger' : 'admin', limit, 15 * 60 * 1000);
     if (!rate.allowed) {
       return json({ error: 'Too many admin requests. Please wait a moment and try again.' }, 429, { 'Cache-Control': 'no-store', 'Retry-After': '900' });
     }
@@ -1222,8 +1224,13 @@ route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
     },
   });
 }));
+route('GET', '/api/admin/logs', adminRoute(adminApi.getLogsAdmin));
+route('POST', '/api/admin/logs/preview', adminRoute(adminApi.previewLogsAdmin));
+route('PATCH', '/api/admin/logs/settings', adminRoute(adminApi.updateLogSettingsAdmin));
+route('POST', '/api/admin/logs/delete', adminRoute(adminApi.runLogsAdmin, { danger: true }));
 route('GET', '/api/admin/users', adminRoute(adminApi.listUsers));
 route('PATCH', '/api/admin/users/:id', adminRoute(adminApi.updateUser));
+route('DELETE', '/api/admin/users/:id', adminRoute(adminApi.deleteUser, { danger: true }));
 route('POST', '/api/admin/users/:id/reset-link', adminRoute(adminApi.createResetLink));
 route('GET', '/api/admin/workflows', adminRoute(adminApi.listWorkflows));
 route('POST', '/api/admin/workflows/:id/toggle', adminRoute(adminApi.toggleWorkflow));

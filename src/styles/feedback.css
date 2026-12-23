@@ -2,107 +2,96 @@
    FlowTeams — More menu, About sheet, rail collapse and the feedback sheet
    ========================================================================== */
 
-/* More section: bottom of the desktop rail and the mobile menu drawer */
+/* Bottom-right profile button and upward frosted menu */
 
-.more-section {
-  flex-shrink: 0;
-  margin-top: 2px;
-  padding-top: 12px;
-  border-top: 1px solid var(--stroke-2);
+.profile-fab {
+  position: fixed;
+  right: max(16px, calc(14px + env(safe-area-inset-right, 0px)));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 68;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--stroke);
+  background: var(--glass-strong);
+  color: var(--text);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in srgb, var(--white) 50%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  cursor: pointer;
+  transition: transform 0.32s var(--spring), box-shadow 0.24s ease, border-color 0.2s ease;
 }
 
-.more-title {
-  margin: 0 8px 6px;
-  color: var(--text-2);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.profile-fab .avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 12.5px;
 }
 
-.more-list {
+.profile-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  border-color: var(--teal-line);
+}
+
+.profile-fab:active {
+  transform: scale(0.93);
+}
+
+.profile-fab.is-open {
+  border-color: var(--teal-line);
+  box-shadow: 0 0 0 4px var(--teal-soft), var(--shadow-lift);
+}
+
+.profile-fab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px var(--teal-soft), var(--shadow-lift);
+}
+
+.profile-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 8px 9px 10px;
+}
+
+.profile-menu-id {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.more-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 550;
-  line-height: 1.3;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 0.22s ease, color 0.22s ease, transform 0.28s var(--spring);
-}
-
-.more-item:hover {
-  background: var(--glass-inset);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.more-item:active {
-  transform: scale(0.97);
-}
-
-.more-item:focus-visible {
-  outline: none;
-  color: var(--text);
-  background: var(--teal-soft);
-  box-shadow: 0 0 0 3px var(--teal-soft), inset 0 0 0 1px var(--teal-line);
-}
-
-.more-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  color: var(--teal-deep);
-  transition: transform 0.28s var(--spring);
-}
-
-.more-item:hover .more-icon {
-  transform: scale(1.06);
-}
-
-.more-item:active .more-icon {
-  transform: scale(0.92);
-}
-
-.more-label {
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
+}
+
+.profile-menu-id strong {
   overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sheet-more {
-  margin-top: 18px;
-  padding-top: 14px;
+.profile-menu-id span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Rail: scroll on short screens, More at the very bottom, collapsed icon rail */
+.profile-menu-link,
+.profile-menu-link:hover {
+  text-decoration: none;
+}
+
+/* Rail: channels scroll on short screens, Settings stays pinned at the bottom-left */
 
 .rail {
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--stroke-2) transparent;
+  overflow: hidden;
 }
 
 .rail > * {
@@ -110,17 +99,24 @@
 }
 
 .rail-channels {
-  flex: 0 0 auto;
-  overflow: visible;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stroke-2) transparent;
 }
 
-.rail-bottom {
+.rail-pinned {
+  flex-shrink: 0;
   margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--stroke-2);
 }
 
-.rail-more {
-  margin-top: 2px;
-  padding-top: 12px;
+.rail-nav-pinned {
+  margin: 0;
 }
 
 .rail-brand {
@@ -177,28 +173,17 @@
   padding: 2px 0 12px;
 }
 
-.rail.is-collapsed .rail-team {
-  margin-bottom: 8px;
-}
-
-.rail.is-collapsed .team-switch-btn {
-  justify-content: center;
-  gap: 0;
-  padding: 8px 6px;
-}
-
-.rail.is-collapsed .team-switch-text,
-.rail.is-collapsed .team-switch-btn > svg:last-child,
 .rail.is-collapsed .glide-label,
 .rail.is-collapsed .channel-item-name,
 .rail.is-collapsed .channel-item-muted,
 .rail.is-collapsed .rail-section-head > span,
 .rail.is-collapsed .rail-empty,
-.rail.is-collapsed .rail-empty-block p,
-.rail.is-collapsed .rail-user-text,
-.rail.is-collapsed .more-title,
-.rail.is-collapsed .more-label {
+.rail.is-collapsed .rail-empty-block p {
   display: none;
+}
+
+.rail.is-collapsed .rail-pinned {
+  padding-top: 8px;
 }
 
 .rail.is-collapsed .rail-nav {
@@ -280,43 +265,6 @@
   font-size: 0;
 }
 
-.rail.is-collapsed .rail-bottom {
-  align-items: center;
-  gap: 6px;
-  padding-top: 10px;
-}
-
-.rail.is-collapsed .rail-user {
-  justify-content: center;
-  padding: 0;
-}
-
-.rail.is-collapsed .rail-user-actions {
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-}
-
-.rail.is-collapsed .rail-more {
-  width: 100%;
-  margin-top: 2px;
-  padding-top: 10px;
-}
-
-.rail.is-collapsed .more-list {
-  align-items: center;
-  gap: 4px;
-}
-
-.rail.is-collapsed .more-item {
-  justify-content: center;
-  gap: 0;
-  width: 38px;
-  min-height: 38px;
-  height: 38px;
-  padding: 0;
-}
-
 /* About sheet */
 
 .about-sheet-body {
@@ -369,6 +317,16 @@
   color: var(--text-2);
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Keep the profile button clear of the feed, reply forms, alert buttons and mobile tab bar */
+
+.app-shell .feed-bottom-spacer {
+  height: 84px;
+}
+
+.app-shell .page {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ==========================================================================
@@ -941,8 +899,7 @@
     transition: none !important;
   }
 
-  .more-item,
-  .more-icon,
+  .profile-fab,
   .rail-collapse-btn {
     transition: none !important;
   }
@@ -950,5 +907,20 @@
   .fb-send.is-sent .fb-check {
     opacity: 1;
     transform: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .profile-fab {
+    right: max(14px, calc(12px + env(safe-area-inset-right, 0px)));
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell .feed-bottom-spacer {
+    height: 140px;
+  }
+
+  .app-shell .page {
+    padding-bottom: calc(152px + env(safe-area-inset-bottom, 0px));
   }
 }

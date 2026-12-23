@@ -8,6 +8,10 @@ import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
 import { noteDbLatency, getMonitoringSeries, getStorageProjection, getHealthHistory, runOutsideInCheck } from './metrics.js';
+import { notifySecurityAlert } from './reset.js';
+import {
+  LOG_PERIODS, LOG_TYPES, getLogSettings, getLogOverview, logRunDetail, previewLogCleanup, runLogCleanupNow, saveLogSettings,
+} from './logs.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -258,6 +262,124 @@ export function updateUser(req) {
 // ---------------------------------------------------------------------------
 // Workflows (never return full URLs or secrets; only the last 4 characters)
 // ---------------------------------------------------------------------------
+
+export function deleteUser(req) {
+  const admin = verifyAdminPassword(req);
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(String(req.params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const ip = requestIp(req);
+  if (target.role === 'admin' && !target.disabled && enabledAdminCount() <= 1) {
+    throw adminError(400, 'You cannot delete the last remaining admin.');
+  }
+  if (target.id === admin.id) throw adminError(400, 'You cannot delete your own account.');
+  const confirmEmail = typeof req.body?.confirmEmail === 'string' ? req.body.confirmEmail.trim().toLowerCase() : '';
+  if (!confirmEmail || confirmEmail !== String(target.email).trim().toLowerCase()) {
+    throw adminError(400, `Type the user's email (${target.email}) to confirm deletion.`);
+  }
+  const ownedTeams = db.prepare(`
+    SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members m2 WHERE m2.team_id = t.id) AS members
+    FROM teams t JOIN team_members tm ON tm.team_id = t.id
+    WHERE tm.user_id = ? AND tm.role = 'Owner'
+  `).all(target.id).filter((team) => Number(team.members) > 1);
+  if (ownedTeams.length) {
+    const names = ownedTeams.map((team) => team.name).join(', ');
+    throw adminError(409, `Transfer ownership first. This user is the only Owner of ${names}, which still has other members.`);
+  }
+  const soloTeams = db.prepare(`
+    SELECT t.id, t.name FROM teams t JOIN team_members tm ON tm.team_id = t.id
+    WHERE tm.user_id = ? AND (SELECT COUNT(*) FROM team_members m2 WHERE m2.team_id = t.id) = 1
+  `).all(target.id);
+  const feedbackCount = db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE lower(email) = lower(?)').get(target.email).n;
+  const tx = db.transaction(() => {
+    for (const team of soloTeams) db.prepare('DELETE FROM teams WHERE id = ?').run(team.id);
+    db.prepare('UPDATE feedback SET email = ? WHERE lower(email) = lower(?)').run('deleted-user@deleted.invalid', target.email);
+    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM channel_prefs WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM channel_members WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM team_members WHERE user_id = ?').run(target.id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+  });
+  tx();
+  audit(null, admin, 'admin.user.deleted', 'user', target.id, `Deleted user ${target.name} <${target.email}>; removed ${soloTeams.length} solo team(s); anonymised ${feedbackCount} feedback email(s)`, ip);
+  notifySecurityAlert('user_deleted', 'An admin deleted a user account. The account, sessions, memberships and personal settings were removed. Feedback was kept with an anonymised email.', `SEC-USER-DELETED-${target.id}`);
+  return {
+    ok: true,
+    user: { id: target.id, name: target.name, email: target.email },
+    teamsDeleted: soloTeams.length,
+    feedbackAnonymised: feedbackCount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Data and logs: Delete logs by time period (Admin > System)
+// ---------------------------------------------------------------------------
+
+function logSelection(source = {}) {
+  const settings = getLogSettings();
+  const hasPeriod = source.periodDays !== undefined && source.periodDays !== null && source.periodDays !== '';
+  const periodDays = hasPeriod ? Number(source.periodDays) : settings.periodDays;
+  if (!LOG_PERIODS.includes(periodDays)) throw adminError(400, 'Choose 30, 60 or 90 days.');
+  let types;
+  if (Object.prototype.hasOwnProperty.call(source, 'types')) {
+    if (!Array.isArray(source.types)) throw adminError(400, 'Choose at least one log type.');
+    types = requireLogTypes(source.types);
+  } else {
+    types = settings.types;
+  }
+  if (!types.length) throw adminError(400, 'Choose at least one log type.');
+  return { periodDays, types };
+}
+
+function requireLogTypes(value) {
+  const allowed = new Set(LOG_TYPES.map((type) => type.key));
+  const out = [];
+  for (const key of Array.isArray(value) ? value : []) {
+    if (allowed.has(key) && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
+export function getLogsAdmin(req) {
+  adminRow(req);
+  return getLogOverview(req.query?.periodDays, Date.now());
+}
+
+export function previewLogsAdmin(req) {
+  adminRow(req);
+  const selection = logSelection(req.body || {});
+  return previewLogCleanup(selection, Date.now());
+}
+
+export function updateLogSettingsAdmin(req) {
+  const admin = adminRow(req);
+  const source = req.body && typeof req.body === 'object' ? req.body : {};
+  // Only the fixed keys are accepted. Unknown keys are ignored by sanitizeLogSettings.
+  const patch = {};
+  for (const key of ['periodDays', 'types', 'weeklyAuto', 'killSwitch']) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) patch[key] = source[key];
+  }
+  const { before, settings } = saveLogSettings(patch);
+  const changed = Object.keys(settings).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(settings[key]));
+  const onlyKillSwitch = changed.length === 1 && changed[0] === 'killSwitch';
+  const action = onlyKillSwitch ? 'admin.logs.kill_switch' : 'admin.logs.settings_updated';
+  const detail = `${settings.killSwitch ? 'Delete logs kill switch ON' : 'Delete logs kill switch OFF'}; period ${settings.periodDays} days; weekly automatic ${settings.weeklyAuto ? 'on' : 'off'}; types ${settings.types.join(', ') || 'none'}`;
+  audit(null, admin, action, 'system', 'logs', detail, requestIp(req));
+  return getLogOverview(settings.periodDays, Date.now());
+}
+
+export function runLogsAdmin(req) {
+  const admin = verifyAdminPassword(req);
+  const selection = logSelection(req.body || {});
+  if (req.body?.confirm !== true) throw adminError(400, 'Confirm that you want to delete these logs.');
+  const settings = getLogSettings();
+  if (settings.killSwitch) throw adminError(409, 'Log deletion is switched off by the kill switch.');
+  saveLogSettings({ periodDays: selection.periodDays, types: selection.types });
+  const result = runLogCleanupNow({ periodDays: selection.periodDays, types: selection.types, now: Date.now(), trigger: 'manual' });
+  if (!result.ran) throw adminError(409, result.reason || 'Log deletion did not run.');
+  audit(null, admin, 'admin.logs.deleted', 'system', 'logs', logRunDetail(result), requestIp(req));
+  return { ok: true, result, overview: getLogOverview(selection.periodDays, Date.now()) };
+}
 
 export function listWorkflows(req) {
   adminRow(req);

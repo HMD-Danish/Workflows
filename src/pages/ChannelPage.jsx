@@ -544,6 +544,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         </div>
 
         <div className="channel-actions">
+          <Button variant="secondary" icon='Workflow' onClick={(event) => openHub(event)}>Workflows</Button>
           {isOwner && (
             <>
               <Button

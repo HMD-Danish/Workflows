@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal } from './ui.jsx';
 import { LogoMark } from './Logo.jsx';
-import { APP_VERSION, LINKEDIN_PROFILE_URL } from './MoreSection.jsx';
+import { APP_VERSION, LINKEDIN_PROFILE_URL } from '../lib/site.js';
 import { Icon } from './Icon.jsx';
 
 export default function AboutSheet({ open, onClose }) {

@@ -1422,3 +1422,374 @@
 @media (prefers-reduced-motion: reduce) {
   .usage-bar i { transition: none; }
 }
+
+/* ------------------------------------------------------------------ users row menu & delete user */
+
+.admin-row-menu-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--stroke-2);
+  background: var(--glass-inset);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: transform 0.32s var(--spring), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.admin-row-menu-btn:hover {
+  color: var(--text);
+  background: var(--glass-strong);
+  border-color: var(--teal-line);
+  transform: translateY(-1px) scale(1.04);
+}
+
+.admin-row-menu-btn:active { transform: scale(0.93); }
+
+.admin-row-menu-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px var(--teal-soft);
+}
+
+.admin-table tbody tr.is-melting {
+  pointer-events: none;
+  animation: admin-row-melt 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center right;
+}
+
+@keyframes admin-row-melt {
+  0% { opacity: 1; transform: scale(1, 1) translateX(0); filter: blur(0); }
+  40% { opacity: 0.82; transform: scale(0.985, 0.82) translateX(8px); filter: blur(0.6px); }
+  100% { opacity: 0; transform: scale(0.9, 0.12) translateX(26px); filter: blur(5px); }
+}
+
+.admin-delete-user {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--stroke-2);
+  background: var(--glass-inset);
+  min-width: 0;
+}
+
+.admin-delete-user > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.admin-delete-user strong {
+  font-size: 0.9rem;
+  font-weight: 660;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-delete-user span {
+  font-size: 0.78rem;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-delete-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--red-text) 30%, transparent);
+  background: var(--red-bg);
+  color: var(--red-text);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.admin-delete-warning > svg { flex: 0 0 auto; margin-top: 1px; }
+.admin-delete-warning > div { display: flex; flex-direction: column; gap: 2px; }
+.admin-delete-warning strong { font-weight: 700; }
+.admin-delete-warning span { color: var(--text); }
+
+.admin-delete-removals {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--stroke-2);
+  background: var(--glass-soft);
+}
+
+.admin-delete-removals > strong {
+  font-size: 0.78rem;
+  font-weight: 680;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.admin-delete-removals ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-delete-removals li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.admin-delete-removals li svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--teal-deep);
+}
+
+/* ------------------------------------------------------------------ data and logs */
+
+.logs-heading { margin-top: 8px; }
+
+.logs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.logs-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.logs-period-label {
+  font-size: 0.8rem;
+  font-weight: 620;
+  color: var(--text-2);
+}
+
+.logs-period .segmented-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 0.86rem;
+}
+
+.logs-types {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.logs-type,
+.logs-confirm-check {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--stroke-2);
+  background: var(--glass-soft);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.26s var(--spring);
+}
+
+.logs-type:hover { border-color: var(--teal-line); background: var(--glass-strong); }
+.logs-type:active { transform: scale(0.992); }
+.logs-type.is-checked,
+.logs-confirm-check:has(input:checked) {
+  border-color: var(--teal-line);
+  background: var(--teal-soft);
+}
+.logs-type.is-empty { opacity: 0.78; }
+.logs-type input,
+.logs-confirm-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.logs-type-check {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1.5px solid var(--stroke-2);
+  background: var(--glass-strong);
+  color: transparent;
+  transition: background 0.2s var(--spring), border-color 0.2s ease, color 0.2s ease, transform 0.26s var(--spring);
+}
+
+.logs-type.is-checked .logs-type-check,
+.logs-confirm-check input:checked + .logs-type-check {
+  border-color: var(--teal);
+  background: var(--teal);
+  color: var(--white);
+  transform: scale(1.04);
+}
+
+.logs-type input:focus-visible + .logs-type-check,
+.logs-confirm-check input:focus-visible + .logs-type-check {
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.logs-type-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--glass-inset);
+  border: 1px solid var(--stroke-2);
+  color: var(--teal-deep);
+}
+
+.logs-type-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.logs-type-text strong {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.logs-type-text small {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.logs-type-count {
+  flex: 0 0 auto;
+  min-width: 42px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke-2);
+  background: var(--glass-strong);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.logs-cutoff,
+.logs-last-run {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.logs-cutoff svg,
+.logs-last-run svg { flex: 0 0 auto; margin-top: 1px; color: var(--teal-deep); }
+.logs-cutoff strong,
+.logs-last-run strong { color: var(--text); font-weight: 650; }
+
+.logs-actions { align-items: center; }
+
+.logs-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--stroke-2);
+}
+
+.logs-toggles .ret-toggle-row { padding: 8px 0; }
+
+.ret-toggle.ret-toggle-danger.is-on {
+  background: var(--red-text);
+  border-color: var(--red-text);
+}
+
+.logs-card .admin-loading { padding: 12px 4px; }
+
+.logs-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  animation: ret-pop 0.42s var(--spring) both;
+}
+
+.logs-result > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.logs-result-check {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--success-top), var(--success-bottom));
+  color: var(--white);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--success-bottom) 30%, transparent);
+  animation: ret-check-pop 0.5s var(--spring) both;
+}
+
+.logs-preview-stats { grid-template-columns: 1fr; }
+
+.logs-confirm-check {
+  min-height: 46px;
+  padding: 8px 11px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+@media (max-width: 560px) {
+  .logs-type { align-items: flex-start; }
+  .logs-type-icon { display: none; }
+  .logs-type-count { min-width: 36px; }
+  .logs-period .segmented { width: 100%; }
+  .logs-period .segmented-btn { flex: 1; padding: 0 8px; }
+  .logs-actions .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-table tbody tr.is-melting {
+    animation: none !important;
+    opacity: 0;
+  }
+  .admin-row-menu-btn,
+  .logs-type,
+  .logs-type-check,
+  .logs-result,
+  .logs-result-check {
+    animation: none !important;
+    transition: none !important;
+  }
+}
