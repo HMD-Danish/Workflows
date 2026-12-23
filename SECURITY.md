@@ -55,4 +55,13 @@ Out of scope:
 - **Backups.** D1 backups are not exposed by the hosting tool. Use the D1 export/backup features of the Cloudflare dashboard if needed.
 - **Legacy host.** `https://workflow.freebuff.site/` is an older, separate deployment and does not have the current hardening. Use `https://workflows.freebuff.site/` and retire or repoint the legacy host.
 
+## v1.0.0 release security addendum (23 December 2026)
+
+- CSP image policy changed from `img-src 'self'` to `img-src 'self' https:` so HTTPS-only remote images in Adaptive Cards can load. HTTP, `data:` and `javascript:` image URLs are removed from cards. This widens the image source surface to third-party HTTPS hosts; no script source was widened (`script-src 'self'` remains).
+- Adaptive Card rendering preserves payload text and empty values but escapes all text, never injects raw HTML, strips event-handler keys, allows only HTTP(S) links via `Action.OpenUrl`, and caps card size in the browser with a safe fallback for malformed cards.
+- Staged (`?stage=`) webhook/test/run/feedback endpoints use the same session, CSRF and authorisation checks as the full routes; the feedback check stage is validation-only and writes nothing.
+- No new secrets or tokens were added. Production has `FEEDBACK_WEBHOOK_URL` and `ADMIN_PROMOTE_TOKEN`; optional monitoring/email/Slack/ntfy variables are documented by name only in `.env.example`.
+- No production D1 backup was possible in this release workspace (no Cloudflare/D1 credentials or admin session). Take a Cloudflare D1 export before the next schema change. Existing webhook URLs and stored data remain valid.
+- Fresh live screenshots use demo data; e-mails, webhook URLs and signatures are redacted. The demo team was deleted.
+
 See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the full review, findings table, retest results and threat model.

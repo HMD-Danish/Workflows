@@ -2,10 +2,65 @@
 
 FlowTeams has these test layers:
 
-1. **Live API suite:** `tests/live-test.mjs`, 78 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site.
+1. **Live API suite:** `tests/live-test.mjs`, 80 checks, Node built-ins only (Node 20+). It creates real users, teams, channels, workflows and alerts on the target site and deletes its test team at the end. `tests/phase34-live.mjs` adds 27 checks for password reset, team/channel permissions and admin access.
 2. **Admin suite:** `node tests/admin-test.mjs`, 65 local checks, starts a temporary Node server and database. Covers the promotion script, role checks, every admin route, password re-authentication, last-admin protection, 2FA (TOTP), workflow URL privacy, feedback/CSV/audit and admin rate limiting. See [ADMIN.md](ADMIN.md).
 3. **Feedback suite:** `node tests/feedback-test.mjs` (23 local checks with a temporary receiver server) or `node tests/feedback-test.mjs <host> --live` (13 live checks: validation, honeypot, too-fast, sanitising, forwarding, per-e-mail rate limit; the optional channel spot-check is skipped unless `.tmp/feedback-account.json` exists). Live forwarding needs `FEEDBACK_WEBHOOK_URL` on the target.
 4. **Browser checks:** manual and scripted checks in a real browser on the live site (desktop and mobile, light and dark), with screenshots.
+
+## v1.0.0 release results (23 December 2026)
+
+Deployed commit: `2aaa2c6` (tag `v1.0.0`); production bundle `assets/index-NBSeQpes.js`, CSS `assets/index-D5pgodxU.css`, Worker `worker-dist/worker.js` 326.9 kb. Live URL: https://workflows.freebuff.site/.
+
+### Build and automated checks
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Lint | **Not configured** | `package.json` has no lint script or linter dependency. |
+| Type check | **Not configured** | Project is JavaScript/JSX; no `tsc` or typecheck script. |
+| Production build `npm run build:sites` | **PASS** | Vite client build and esbuild Worker bundle exited 0. |
+| `node tests/live-test.mjs http://127.0.0.1:3020` (local Node, fresh DB) | **PASS 80/80** | Includes cleanup check. |
+| `node tests/admin-test.mjs` | **PASS 65/65** | Local temporary Node server. |
+| `node tests/feedback-test.mjs` | **PASS 23/23** | Local receiver server. |
+| `node tests/live-test.mjs https://workflows.freebuff.site` | **PASS 80/80** | Production Worker after deploy; team deleted. |
+| `node tests/phase34-live.mjs https://workflows.freebuff.site` | **PASS 27/27** | Forgot password, teams/channels and admin 401/403 checks. |
+| Health and headers after deploy | **PASS** | `/api/health` `{"status":"ok","db":"ok"}`; CSP includes `img-src 'self' https:`; served bundle `index-NBSeQpes.js`. |
+
+### Live desktop and mobile browser checks
+
+| Test | Result | Evidence / note |
+| --- | --- | --- |
+| Sign in with LoginAd, desktop light and dark | **PASS** | [light](screenshots/live-login-video-light.png), [dark](screenshots/live-login-video-dark.png); video player present with Pause/Replay controls. |
+| Sign-up, sign-in and forgot password | **PASS (API)** | Covered by `live-test.mjs` and `phase34-live.mjs` on production; demo sign-in also used in browser smoke tests. |
+| Create team, channel and workflow; copy webhook URL | **PASS** | Demo team/channel/workflow created through production API and viewed in browser; workflow URL masked in screenshot: [workflow details](screenshots/live-workflow-webhook-light.png), [setup dialog](screenshots/live-workflow-setup-light.png). |
+| Exact Splunk On-Call Adaptive Card (5 TextBlocks) | **PASS** | Production DOM: `On-Call User: Demo On-Call` (20 px / 700), `State: Triggered`, `Team Name: Demo Ops Team`, `Group ID: team-demo-0001`, `Override User:` (all 16 px / 700), in order; empty value kept; no app-added Source/Incident/Message/Sent At/footer/badge inside card. [light](screenshots/live-splunk-alert-light.png), [dark](screenshots/live-splunk-alert-dark.png), [feed light](screenshots/live-alert-feed-splunk-light.png), [feed dark](screenshots/live-alert-feed-splunk-dark.png). |
+| Long value wraps and stays visible | **PASS** | Second Splunk-form card with repeated long Override User value in [feed light](screenshots/live-alert-feed-splunk-light.png); card height grows, no clipping. |
+| FactSet card | **PASS** | `Microsoft 365 service health` demo card rendered two-column facts with empty/titled rows in feed. |
+| ColumnSet card | **PASS** | `Column layout` demo card rendered both columns side by side (verified on production DOM/screenshot feed). |
+| Action card (OpenUrl, Submit) | **PASS** | Production demo card rendered `Open runbook` and `Acknowledge`; local browser test verified safe `OpenUrl` opens only HTTPS and `Action.Submit` posts a response (toast shown). |
+| Plain text payload | **PASS** | `Plain text alert from the payload.` rendered in same bordered card container on production. |
+| MessageCard payload | **PASS** | `MessageCard title` and body text rendered in same card container on production. |
+| Malformed Adaptive Card | **PASS** | Production returned 202 and rendered safe fallback without page error. |
+| XSS attempt in TextBlock and unsafe links | **PASS** | Production DOM shows escaped literal `<img ...><script>...`; `window.__xss` undefined; only `Safe link` action remained at production 202; local DOM check confirmed no script/img injection and `javascript:`/`data:` links removed. |
+| HTTPS image only | **PASS (local browser)** | Local HTTPS image rendered (`naturalWidth 150`); HTTP and `javascript:` images removed. Live external image fetch was not used for screenshots. |
+| Send test alert step flow | **PASS** | Production click ran three real stages in order, all ticks, drain visible, auto-closed 1.53 s after complete, alert count 9 → 10; [complete panel](screenshots/live-send-test-alert-complete.png). |
+| Run now step flow | **PASS** | Production `Run now` reached complete with three ticks and carried `Run now · Splunk On-Call Demo` title (local tests also covered failure at step 2, Retry, rapid clicks and focus return). |
+| Resubmit and Retry delivery | **PASS (local browser)** | Local preview: failure at step 2 and step 3 stayed open with red detail and Retry; Retry/Resubmit success auto-closed; Escape closed failed panel and returned focus to Resubmit; Retry delivery created a new alert. |
+| Failure at each step and Retry | **PASS (local browser)** | Send test alert failures at request/workflow/deliver; Run now stage-2 failure; Resubmit stage-3 failure; workflow save stage-1 failure; feedback stage-1 failure. Failed step red, later steps grey, no drain, Retry worked, X/Escape closed and focus returned. |
+| Hover/focus pause | **PASS (local browser)** | Pointer over panel during final hold kept it open >1.7 s with `is-paused`; countdown resumed after pointer left and closed about 0.98 s later. |
+| Rapid repeated clicks | **PASS (local browser)** | Three rapid clicks produced one panel; final run closed cleanly and left no timers/panels. |
+| Workflow creation flow | **PASS (local browser)** | Failure at check stage stayed open with Retry; X/Escape returned to form with focus on Save; Retry success completed and auto-closed into workflow details. |
+| Feedback flow | **PASS (local browser)** | Failure at check stage showed Retry; X returned focus to Send; successful Send auto-closed the sheet and showed thank-you toast. |
+| Profile menu, mobile side menu, feedback sheet | **PASS** | [profile light](screenshots/live-profile-menu-light.png), [profile dark](screenshots/live-profile-menu-dark.png), [mobile profile](screenshots/live-mobile-profile-menu-dark.png), [mobile side menu](screenshots/live-mobile-side-menu-light.png), [feedback sheet](screenshots/live-feedback-sheet-light.png). Demo e-mail masked in screenshots. |
+| Light/dark and mobile layout | **PASS** | Dark feed used `rgb(28, 28, 30)` card on dark surface with light text; mobile 390 px had no horizontal overflow (`scrollWidth = innerWidth`). |
+| Fresh admin pages (system dashboard, users, security feed) | **NOT TESTED LIVE** | No production admin session or admin password is available in the workspace. Admin routes were covered by `admin-test.mjs` locally and admin 401/403 checks on production; prior admin screenshots remain in `docs/screenshots/phase5/`. |
+| New-account and feedback alerts live | **NOT TESTED END-TO-END LIVE** | No production admin/feedback channel account is available to inspect arrivals. `FEEDBACK_WEBHOOK_URL` is present in production, local feedback suite passed 23/23, and feedback sheet UI opened on production. |
+| Production D1 backup before deploy | **NOT DONE** | No Cloudflare/D1 API token or production admin session exists in the workspace. Migrations in this release are additive and idempotent; the previous deployment remains the rollback point. |
+
+### Test data cleanup
+
+- Demo team, channel, workflow and all demo alerts/runs were deleted through the production API (`DELETE /api/teams/...` → 200, team settings and workflow → 404).
+- Demo account `demo-release-*@example.com` remains because the API has no account self-delete route; an admin can delete it in Admin → Users. Live test suites also create owner/member accounts that remain for the same reason; their teams were deleted.
+- Local test data and screenshot capture data live only under `/tmp`; no local database is committed.
 
 ## Admin and feedback results (21 December 2026)
 
@@ -14,12 +69,30 @@ FlowTeams has these test layers:
 | `tests/admin-test.mjs` (local Node) | **65/65 PASS, 0 FAIL** | Promotion, re-login, 403 for non-admins on all 13 admin routes, sign-up/role injection, password re-auth, last-admin, disable/enable/sign-out, workflow privacy and regeneration, feedback filters/CSV, audit, full 2FA flow, rate limit 429. |
 | `tests/feedback-test.mjs` (local Node) | **23/23 PASS, 0 FAIL** | Card delivered to FlowTeams receiver channel, validation, rate limits, honeypot, retry path. |
 | `tests/feedback-test.mjs https://workflows.freebuff.site --live` | **13/13 PASS, 0 FAIL, 1 SKIPPED** | Invalid ratings/e-mail/comment/extra field/too-fast → 400; honeypot → 400; valid feedback → 201 `forwarded:true`; per-e-mail rate limit `201,201,201,429`. Skipped: channel spot-check (no account file); channel arrival verified separately via feedback channel alerts 1009/1012 and Admin → Feedback. |
-| `tests/live-test.mjs` preview Worker | **78/78 PASS, 0 FAIL** | `https://workflows-sl8yp6-preview.freebuff.site` (final build) |
-| `tests/live-test.mjs` production Worker | **78/78 PASS, 0 FAIL** | `https://workflows.freebuff.site` (final build) |
+| `tests/live-test.mjs` preview Worker (21 Dec) | **78/78 PASS, 0 FAIL** | `https://workflows-sl8yp6-preview.freebuff.site` |
+| `tests/live-test.mjs` production Worker (21 Dec) | **78/78 PASS, 0 FAIL** | `https://workflows.freebuff.site` |
+| `tests/live-test.mjs` production Worker (22 Dec, final build) | **80/80 PASS, 0 FAIL** | `https://workflows.freebuff.site`; includes cleanup check |
 | Live admin API + browser checks (production) | **26/26 API PASS; browser PASS** | Temporarily promoted existing test account. Admin: Overview, Users, Workflows, Feedback + filter + CSV, Audit + filters, 2FA setup/enable/login/disable, wrong-password re-auth 403, self-protection. Normal user: 13 admin routes 403 generic, no Admin entry, admin route redirects to Settings. Account demoted back to user; DB check: only Danish is admin. |
 | Admin UI browser checks (preview path) | **PASS** | Normal user: no Admin card, route redirects, browser PATCH/GET admin routes 403. Admin: 2FA prompt, all six tabs, role sheet (wrong/right password + checkmark), workflow toggle/regenerate, feedback filter + CSV download, audit filter, 2FA on/off in UI, light/dark, 390 px mobile, reduced motion. |
 
 Same-host forwarding fix (21 December 2026): the Worker previously returned `forwarded: false` with `last_error` = HTTP 522 because `FEEDBACK_WEBHOOK_URL` is a FlowTeams hook on the same host. The Worker now delivers same-host FlowTeams cards in-process through the webhook handler. After the fix, live production returns `201 {"ok":true,"stored":true,"forwarded":true}`, rows get `delivered_at`, and cards arrive in the `feedbacks` channel (alerts 1009 and 1012). Older failed rows were retried and delivered the same way. See [AUDIT.md](AUDIT.md).
+
+## Phase 3/4 live results (22 December 2026)
+
+Final build deployed to production at `2026-12-22T20:01:41Z`: bundle `assets/index-RPeE0FQz.js`, Worker `worker-dist/worker.js` 302.3 kb. Preview environment was deployed with the same build.
+
+| Run | Result | Notes |
+| --- | --- | --- |
+| `tests/phase34-live.mjs` local Node | **27/27 PASS, 0 FAIL** | Forgot generic/unknown/honeypot parity, invalid/empty reset token generic 400, forgot rate limit 429 + Retry-After, team create/rename/delete permissions, private channel visibility, channel prefs, archive/unarchive, admin routes 401/403 with no admin data. |
+| `tests/phase34-live.mjs` production Worker | **27/27 PASS, 0 FAIL** | `https://workflows.freebuff.site`, final build (rerun after the lockout fix); test team deleted at the end. |
+| `tests/live-test.mjs` production Worker | **80/80 PASS, 0 FAIL** | Final build `index-RPeE0FQz.js`; includes the new cleanup check (delete team 200, settings then 404). Runs on 22 December exposed real Worker-only failures that local Node did not: the per-workflow webhook rate limit and the failed sign-in lockout were kept only in isolate memory. Both counters now live in D1 (`webhook_rate` and `auth_rate`), and the final rerun passed 80/80. The cleanup call also lacked `confirmName` (fixed in the test). |
+| Browser checks, production | **PASS** | Desktop 1440 × 900 light + dark and mobile 390 × 844 light + dark: `/`, `/login`, `/app/alerts`, `/app/workflows`, `/app/settings`, `/app/channels/:id`, `/reset-password`; no horizontal overflow, no page errors. Theme toggle Light/Dark/Auto, persistence and system-follow verified; forgot-password modal and reset page verified. Four browser failures were found and fixed before the final deploy: missing `teamMenuAnchor` state (blank app), missing `Check` icon import in the forgot-password success view (blank page), hard-coded theme provider setters, and the Worker webhook rate limit. Browser checks were run before the final lockout-only Worker deploy; that deploy changed no frontend files (`index-RPeE0FQz.js` is the same bundle). |
+| Phase 4 write count, local `tests/measure-writes.mjs` | **0 writes** | 25 authenticated `GET /api/bootstrap` page loads: `dataRows=0`, `estD1=0`; 60 `GET /api/health` checks: `dataRows=0`, `estD1=0`. |
+| Phase 4 live read-only probe, production | **HTTP 200/401 as expected; quota delta not readable** | GET `/`, `/assets/index-RPeE0FQz.js`, `/api/health` → 200; anonymous `/api/admin/dashboard` and `/api/bootstrap` → 401. The Sites quota snapshot stayed cached at `checkedAt 19:32:40Z` (`dailyD1Writes` 120/20000) before and after the probe, so a live write delta could not be measured from the hosting panel. |
+
+Test accounts created by the live suites remain on production because the API intentionally has no account-delete endpoint; all test teams (and their channels, workflows, alerts, runs and audits) were deleted through the API and verified gone (`/api/bootstrap` teams `[]` for each test owner). Local test data was removed with `scripts/cleanup-test-data.mjs --apply` (0 rows left).
+
+Admin dashboard 200-path browser checks and admin reset-link creation were not run live because no production admin credentials are available in this workspace; the admin API 401/403 checks and the earlier local admin suite cover those routes.
 
 ## Run the live API suite
 
@@ -90,7 +163,9 @@ The compact-alert round (20 December 2026) tested the live site at 1440 × 900 a
 ### Known test limitations
 
 - Acknowledged and Resolved badges were counted in the DOM, not inspected in a screenshot.
-- The webhook rate-limit check can fail once when the 145-request burst crosses a minute boundary. Rerun it.
+- The webhook rate limit now uses a shared D1 counter per workflow, so the limit holds across Worker isolates; a burst that crosses a fixed minute boundary can still reset, in which case rerun the check.
+- Live test accounts cannot be deleted through the API (no account-delete endpoint); admins must remove them from the database. Live test teams, channels, workflows and alerts are deleted by the suites.
+- The live hosting quota snapshot can be stale, so read-only write counts are measured with `tests/measure-writes.mjs` locally rather than from the panel.
 - The browser checks were run manually or with ad-hoc Playwright sessions; they are not committed as an automated browser suite.
 - The live feedback channel spot-check is skipped when no owner account file is present; card arrival must then be confirmed through Admin → Feedback, the channel alert list, or a DB probe (as done in the 21 December audit).
 - Screenshots in this documentation are from the compact build on the test channel, with the account e-mail and test on-call value blurred.

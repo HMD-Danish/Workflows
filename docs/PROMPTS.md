@@ -248,3 +248,183 @@ the whole repo and its history for secrets before pushing and tell me if you fin
 Commit with a clear message, push to main, and send me the repository link and a list
 of the files you added.
 ```
+
+## 6. Step-flow auto-close and payload-only Adaptive Card posts (23 December 2026)
+
+```text
+TWO CHANGES in FlowTeams, based on the 3 attached screenshots. Keep all other features,
+data, security rules and the Apple Liquid Glass theme. Deploy and test on the live site.
+
+1. STEP-BY-STEP PROGRESS FLOW, THEN AUTO-DISAPPEAR (screenshot 1)
+Apply this to every place that uses the step panel: Send test alert, Run now, Resubmit,
+Retry delivery, and any similar flow (creating a workflow, sending feedback).
+- Steps run one after another, driven by the real result of each backend stage (not
+  fixed timers). Only the current step shows a spinner. A step ticks only when it truly
+  succeeded, the connecting line fills as the next step starts, and later steps stay
+  grey until their turn.
+- When the last step ticks, hold for about 1.2 seconds, then the whole panel closes by
+  itself with a smooth shrink-and-fade toward its button. The thin progress line at the
+  bottom drains only during that final hold, so it doesn't sit half-filled (as in the
+  screenshot).
+- If a step fails or times out, stay open: the failed step turns red with a short message
+  and a Retry button, the later steps stay grey, and the panel closes only by X or Esc.
+- Hovering or focusing inside pauses the countdown. Pressing the button again restarts
+  cleanly and never opens two panels. Clear all timers on close, page change and
+  unmount, return focus to the button, announce the result in an aria-live region, and
+  respect reduced motion (simple fade).
+- Find the cause of any panel that currently stays open after finishing and fix it, so
+  every usage behaves the same, using one shared component.
+
+2. ALERT FORMAT: SHOW ONLY WHAT THE PAYLOAD CONTAINS (compare screenshot 2 with 3)
+Problem: the app adds its own fields (Source, Incident Number, Message, Sent At, ID chip,
+footer, status badge and edge) around the card, and it drops some payload lines. For
+Adaptive Card payloads the post must look like screenshot 3: only the sender line, the
+card, and reactions.
+
+Layout of one alert post
+- Top line (small): "<workflow name> via Workflows", then the time (friendly local
+  time, full UTC on hover), and a small "New" pill for unseen alerts. This is the only
+  extra the app adds, plus an optional alert title if the payload doesn't have one.
+- Below it: one bordered card, light grey in light mode and elevated surface in dark
+  mode, rounded 12 to 16 px, with 16 px padding, containing ONLY the Adaptive Card from
+  the payload, rendered faithfully and in the same order. Nothing is added inside the
+  card: no Source, Incident Number, Message, Sent At, ID chip, copy buttons, footer line
+  or status badge.
+- Below the card: the reaction button, and the Reply row. Keep auto-scroll, the "New
+  alerts" pill, the drop-in and melt animations, and the roomy spacing. Width up to about
+  640 px on desktop and full width on mobile.
+
+Faithful rendering
+- Use the official adaptivecards renderer (or equivalent) so the card matches the
+  payload exactly. For this payload (version 1.0, $schema field ignored and never
+  fetched), the card shows these lines, each as its own line, in this order, with the
+  weight, size and spacing from the JSON:
+    On-Call User: <value>   (Bolder, Large)
+    State: <value>          (Bolder, Medium, spacing Small)
+    Team Name: <value>      (Bolder, Medium, spacing Small)
+    Group ID: <value>       (Bolder, Medium, spacing Small)
+    Override User: <value>  (Bolder, Medium, spacing Small)
+- Every TextBlock must be shown. Right now the State line is missing in the screenshot;
+  find out why (a filter, an empty-value rule or a de-duplication step) and fix it. Do
+  not hide a line because its value is empty (show "Override User:" as sent), and do not
+  reword, reorder, merge or add fields. The text shown is exactly the text in the
+  payload after the sender's placeholders were filled in.
+- Support the rest of Adaptive Card the same way, with exact fidelity: TextBlock (size,
+  weight, color, isSubtle, wrap, horizontalAlignment), FactSet, ColumnSet and Column,
+  Container, Image (https only), Table, Input fields, and Actions (OpenUrl, ShowCard,
+  ToggleVisibility, Submit), and Markdown in text. Use the card's own colours for text
+  and for Good, Warning and Attention. Unknown elements are skipped without breaking the
+  rest of the card.
+- Fallbacks (only when there is no Adaptive Card): MessageCard or plain {"text":...}
+  show their text in the same card container; any other JSON shows the key and value
+  list. These are the only cases where the app generates the layout.
+- Keep the payload and the posted card stored unchanged so Run history and Resubmit still
+  work. The raw payload is visible only in Run history, not in the channel feed.
+
+Security (unchanged and still required)
+- Escape all text, allow only http and https links, block javascript: and data: URLs, no
+  remote images except https, and no inline HTML. Handle malformed or oversized cards
+  without errors.
+
+DESIGN
+- Apple Liquid Glass and Apple font, light and dark mode following the system, 44 px
+  touch targets, reduced motion respected. Keep the icon set (checkmark, xmark, ellipsis)
+  consistent.
+
+TESTS (live site, desktop and mobile, light and dark)
+- Step flow: success closes automatically after about 1.2 seconds in Send test alert,
+  Run now, Resubmit and Retry; failure at each step stays open with Retry; hover pause;
+  rapid repeated clicks; no leftover timers.
+- Alert format: send the exact payload from Splunk On-Call (all five TextBlocks) with
+  real values, with some empty values (Override User blank), and with a long value. Check
+  that all five lines appear in order, with correct weights, and that no extra fields
+  appear. Also test a FactSet and ColumnSet card, a card with an Action, a plain text
+  payload, a MessageCard, a malformed card, and an XSS attempt in a text field.
+- Compare the result with screenshot 3, report each test as pass or fail with a
+  screenshot, remove test data, and push to the private GitHub repo.
+```
+
+## 7. Release everything (23 December 2026)
+
+```text
+RELEASE EVERYTHING BUILT SO FAR in FlowTeams: commit and push all work to GitHub,
+deploy it to production, and update the repo documentation. Do not upgrade any plan,
+ask for a card, or try to bypass any hosting limit. Never force push or rewrite
+history, and never print secrets in chat.
+
+1. PRE-FLIGHT
+- Run git status and git diff --stat. List the branches and uncommitted work. Tell me
+  anything unexpected (large files, build output, .env files, local databases) and keep
+  it out of the commit. Update .gitignore if needed.
+- Scan the working tree and the git history for secrets: tokens, API keys, webhook URLs
+  with signatures, passwords, emails, Slack, ntfy or Splunk keys. If anything real was
+  ever committed, tell me so I can rotate it, and remove it from the files going forward.
+  Leave only placeholders in .env.example.
+- Run lint, type check, tests and a production build. Fix failures, or tell me if one was
+  already failing.
+- Check the hosting allowance first (database rows written, requests, storage). Tell me the
+  current state and whether the site is paused. If it is paused or near its limit, do the
+  GitHub part now and tell me when deployment can safely happen. Do not retry
+  repeatedly.
+
+2. GITHUB
+- Commit in logical groups with clear messages, for example: design system and icons;
+  alert card and Adaptive Card rendering; progress flow panels; side menu and profile
+  menu; admin (users, delete user, system dashboard, logs cleanup); teams and channels
+  flows; forgot password; monitoring and notifications; login video and logo; database
+  write reduction and cleanup. Stage files by name, not "git add .".
+- Push the working branch, then open a pull request into main with a summary and test
+  results. If I have asked to push straight to main, do that instead, and tell me which
+  you did. Tag the release (for example v1.0.0). Keep the repository private.
+
+3. DEPLOY TO PRODUCTION
+- Before deploying, export a backup of production data (users, teams, channels,
+  workflows, alerts, feedback) to a private location outside the repo, and confirm the
+  database migrations are safe and idempotent. Confirm all secrets exist in production
+  (feedback webhook, Slack, Splunk On-Call, ntfy and email keys) without printing them.
+- Deploy the tagged commit to https://workflows.freebuff.site/ and apply migrations.
+  Existing webhook URLs and data must keep working. If something would break a URL or
+  data, stop and ask me.
+- Run smoke tests on the live site: sign-up, sign-in, forgot password, create a team and
+  channel, create a workflow, copy the webhook URL, send the exact Splunk On-Call
+  payload (all five TextBlocks) and confirm every line appears, new-account and feedback
+  alerts, Send test alert (steps run in order and the panel auto-closes), admin pages
+  (users, delete user, system dashboard, delete logs preview), the profile menu and
+  side menu, light and dark, desktop and mobile. Report each as pass or fail with
+  evidence.
+- If a smoke test fails, roll back to the previous deployment, restore data if needed,
+  and tell me what failed. Document the rollback steps.
+
+4. REPOSITORY DOCUMENTATION (no secrets anywhere)
+- README.md: what FlowTeams is, features, screenshots, tech stack, quick start,
+  environment variables (names only), project structure, live URL, deployment, hosting
+  limits, and the credits line "Designed and built by Hakeem Mohammad Danish, Cloud
+  Infrastructure Services, Cognizant. Personal project, not an official Cognizant
+  product" with the LinkedIn link.
+- docs/ARCHITECTURE.md (with a Mermaid diagram), WEBHOOKS.md (accepted payloads, status
+  codes, limits, curl, PowerShell and Python examples with placeholder URLs),
+  SPLUNK_ONCALL.md (the outgoing webhook setup and the exact payload used),
+  MONITORING.md (Slack, ntfy, Splunk On-Call routing, uptime monitor settings),
+  DESIGN.md (Apple Liquid Glass tokens, icon map, light and dark colours, motion rules),
+  SECURITY.md and docs/SECURITY_REVIEW.md, DB_WRITES.md, CLEANUP.md, DEPLOYMENT.md
+  (hosting, release and rollback steps), TESTING.md (latest results), DECISIONS.md,
+  ROADMAP.md, PROMPTS.md (every build prompt in order), and CHANGELOG.md listing
+  everything built or changed, in order, with the release tag.
+- Screenshots: capture fresh ones from the live site in docs/screenshots/ (login page
+  with the video, channel alert feed with the Splunk On-Call alert, workflow setup and
+  webhook link, admin system dashboard, admin users, security feed, feedback sheet,
+  profile menu, light and dark). REDACT everything sensitive before saving: emails,
+  names other than mine, IP addresses, webhook URLs and signatures, tokens, incident IDs
+  and team IDs. Use demo data created for this purpose, then delete the demo data.
+  Reference them in the README with alt text.
+- Add a repo description, topics and a social preview image using the FlowTeams logo.
+
+5. FINAL REPORT
+- Branch, PR link or merge status, release tag, commit hashes, files changed, check and
+  smoke test results (pass or fail), screenshots added, anything left undone, anything I
+  must do myself (for example rotate a secret or approve an access), and whether
+  production is live and healthy.
+
+UI: keep Apple Liquid Glass and the Apple font, light and dark mode following the
+system, and reduced motion respected, in any screens touched while capturing or fixing.
+```

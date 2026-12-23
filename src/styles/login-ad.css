@@ -9,15 +9,15 @@
   --fta-accent-soft: var(--teal-soft);
   --fta-paper: var(--surface);
   --fta-card-ink: var(--text);
-  --fta-on-light: #1d1d1f;
-  --fta-on-light-muted: #6e6e73;
-  --fta-on-dark: #f5f5f7;
-  --fta-on-dark-muted: #8e8e93;
-  --fta-bg-dark: color-mix(in srgb, var(--teal) 14%, #111113);
+  --fta-on-light: var(--on-light);
+  --fta-on-light-muted: var(--on-light-muted);
+  --fta-on-dark: var(--on-dark);
+  --fta-on-dark-muted: var(--on-dark-muted);
+  --fta-bg-dark: color-mix(in srgb, var(--teal) 14%, var(--black));
   --fta-bg-light: color-mix(in srgb, var(--teal) 4%, var(--surface));
   --fta-bg-gray: var(--bg);
   --fta-card-shadow: color-mix(in srgb, var(--teal) 24%, transparent);
-  --fta-control-bg: color-mix(in srgb, #000 38%, transparent);
+  --fta-control-bg: color-mix(in srgb, var(--black) 38%, transparent);
   position: relative;
   display: block;
   width: 100%;
@@ -26,7 +26,7 @@
   border-radius: 22px;
   border: 1px solid var(--stroke);
   background: var(--glass);
-  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: var(--shadow), inset 0 1px 0 color-mix(in srgb, var(--white) 40%, transparent);
   -webkit-backdrop-filter: blur(30px) saturate(165%);
   backdrop-filter: blur(30px) saturate(165%);
   container-type: inline-size;
@@ -38,13 +38,13 @@
 
 [data-theme="dark"] .fta-frame {
   --fta-paper: color-mix(in srgb, var(--teal) 6%, var(--text));
-  --fta-card-ink: #1d1d1f;
-  --fta-bg-dark: color-mix(in srgb, var(--teal) 12%, var(--bg));
+  --fta-card-ink: var(--on-light);
+  --fta-bg-dark: color-mix(in srgb, var(--teal) 12%, var(--black));
   --fta-bg-light: color-mix(in srgb, var(--teal) 6%, var(--text));
   --fta-bg-gray: color-mix(in srgb, var(--teal) 4%, color-mix(in srgb, var(--text) 86%, var(--bg)));
   --fta-card-shadow: color-mix(in srgb, var(--teal) 32%, transparent);
   border-color: var(--stroke);
-  box-shadow: var(--shadow-lift), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in srgb, var(--white) 8%, transparent);
 }
 
 .fta-stage {
@@ -253,7 +253,7 @@
   font-size: clamp(10px, 2cqw, 15px);
   font-weight: 600;
   white-space: nowrap;
-  box-shadow: 0 1.6cqw 3.2cqw -1.2cqw color-mix(in srgb, #000 24%, transparent);
+  box-shadow: 0 1.6cqw 3.2cqw -1.2cqw color-mix(in srgb, var(--black) 24%, transparent);
   opacity: 0;
   transform: translateY(2.2cqw);
 }
@@ -387,7 +387,7 @@
   align-items: center;
   gap: 1.6cqw;
   padding: 2cqw 2.4cqw 2.2cqw;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, #000 62%, transparent));
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--black) 62%, transparent));
 }
 
 .fta-ctrl,
@@ -420,7 +420,7 @@
 
 .fta-ctrl:hover:not(:disabled),
 .fta-replay:hover {
-  background: color-mix(in srgb, #000 52%, transparent);
+  background: color-mix(in srgb, var(--black) 52%, transparent);
   border-color: color-mix(in srgb, var(--fta-on-dark) 42%, transparent);
 }
 
@@ -444,7 +444,7 @@
   padding: 0 1.6cqw;
   background: var(--fta-accent-strong);
   border-color: transparent;
-  color: #fff;
+  color: var(--white);
   box-shadow: 0 1.2cqw 2.6cqw -0.8cqw color-mix(in srgb, var(--teal) 55%, transparent);
 }
 
@@ -469,8 +469,8 @@
   margin: 0;
   padding: 0.8cqw 1.4cqw;
   border-radius: 1.2cqw;
-  background: color-mix(in srgb, #000 48%, transparent);
-  color: #fff;
+  background: color-mix(in srgb, var(--black) 48%, transparent);
+  color: var(--white);
   font-size: clamp(11px, 2.2cqw, 14px);
   font-weight: 500;
   line-height: 1.35;

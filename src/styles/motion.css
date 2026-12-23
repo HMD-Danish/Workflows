@@ -8,15 +8,15 @@
   --aurora-b: color-mix(in srgb, var(--teal) 46%, var(--green));
   --aurora-c: color-mix(in srgb, var(--teal) 52%, var(--amber));
   --aurora-d: color-mix(in srgb, var(--teal) 76%, var(--surface));
-  --copy-done-bg: color-mix(in srgb, var(--green) 58%, #000);
+  --copy-done-bg: color-mix(in srgb, var(--green) 58%, var(--black));
 }
 
 [data-theme="dark"] {
-  --aurora-a: color-mix(in srgb, var(--teal) 70%, #000);
+  --aurora-a: color-mix(in srgb, var(--teal) 70%, var(--black));
   --aurora-b: color-mix(in srgb, var(--teal) 50%, var(--green));
   --aurora-c: color-mix(in srgb, var(--teal) 52%, var(--amber));
-  --aurora-d: color-mix(in srgb, var(--teal) 78%, #000);
-  --copy-done-bg: color-mix(in srgb, var(--green) 46%, #000);
+  --aurora-d: color-mix(in srgb, var(--teal) 78%, var(--black));
+  --copy-done-bg: color-mix(in srgb, var(--green) 46%, var(--black));
 }
 
 /* --------------------------------------------------------------------------
@@ -94,7 +94,7 @@
 
 .ripple {
   animation: kit-ripple 0.65s ease-out forwards;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, transparent 66%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--white) 50%, transparent) 0%, transparent 66%);
 }
 
 .btn-secondary .ripple,
@@ -134,7 +134,7 @@
   height: 20px;
   margin: auto;
   fill: none;
-  stroke: #fff;
+  stroke: var(--white);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -152,7 +152,7 @@
 .copy-btn.is-copied {
   background: var(--copy-done-bg) !important;
   border-color: transparent !important;
-  color: #fff !important;
+  color: var(--white) !important;
   box-shadow: 0 8px 20px color-mix(in srgb, var(--green) 28%, transparent);
 }
 
@@ -184,7 +184,7 @@
   border-radius: 13px;
   background: var(--glass-strong);
   border: 1px solid var(--stroke);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08), inset 0 1px 0 var(--stroke);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--black) 8%, transparent), inset 0 1px 0 var(--stroke);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s ease;
@@ -280,7 +280,7 @@
   inset: 0;
   z-index: 3;
   border-radius: inherit;
-  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.34), transparent 62%);
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--white) 34%, transparent), transparent 62%);
   mix-blend-mode: soft-light;
   opacity: 0;
   transition: opacity 0.4s ease;
@@ -450,7 +450,7 @@
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: #fff;
+  stroke: var(--white);
   stroke-width: 3.2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -677,22 +677,8 @@
 }
 
 /* --------------------------------------------------------------------------
-   Small screens: 44 px touch targets, settings appearance row
+   Small screens: 44 px touch targets
    -------------------------------------------------------------------------- */
-
-.settings-appearance-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.settings-appearance-row > span {
-  color: var(--text-2);
-  font-size: 13.5px;
-  font-weight: 550;
-}
 
 @media (pointer: coarse) {
   .btn,

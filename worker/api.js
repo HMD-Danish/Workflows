@@ -15,12 +15,15 @@ import {
   clearLoginFailures,
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
-import { processFeedback as relayFeedback } from './feedback.js';
+import { checkFeedback, processFeedback as relayFeedback } from './feedback.js';
 import { notifyNewAccount } from './newAccount.js';
+import { reportExternalHealthCheck } from './metrics.js';
 import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
 import { isPaused, retryAfterSeconds } from './budget.js';
+import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert } from './reset.js';
+import { FORGOT_MESSAGE, RESET_HONEYPOT_FIELD } from '../shared/reset-policy.js';
 
 const errorMessages = {
   internal: 'Something went wrong on our side. Please try again.',
@@ -116,6 +119,10 @@ function mapChannel(channel, access) {
     hidden: !!channel.hidden,
     isManager: isOwner || channel.created_by === access.userId,
     isOwner,
+    canCreate: isOwner,
+    postPermission: channel.post_permission || 'everyone',
+    archived: !!channel.archived,
+    notificationLevel: channel.notification_level || (channel.muted ? 'mute' : 'all'),
     memberCount: channel.member_count ?? undefined,
   };
 }
@@ -319,6 +326,57 @@ async function login({ request, env }) {
   return json({ user: userOut(user) }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
+async function forgotPassword({ request, env }) {
+  const started = Date.now();
+  const body = await readJson(request);
+  const email = normalizeEmail(body?.email);
+  const ip = requestIp(request) || 'unknown';
+  const honeypot = typeof body?.[RESET_HONEYPOT_FIELD] === 'string' ? body[RESET_HONEYPOT_FIELD].trim() : '';
+  const wait = async () => {
+    const remaining = 450 - (Date.now() - started);
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+  };
+  if (honeypot) { await wait(); return json({ message: FORGOT_MESSAGE }, 200, { 'Cache-Control': 'no-store' }); }
+  const ipRate = await checkResetRate(env, 'ip', ip);
+  if (!ipRate.allowed) {
+    await wait();
+    return json({ error: 'Too many reset requests. Try again later.' }, 429, { 'Retry-After': String(ipRate.retryAfter), 'Cache-Control': 'no-store' });
+  }
+  if (isValidEmail(email)) {
+    const emailRate = await checkResetRate(env, 'email', email);
+    if (!emailRate.allowed) {
+      await wait();
+      return json({ error: 'Too many reset requests. Try again later.' }, 429, { 'Retry-After': String(emailRate.retryAfter), 'Cache-Control': 'no-store' });
+    }
+    const user = await one(env, 'SELECT id, email, name, disabled FROM users WHERE email = ?', email);
+    if (user && !user.disabled) {
+      const origin = resetOrigin(env, new URL(request.url).origin);
+      const link = await resetLinkFor(env, user.id, ip, new URL(request.url).origin);
+      await sendResetEmail(env, { to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin });
+      await audit(env, null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
+      await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
+    }
+  }
+  await wait();
+  return json({ message: FORGOT_MESSAGE }, 200, { 'Cache-Control': 'no-store' });
+}
+
+async function resetPassword({ request, env }) {
+  const body = await readJson(request);
+  const ip = requestIp(request) || 'unknown';
+  const ipRate = await checkResetRate(env, 'reset-ip', ip);
+  if (!ipRate.allowed) {
+    return json({ error: 'Too many reset attempts. Try again later.' }, 429, { 'Retry-After': String(ipRate.retryAfter), 'Cache-Control': 'no-store' });
+  }
+  try {
+    await applyPasswordReset(env, String(body?.token || ''), typeof body?.password === 'string' ? body.password : '', ip);
+    return json({ ok: true, message: 'Password updated. Sign in with your new password.' }, 200, { 'Cache-Control': 'no-store' });
+  } catch (error) {
+    if (error?.expose) return json({ error: error.message }, error.status || 400, { 'Cache-Control': 'no-store' });
+    return json({ error: 'This reset link is invalid or has expired. Request a new link.' }, 400, { 'Cache-Control': 'no-store' });
+  }
+}
+
 async function logout({ request, env, user }) {
   await audit(env, null, user, 'auth.signout', 'user', user.id, 'Signed out', requestIp(request));
   const cookie = await destroySession(env, request);
@@ -359,11 +417,13 @@ function sameOriginFeedbackDeliverer(request, env) {
 }
 
 // Public feedback relay: validate, rate-limit, store, forward to FEEDBACK_WEBHOOK_URL.
-async function submitFeedback({ request, env }) {
+async function submitFeedback({ request, env, url }) {
   const body = await readJson(request, 8192);
-  const result = await relayFeedback(env, {
-    body, ip: requestIp(request), deliverSameOrigin: sameOriginFeedbackDeliverer(request, env),
-  });
+  const result = url?.searchParams?.get('stage') === 'check'
+    ? checkFeedback({ body })
+    : await relayFeedback(env, {
+      body, ip: requestIp(request), deliverSameOrigin: sameOriginFeedbackDeliverer(request, env),
+    });
   const headers = { 'Cache-Control': 'no-store' };
   if (result.status === 429 && result.retryAfter) headers['Retry-After'] = String(result.retryAfter);
   return json(result.body, result.status, headers);
@@ -371,7 +431,7 @@ async function submitFeedback({ request, env }) {
 
 async function bootstrapFor(env, user) {
   const teams = await many(env, `
-    SELECT t.id, t.name, t.created_at AS createdAt, tm.role,
+    SELECT t.id, t.name, t.description, t.privacy, t.avatar_color AS avatarColor, t.created_by AS createdBy, t.created_at AS createdAt, tm.role,
       (SELECT COUNT(*) FROM team_members x WHERE x.team_id = t.id) AS memberCount
     FROM teams t JOIN team_members tm ON tm.team_id = t.id AND tm.user_id = ?
     ORDER BY t.created_at ASC
@@ -380,7 +440,8 @@ async function bootstrapFor(env, user) {
   const teamMap = new Map();
   for (const team of teams) {
     teamMap.set(team.id, {
-      id: team.id, name: team.name, role: team.role, createdAt: team.createdAt,
+      id: team.id, name: team.name, description: team.description || '', privacy: team.privacy || 'private',
+      avatarColor: team.avatarColor || '', createdBy: team.createdBy, role: team.role, createdAt: team.createdAt,
       memberCount: team.memberCount, channels: [],
     });
   }
@@ -389,10 +450,13 @@ async function bootstrapFor(env, user) {
     if (!team) continue;
     team.channels.push({
       id: channel.id, teamId: channel.team_id, name: channel.name, description: channel.description,
-      visibility: channel.visibility, createdBy: channel.created_by, createdAt: channel.created_at,
-      muted: !!channel.muted, hidden: !!channel.hidden,
+      visibility: channel.visibility, postPermission: channel.post_permission || 'everyone', archived: !!channel.archived,
+      createdBy: channel.created_by, createdAt: channel.created_at,
+      muted: !!channel.muted, hidden: !!channel.hidden, notificationLevel: channel.notification_level || (channel.muted ? 'mute' : 'all'),
       isManager: team.role === 'Owner' || channel.created_by === user.id,
       isOwner: team.role === 'Owner',
+      canCreate: team.role === 'Owner',
+      memberCount: channel.member_count ?? undefined,
     });
   }
   return { user: userOut(user), teams: [...teamMap.values()] };
@@ -481,32 +545,102 @@ async function requireTeamOwner(env, user, teamId) {
   return member;
 }
 
+async function teamNameTaken(env, userId, name, exceptId = '') {
+  return !!(await one(env, `SELECT 1 AS ok FROM teams t JOIN team_members tm ON tm.team_id = t.id AND tm.user_id = ? WHERE lower(t.name) = lower(?) AND t.id != ?`, userId, name, exceptId));
+}
+
+function cleanTeamFields(body, fallback = {}) {
+  const description = body?.description !== undefined ? cleanText(body.description, 300) : (fallback.description || '');
+  const privacy = body?.privacy !== undefined ? (body.privacy === 'public' ? 'public' : 'private') : (fallback.privacy || 'private');
+  const rawColor = body?.avatarColor !== undefined ? String(body.avatarColor || '') : (fallback.avatar_color || '');
+  const avatarColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : '';
+  return { description, privacy, avatarColor };
+}
+
 async function createTeam({ request, env, user }) {
   const body = await readJson(request);
   const name = cleanName(body?.name, 80);
   if (!name) throw httpError(400, 'Enter a team name.');
+  if (await teamNameTaken(env, user.id, name)) throw httpError(409, 'You already have a team with this name.');
+  const fields = cleanTeamFields(body);
   const id = newId('team_');
   const now = Date.now();
-  await run(env, 'INSERT INTO teams (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', id, name, user.id, now);
+  const channelNameInput = body?.channelName === undefined ? '' : cleanChannelName(body.channelName || 'General') || 'General';
+  await run(env, 'INSERT INTO teams (id, name, description, privacy, avatar_color, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, fields.description, fields.privacy, fields.avatarColor, user.id, now);
   await run(env, 'INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)', id, user.id, 'Owner', now);
-  await audit(env, id, user, 'team.created', 'team', id, `Created team "${name}"`, requestIp(request));
-  return json({ team: { id, name, role: 'Owner', createdAt: now, memberCount: 1, channels: [] } }, 201);
+  let firstChannel = null;
+  if (channelNameInput) {
+    const cid = newId('chn_');
+    await run(env, 'INSERT INTO channels (id, team_id, name, description, visibility, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', cid, id, channelNameInput, '', 'public', user.id, now, now);
+    await run(env, 'INSERT OR IGNORE INTO channel_members (channel_id, user_id, added_at) VALUES (?, ?, ?)', cid, user.id, now);
+    firstChannel = { id: cid, teamId: id, name: channelNameInput, visibility: 'public' };
+  }
+  let addedMembers = 0;
+  const memberSpecs = Array.isArray(body?.members) ? body.members.slice(0, 50) : [];
+  for (const spec of memberSpecs) {
+    const memberEmail = normalizeEmail(spec?.email);
+    if (!memberEmail || !isValidEmail(memberEmail)) continue;
+    const target = await one(env, 'SELECT id, name FROM users WHERE email = ?', memberEmail);
+    if (!target || target.id === user.id) continue;
+    const role = spec?.role === 'Owner' ? 'Owner' : 'Member';
+    const inserted = await run(env, 'INSERT OR IGNORE INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)', id, target.id, role, now);
+    if (Number(inserted?.meta?.changes) > 0) addedMembers += 1;
+  }
+  let inviteToken = null;
+  if (body?.inviteEmails?.length || body?.generateInvite) {
+    inviteToken = newToken(24);
+    await run(env, 'UPDATE team_invites SET revoked_at = ? WHERE team_id = ? AND revoked_at IS NULL', now, id);
+    await run(env, 'INSERT INTO team_invites (id, team_id, token, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', newId('inv_'), id, inviteToken, user.id, now, now + 7 * 24 * 60 * 60 * 1000);
+  }
+  await audit(env, id, user, 'team.created', 'team', id, `Created ${fields.privacy} team "${name}"${firstChannel ? ` with #${firstChannel.name}` : ''}`, requestIp(request));
+  return json({ team: { id, name, description: fields.description, privacy: fields.privacy, avatarColor: fields.avatarColor, role: 'Owner', createdAt: now, memberCount: 1 + addedMembers, channels: firstChannel ? [firstChannel] : [] }, inviteUrl: inviteToken ? `${publicBase(env, request)}/join/${inviteToken}` : null }, 201);
 }
 
 async function renameTeam({ request, env, params, user }) {
   await requireTeamOwner(env, user, params.id);
+  const current = await one(env, 'SELECT * FROM teams WHERE id = ?', params.id);
+  if (!current) throw httpError(404, 'Team not found, or you are not a member.');
   const body = await readJson(request);
-  const name = cleanName(body?.name, 80);
+  const name = body?.name !== undefined ? cleanName(body.name, 80) : current.name;
   if (!name) throw httpError(400, 'Enter a team name.');
-  await run(env, 'UPDATE teams SET name = ? WHERE id = ?', name, params.id);
-  await audit(env, params.id, user, 'team.renamed', 'team', params.id, `Renamed team to "${name}"`, requestIp(request));
-  await broadcastTeam(env, params.id, { type: 'team.changed', teamId: params.id, reason: 'renamed' });
-  return json({ ok: true, name });
+  if (await teamNameTaken(env, user.id, name, params.id)) throw httpError(409, 'You already have a team with this name.');
+  const fields = cleanTeamFields(body, current);
+  await run(env, 'UPDATE teams SET name = ?, description = ?, privacy = ?, avatar_color = ? WHERE id = ?', name, fields.description, fields.privacy, fields.avatarColor, params.id);
+  await audit(env, params.id, user, 'team.updated', 'team', params.id, `Updated team "${name}"`, requestIp(request));
+  await broadcastTeam(env, params.id, { type: 'team.changed', teamId: params.id, reason: 'updated' });
+  return json({ ok: true, name, team: { id: params.id, name, description: fields.description, privacy: fields.privacy, avatarColor: fields.avatarColor } });
+}
+
+async function deleteTeam({ request, env, params, user }) {
+  await requireTeamOwner(env, user, params.id);
+  const team = await one(env, 'SELECT * FROM teams WHERE id = ?', params.id);
+  if (!team) throw httpError(404, 'Team not found, or you are not a member.');
+  const body = await readJson(request);
+  if (cleanName(body?.confirmName, 80) !== team.name) throw httpError(400, 'Type the team name exactly to delete it.');
+  await broadcastTeam(env, params.id, { type: 'team.changed', teamId: params.id, reason: 'deleted' });
+  await run(env, 'DELETE FROM teams WHERE id = ?', params.id);
+  await audit(env, null, user, 'team.deleted', 'team', params.id, `Deleted team "${team.name}"`, requestIp(request));
+  return json({ ok: true });
+}
+
+async function addTeamMember({ request, env, params, user }) {
+  await requireTeamOwner(env, user, params.id);
+  const body = await readJson(request);
+  const email = normalizeEmail(body?.email);
+  if (!isValidEmail(email)) throw httpError(400, 'Enter a valid email address.');
+  const target = await one(env, 'SELECT id, name, email FROM users WHERE email = ?', email);
+  if (!target) throw httpError(404, 'No account uses that email. Create an invite link instead.');
+  if (await teamMembership(env, params.id, target.id)) throw httpError(409, 'That person is already in this team.');
+  const role = body?.role === 'Owner' ? 'Owner' : 'Member';
+  await run(env, 'INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)', params.id, target.id, role, Date.now());
+  await audit(env, params.id, user, 'member.added', 'user', target.id, `Added ${target.name} as ${role}`, requestIp(request));
+  await broadcastTeam(env, params.id, { type: 'team.changed', teamId: params.id, reason: 'member_added' });
+  return json({ ok: true, user: { id: target.id, name: target.name, email: target.email, role } }, 201);
 }
 
 async function getTeamSettings({ request, env, params, user }) {
   const membership = await requireTeamMember(env, user, params.id);
-  const team = await one(env, 'SELECT id, name, created_by AS createdBy, created_at AS createdAt FROM teams WHERE id = ?', params.id);
+  const team = await one(env, 'SELECT id, name, description, privacy, avatar_color AS avatarColor, created_by AS createdBy, created_at AS createdAt FROM teams WHERE id = ?', params.id);
   const members = await many(env, `
     SELECT u.id, u.name, u.email, tm.role, tm.joined_at AS joinedAt
     FROM team_members tm JOIN users u ON u.id = tm.user_id
@@ -614,44 +748,55 @@ async function createChannel({ request, env, user }) {
   const teamId = String(body?.teamId || '');
   const membership = await teamMembership(env, teamId, user.id);
   if (!membership) throw httpError(404, 'Team not found, or you are not a member.');
+  if (membership.role !== 'Owner') throw httpError(403, 'Only team Owners and admins can create channels.');
   const name = cleanChannelName(body?.name);
   const description = cleanText(body?.description, 300);
   const visibility = body?.visibility === 'private' ? 'private' : 'public';
+  const postPermission = body?.postPermission === 'owners' ? 'owners' : 'everyone';
   if (!name) throw httpError(400, 'Enter a channel name.');
   if (name.length > 80) throw httpError(400, 'Channel names can have at most 80 characters.');
   if (await channelNameTaken(env, teamId, name)) throw httpError(409, 'A channel with this name already exists in the team.');
   const id = newId('chn_');
   const now = Date.now();
-  await run(env, 'INSERT INTO channels (id, team_id, name, description, visibility, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, teamId, name, description, visibility, user.id, now, now);
+  await run(env, 'INSERT INTO channels (id, team_id, name, description, visibility, post_permission, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, teamId, name, description, visibility, postPermission, user.id, now, now);
   await run(env, 'INSERT OR IGNORE INTO channel_members (channel_id, user_id, added_at) VALUES (?, ?, ?)', id, user.id, now);
-  await audit(env, teamId, user, 'channel.created', 'channel', id, `Created ${visibility} channel #${name}`, requestIp(request));
+  let createdWorkflow = null;
+  if (body?.createWorkflow) {
+    const wfId = newId('wf_');
+    const { secret, stored, hash } = await newWebhookSecret(env);
+    await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', wfId, teamId, id, 'Send webhook alerts to a channel', stored, hash, user.id, now, now);
+    createdWorkflow = { id: wfId, name: 'Send webhook alerts to a channel', url: `${publicBase(env, request)}/api/hooks/${wfId}/${encodeURIComponent(secret)}` };
+  }
+  await audit(env, teamId, user, 'channel.created', 'channel', id, `Created ${visibility} channel #${name}${createdWorkflow ? ' with webhook workflow' : ''}`, requestIp(request));
   const access = await channelAccess(env, user.id, id);
   const channel = await one(env, 'SELECT c.*, (SELECT COUNT(*) FROM channel_members cm WHERE cm.channel_id = c.id) AS member_count FROM channels c WHERE c.id = ?', id);
   await broadcastTeam(env, teamId, { type: 'channel.changed', teamId, channelId: id, action: 'created' });
-  return json({ channel: mapChannel({ ...channel, muted: 0, hidden: 0 }, { ...access, userId: user.id }) }, 201);
+  return json({ channel: mapChannel({ ...channel, muted: 0, hidden: 0, notification_level: 'all' }, { ...access, userId: user.id }), workflow: createdWorkflow }, 201);
 }
 
 async function updateChannel({ request, env, params, user }) {
   const access = await channelAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Channel not found, or you do not have access.');
-  if (!access.isManager) throw httpError(403, 'Only the channel creator or a team Owner can manage this channel.');
+  if (!access.isOwner && access.channel.created_by !== user.id) throw httpError(403, 'Only team Owners and admins can rename this channel.');
   const channel = access.channel;
   const body = await readJson(request);
   const name = body?.name !== undefined ? cleanChannelName(body.name) : channel.name;
   const description = body?.description !== undefined ? cleanText(body.description, 300) : channel.description;
+  const postPermission = body?.postPermission !== undefined ? (body.postPermission === 'owners' ? 'owners' : 'everyone') : (channel.post_permission || 'everyone');
+  const archived = body?.archived !== undefined ? (body.archived ? 1 : 0) : Number(channel.archived || 0);
   if (!name) throw httpError(400, 'Enter a channel name.');
   if (name.length > 80) throw httpError(400, 'Channel names can have at most 80 characters.');
   if (await channelNameTaken(env, channel.team_id, name, channel.id)) throw httpError(409, 'A channel with this name already exists in the team.');
-  await run(env, 'UPDATE channels SET name = ?, description = ?, updated_at = ? WHERE id = ?', name, description, Date.now(), channel.id);
+  await run(env, 'UPDATE channels SET name = ?, description = ?, post_permission = ?, archived = ?, updated_at = ? WHERE id = ?', name, description, postPermission, archived, Date.now(), channel.id);
   await audit(env, channel.team_id, user, 'channel.updated', 'channel', channel.id, `Updated channel #${name}`, requestIp(request));
   await broadcastTeam(env, channel.team_id, { type: 'channel.changed', teamId: channel.team_id, channelId: channel.id, action: 'updated' });
-  return json({ ok: true, channel: { id: channel.id, name, description } });
+  return json({ ok: true, channel: { id: channel.id, name, description, postPermission, archived: !!archived } });
 }
 
 async function deleteChannel({ request, env, params, user }) {
   const access = await channelAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Channel not found, or you do not have access.');
-  if (!access.isManager) throw httpError(403, 'Only the channel creator or a team Owner can delete this channel.');
+  if (!access.isOwner && access.channel.created_by !== user.id) throw httpError(403, 'Only team Owners and admins can delete this channel.');
   const channel = access.channel;
   const countRow = await one(env, 'SELECT COUNT(*) AS n FROM workflows WHERE channel_id = ?', channel.id);
   const workflowCount = countRow?.n || 0;
@@ -665,17 +810,19 @@ async function updateChannelPrefs({ request, env, params, user }) {
   const access = await channelAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Channel not found, or you do not have access.');
   const body = await readJson(request);
-  const current = (await one(env, 'SELECT muted, hidden FROM channel_prefs WHERE channel_id = ? AND user_id = ?', params.id, user.id)) || { muted: 0, hidden: 0 };
-  const muted = body?.muted === undefined ? current.muted : body.muted ? 1 : 0;
+  const current = (await one(env, 'SELECT muted, hidden, notification_level FROM channel_prefs WHERE channel_id = ? AND user_id = ?', params.id, user.id)) || { muted: 0, hidden: 0, notification_level: 'all' };
+  const requestedLevel = ['all', 'mentions', 'mute'].includes(body?.notificationLevel) ? body.notificationLevel : null;
+  const level = requestedLevel || (body?.muted !== undefined ? (body.muted ? 'mute' : 'all') : (current.notification_level || 'all'));
+  const muted = level === 'mute' ? 1 : 0;
   const hidden = body?.hidden === undefined ? current.hidden : body.hidden ? 1 : 0;
-  if (Number(current.muted) === Number(muted) && Number(current.hidden) === Number(hidden)) {
-    return json({ ok: true, muted: !!muted, hidden: !!hidden });
+  if (Number(current.muted) === Number(muted) && Number(current.hidden) === Number(hidden) && (current.notification_level || 'all') === level) {
+    return json({ ok: true, muted: !!muted, hidden: !!hidden, notificationLevel: level });
   }
   await run(env, `
-    INSERT INTO channel_prefs (user_id, channel_id, muted, hidden, updated_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, channel_id) DO UPDATE SET muted = excluded.muted, hidden = excluded.hidden, updated_at = excluded.updated_at
-  `, user.id, params.id, muted, hidden, Date.now());
-  return json({ ok: true, muted: !!muted, hidden: !!hidden });
+    INSERT INTO channel_prefs (user_id, channel_id, muted, hidden, notification_level, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, channel_id) DO UPDATE SET muted = excluded.muted, hidden = excluded.hidden, notification_level = excluded.notification_level, updated_at = excluded.updated_at
+  `, user.id, params.id, muted, hidden, level, Date.now());
+  return json({ ok: true, muted: !!muted, hidden: !!hidden, notificationLevel: level });
 }
 
 async function getChannelMembers({ env, params, user }) {
@@ -739,12 +886,17 @@ async function getChannelAlerts({ env, params, user, url }) {
   return json({ alerts: page.map(serializeAlertRow), hasMore }, 200, { 'Cache-Control': 'no-store' });
 }
 
-async function testAlert({ request, env, params, user }) {
+async function testAlert({ request, env, params, user, url }) {
   const access = await channelAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Channel not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can send test alerts. Webhook links are visible to Owners only.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' }, 202);
   const workflow = await one(env, 'SELECT * FROM workflows WHERE channel_id = ? AND active = 1 ORDER BY created_at ASC LIMIT 1', params.id);
   if (!workflow) throw httpError(409, 'This channel has no active workflow. Create one or turn its workflow on first.');
+  if (stage === 'workflow' || stage === 'check') {
+    return json({ ok: true, stage: 'workflow', workflowId: workflow.id, workflowName: workflow.name });
+  }
   const testPayload = buildTestPayload(workflow.name, access.channel.name);
   const result = await runWebhook(env, workflow, { raw: JSON.stringify(testPayload), source: 'test' });
   if (!result.ok) return json({ error: result.error }, result.code === 403 ? 409 : result.code);
@@ -971,11 +1123,16 @@ async function workflowHeader({ request, env, params, user }) {
   return json({ enabled: true, header: WEBHOOK_HEADER, token: header.secret });
 }
 
-async function runWorkflowNow({ env, params, user }) {
+async function runWorkflowNow({ env, params, user, url }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can run workflows.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' }, 202);
   if (!access.workflow.active) throw httpError(409, 'Turn on the workflow before running it.');
+  if (stage === 'workflow' || stage === 'check') {
+    return json({ ok: true, stage: 'workflow', workflowId: access.workflow.id, channelName: access.channel.name });
+  }
   const payload = buildTestPayload(access.workflow.name, access.channel.name);
   const result = await runWebhook(env, access.workflow, { raw: JSON.stringify(payload), source: 'run_now' });
   if (!result.ok) return json({ error: result.error }, result.code === 403 ? 409 : result.code);
@@ -983,12 +1140,15 @@ async function runWorkflowNow({ env, params, user }) {
   return json({ ok: true, alert: result.alert, runId: result.runId, incidentNumber: result.incidentNumber, message: 'Test alert sent.' }, 202);
 }
 
-async function resubmitRun({ env, params, user }) {
+async function resubmitRun({ env, params, user, url }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can resubmit runs.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' });
   const runRow = await one(env, 'SELECT * FROM runs WHERE id = ? AND workflow_id = ?', Number.parseInt(params.runId, 10) || 0, access.workflow.id);
   if (!runRow) throw httpError(404, 'Run not found for this workflow.');
+  if (stage === 'check') return json({ ok: true, stage: 'check', runId: runRow.id });
   const result = await runWebhook(env, access.workflow, { raw: runRow.payload, source: 'resubmit' });
   await broadcastTeam(env, access.workflow.team_id, { type: 'workflow.changed', teamId: access.workflow.team_id, channelId: access.workflow.channel_id, workflowId: access.workflow.id, action: 'resubmitted' });
   if (result.ok) {
@@ -1038,14 +1198,16 @@ function route(method, pattern, handler, { auth = true } = {}) {
 
 // Admin routes: session role and database role are checked on the server. Non-admins get a
 // generic 403 with no detail. Requests are rate limited per IP.
-function adminRoute(handler) {
+function adminRoute(handler, { danger = false } = {}) {
   return async (ctx) => {
     const { request, env, user } = ctx;
     if (!user || user.role !== 'admin') {
       return json({ error: 'You do not have permission to do that.' }, 403, { 'Cache-Control': 'no-store' });
     }
-    const limit = Number(env.ADMIN_RATE_LIMIT) > 0 ? Number(env.ADMIN_RATE_LIMIT) : 180;
-    const rate = await checkAuthRate(env, requestIp(request), 'admin', limit, 15 * 60 * 1000);
+    const limit = danger
+      ? (Number(env.ADMIN_DANGER_RATE_LIMIT) > 0 ? Number(env.ADMIN_DANGER_RATE_LIMIT) : 20)
+      : (Number(env.ADMIN_RATE_LIMIT) > 0 ? Number(env.ADMIN_RATE_LIMIT) : 180);
+    const rate = await checkAuthRate(env, requestIp(request), danger ? 'admin-danger' : 'admin', limit, 15 * 60 * 1000);
     if (!rate.allowed) {
       return json({ error: 'Too many admin requests. Please wait a moment and try again.' }, 429, { 'Cache-Control': 'no-store', 'Retry-After': '900' });
     }
@@ -1058,10 +1220,14 @@ function adminRoute(handler) {
 }
 route('GET', '/api/admin/overview', adminRoute(adminApi.getOverview));
 route('GET', '/api/admin/system', adminRoute(adminApi.getSystem));
+route('GET', '/api/admin/dashboard', adminRoute(adminApi.getDashboard));
 route('GET', '/api/admin/cleanup', adminRoute(adminApi.getCleanup));
 route('POST', '/api/admin/cleanup/preview', adminRoute(adminApi.previewCleanupAdmin));
 route('POST', '/api/admin/cleanup/run', adminRoute(adminApi.runCleanupAdmin));
 route('PATCH', '/api/admin/cleanup/settings', adminRoute(adminApi.updateCleanupSettingsAdmin));
+route('PATCH', '/api/admin/alerts/rules', adminRoute(adminApi.updateAlertRulesAdmin));
+route('POST', '/api/admin/alerts/evaluate', adminRoute(adminApi.evaluateAlertRulesAdmin));
+route('POST', '/api/admin/health-checks/run', adminRoute(adminApi.runHealthCheckAdmin));
 route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
   const payload = await adminApi.exportCleanupAdmin(ctx);
   return new Response(JSON.stringify(payload, null, 2), {
@@ -1073,8 +1239,14 @@ route('GET', '/api/admin/cleanup/export', adminRoute(async (ctx) => {
     },
   });
 }));
+route('GET', '/api/admin/logs', adminRoute(adminApi.getLogsAdmin));
+route('POST', '/api/admin/logs/preview', adminRoute(adminApi.previewLogsAdmin));
+route('PATCH', '/api/admin/logs/settings', adminRoute(adminApi.updateLogSettingsAdmin));
+route('POST', '/api/admin/logs/delete', adminRoute(adminApi.runLogsAdmin, { danger: true }));
 route('GET', '/api/admin/users', adminRoute(adminApi.listUsers));
 route('PATCH', '/api/admin/users/:id', adminRoute(adminApi.updateUser));
+route('DELETE', '/api/admin/users/:id', adminRoute(adminApi.deleteUser, { danger: true }));
+route('POST', '/api/admin/users/:id/reset-link', adminRoute(adminApi.createResetLink));
 route('GET', '/api/admin/workflows', adminRoute(adminApi.listWorkflows));
 route('POST', '/api/admin/workflows/:id/toggle', adminRoute(adminApi.toggleWorkflow));
 route('POST', '/api/admin/workflows/:id/regenerate', adminRoute(adminApi.regenerateWorkflow));
@@ -1099,6 +1271,8 @@ route('POST', '/api/admin/2fa/disable', adminRoute(adminApi.twoFactorDisable));
 route('POST', '/api/feedback', submitFeedback, { auth: false });
 route('POST', '/api/auth/signup', signup, { auth: false });
 route('POST', '/api/auth/login', login, { auth: false });
+route('POST', '/api/auth/forgot', forgotPassword, { auth: false });
+route('POST', '/api/auth/reset', resetPassword, { auth: false });
 route('POST', '/api/auth/logout', logout);
 route('GET', '/api/auth/me', me);
 route('GET', '/api/bootstrap', getBootstrap);
@@ -1111,6 +1285,8 @@ route('POST', '/api/invites/:token/accept', acceptInvite);
 route('POST', '/api/teams', createTeam);
 route('PATCH', '/api/teams/:id', renameTeam);
 route('GET', '/api/teams/:id/settings', getTeamSettings);
+route('DELETE', '/api/teams/:id', deleteTeam);
+route('POST', '/api/teams/:id/members', addTeamMember);
 route('POST', '/api/teams/:id/invites', createInvite);
 route('PATCH', '/api/teams/:id/members/:userId', changeMemberRole);
 route('DELETE', '/api/teams/:id/members/:userId', deleteTeamMember);
@@ -1162,6 +1338,14 @@ export async function handleApi(request, env) {
     return handleWebhook({ request, env, params });
   }
 
+  if (pathname === '/api/health/report') {
+    if (method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' });
+    let body = {};
+    try { body = await readJson(request); } catch { body = {}; }
+    const result = await reportExternalHealthCheck(env, { token: request.headers.get('x-health-token') || '', body });
+    return json(result.body, result.status, { 'Cache-Control': 'no-store' });
+  }
+
   if (pathname === '/api/health') {
     if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' });
     try {
@@ -1180,8 +1364,8 @@ export async function handleApi(request, env) {
     return null;
   }
 
-  // CSRF guard for state-changing API requests. The public feedback endpoint uses no session cookie.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback') {
+  // CSRF guard for state-changing API requests. The public feedback and health-report endpoints use no session cookie.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback' && pathname !== '/api/health/report') {
     const headerOk = request.headers.get('x-requested-with') === 'FlowTeams';
     let originOk = false;
     const origin = request.headers.get('origin');

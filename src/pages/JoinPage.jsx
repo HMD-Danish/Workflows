@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, UserPlus, Users } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { errorText, plural } from '../lib/utils.js';
 import { Avatar, Button, Logo, LogoMark, Spinner } from '../components/ui.jsx';
 import LoginPage from './LoginPage.jsx';
+import { Icon } from '../components/Icon.jsx';
 
 export default function JoinPage() {
   const { token } = useParams();
@@ -119,14 +119,14 @@ export default function JoinPage() {
       <header className="auth-top"><Logo to="/" size={32} /></header>
       <main className="join-wrap">
         <section className="join-card glass" aria-labelledby="join-title">
-          <span className="join-icon"><UserPlus size={24} aria-hidden="true" /></span>
+          <span className="join-icon"><Icon name="UserPlus" size={24} /></span>
           <p className="auth-eyebrow">Team invite</p>
           <h1 id="join-title">Join {info?.teamName}</h1>
           <p className="join-copy">
             You were invited to join this team as a Member. You will see its public channels and any private channels you are added to.
           </p>
           <div className="join-meta">
-            <span><Users size={15} aria-hidden="true" /> {plural(info?.memberCount || 0, 'member')}</span>
+            <span><Icon name="Users" size={15} /> {plural(info?.memberCount || 0, 'member')}</span>
           </div>
           <div className="join-account">
             <Avatar name={user?.name || ''} size="sm" />

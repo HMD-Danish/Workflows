@@ -197,8 +197,8 @@ async function main() {
   }
   {
     const r = await member.post('/api/channels', { teamId, name: 'member-channel', visibility: 'public' });
-    check('Member can create a channel', 'HTTP 201', `HTTP ${r.status}`, r.status === 201);
-    if (r.json?.channel?.id) await owner.delete(`/api/channels/${r.json.channel.id}`);
+    check('Member cannot create a channel', 'HTTP 403', `HTTP ${r.status}`, r.status === 403);
+    check('Member create channel error is friendly', 'Owner/admin message', `${r.json?.error}`, /Owner/i.test(r.json?.error || ''));
   }
   {
     const r = await member.post('/api/workflows', { teamId, channelId });
@@ -535,6 +535,14 @@ async function main() {
   {
     const r = await anon.get('/api/does-not-exist');
     check('Unknown API route returns JSON 404', 'HTTP 404 + JSON error', `HTTP ${r.status} ${r.json?.error}`, r.status === 404 && !!r.json?.error);
+  }
+
+  // ---------------------------------------------------------------- cleanup
+  {
+    // Remove the test team, channels, workflows, alerts and invites through the API.
+    const del = await owner.delete(`/api/teams/${teamId}`, { body: { confirmName: `Ops ${RUN_ID}` } });
+    const gone = await owner.get(`/api/teams/${teamId}/settings`);
+    check('Owner deletes the test team (cleanup)', 'delete 200, team settings then 404', `delete=${del.status} settings=${gone.status}`, (del.status === 200 || del.status === 404) && gone.status === 404);
   }
 
   // ---------------------------------------------------------------- summary

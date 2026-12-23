@@ -1,22 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { Icon } from '../components/Icon.jsx';
 
 const ThemeContext = createContext(null);
 const ToastContext = createContext(null);
 
-const THEME_PREFS = ['auto', 'light', 'dark'];
-
-function normalizeTheme(value) {
-  return THEME_PREFS.includes(value) ? value : 'auto';
-}
-
-function initialTheme() {
-  try {
-    const saved = localStorage.getItem('ft:theme');
-    if (THEME_PREFS.includes(saved)) return saved;
-  } catch { /* storage can be blocked */ }
-  return 'auto';
-}
+const THEME_KEY = 'ft:theme';
 
 function systemTheme() {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
@@ -24,37 +12,32 @@ function systemTheme() {
 }
 
 export function ThemeProvider({ children }) {
-  const [themePref, setThemePrefState] = useState(initialTheme);
-  const [system, setSystem] = useState(systemTheme);
+  const [mode, setMode] = useState(systemTheme);
 
   useEffect(() => {
+    // Theme follows the system live; remove the old saved in-app preference.
+    try { localStorage.removeItem(THEME_KEY); } catch { /* ignore storage errors */ }
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
     const query = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (event) => setSystem(event.matches ? 'dark' : 'light');
-    setSystem(query.matches ? 'dark' : 'light');
+    const onChange = (event) => setMode(event.matches ? 'dark' : 'light');
     query.addEventListener?.('change', onChange);
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
-  const mode = themePref === 'auto' ? system : themePref;
-
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
-    document.documentElement.dataset.themePreference = themePref;
     document.documentElement.style.colorScheme = mode;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', mode === 'dark' ? '#0B0F12' : '#F5F5F7');
-    try { localStorage.setItem('ft:theme', themePref); } catch { /* ignore */ }
-  }, [mode, themePref]);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    if (bg) meta.setAttribute('content', bg);
+  }, [mode]);
 
-  const setThemePref = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
-  const setMode = useCallback((next) => setThemePrefState(normalizeTheme(next)), []);
-  const toggleTheme = useCallback(() => {
-    setThemePrefState((current) => (current === 'auto' ? 'light' : current === 'light' ? 'dark' : 'auto'));
-  }, []);
-  const value = useMemo(() => ({
-    mode, themePref, setThemePref, setMode, toggleTheme,
-  }), [mode, themePref, setThemePref, setMode, toggleTheme]);
+  const value = useMemo(() => ({ mode }), [mode]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
@@ -64,7 +47,7 @@ export function useTheme() {
   return context;
 }
 
-const toastIcons = { success: CheckCircle2, error: AlertTriangle, info: Info };
+const toastIcons = { success: 'CheckCircle2', error: 'AlertTriangle', info: 'Info' };
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
@@ -100,18 +83,15 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={value}>
       {children}
       <div className="toast-stack" aria-live="polite" aria-atomic="false">
-        {toasts.map((item) => {
-          const Icon = toastIcons[item.tone] || Info;
-          return (
-            <div key={item.id} className={`toast toast-${item.tone}`} role="status">
-              <Icon size={17} aria-hidden="true" />
-              <span>{item.message}</span>
-              <button type="button" className="toast-close" onClick={() => dismiss(item.id)} aria-label="Dismiss message">
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          );
-        })}
+        {toasts.map((item) => (
+          <div key={item.id} className={`toast toast-${item.tone}`} role="status">
+            <Icon name={toastIcons[item.tone] || 'Info'} size="sm" />
+            <span>{item.message}</span>
+            <button type="button" className="toast-close" onClick={() => dismiss(item.id)} aria-label="Dismiss message" title="Dismiss message">
+              <Icon name="X" size="sm" />
+            </button>
+          </div>
+        ))}
       </div>
     </ToastContext.Provider>
   );

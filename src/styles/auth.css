@@ -14,11 +14,11 @@
   overflow-x: hidden;
   overflow-y: auto;
   color: var(--text);
-  background: linear-gradient(158deg, #f8fbfc 0%, #ebf6f8 34%, #f2effb 68%, #fcf3eb 100%);
+  background: var(--auth-gradient);
 }
 
 [data-theme="dark"] .auth-page {
-  background: linear-gradient(158deg, #071014 0%, #0a161c 34%, #111122 68%, #1a130e 100%);
+  background: var(--auth-gradient-dark);
 }
 
 .auth-blobs {
@@ -52,7 +52,7 @@
   min-height: 340px;
   max-width: 720px;
   max-height: 720px;
-  background: radial-gradient(circle at 35% 35%, #7fe5ec, #8edbe6 42%, rgba(142, 219, 230, 0) 72%);
+  background: radial-gradient(circle at 35% 35%, var(--blob-a), var(--blob-a-soft) 42%, transparent 72%);
   animation-duration: 24s;
 }
 
@@ -65,7 +65,7 @@
   min-height: 320px;
   max-width: 660px;
   max-height: 660px;
-  background: radial-gradient(circle at 45% 40%, #b9b2ff, #c2b6ff 42%, rgba(194, 182, 255, 0) 72%);
+  background: radial-gradient(circle at 45% 40%, var(--blob-b), var(--blob-b-soft) 42%, transparent 72%);
   animation-duration: 31s;
   animation-delay: -8s;
 }
@@ -79,7 +79,7 @@
   min-height: 320px;
   max-width: 680px;
   max-height: 680px;
-  background: radial-gradient(circle at 50% 45%, #ffd0b2, #ffd8c0 42%, rgba(255, 216, 192, 0) 72%);
+  background: radial-gradient(circle at 50% 45%, var(--blob-c), var(--blob-c-soft) 42%, transparent 72%);
   animation-duration: 28s;
   animation-delay: -15s;
 }
@@ -93,7 +93,7 @@
   min-height: 240px;
   max-width: 500px;
   max-height: 500px;
-  background: radial-gradient(circle at 50% 50%, #9ad9ff, #a9ddff 40%, rgba(169, 221, 255, 0) 72%);
+  background: radial-gradient(circle at 50% 50%, var(--blob-d), var(--blob-d-soft) 40%, transparent 72%);
   animation-duration: 34s;
   animation-delay: -4s;
 }
@@ -160,17 +160,17 @@
   width: 100%;
   padding: clamp(24px, 3vw, 38px);
   border-radius: 30px;
-  background: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 32px 84px rgba(25, 50, 70, 0.17), 0 3px 10px rgba(25, 50, 70, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: color-mix(in srgb, var(--white) 56%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 82%, transparent);
+  box-shadow: 0 32px 84px color-mix(in srgb, var(--black) 17%, transparent), 0 3px 10px color-mix(in srgb, var(--black) 5%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 80%, transparent);
   -webkit-backdrop-filter: blur(36px) saturate(165%);
   backdrop-filter: blur(36px) saturate(165%);
 }
 
 [data-theme="dark"] .auth-card {
-  background: rgba(19, 26, 33, 0.64);
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--black) 64%, transparent);
+  border-color: color-mix(in srgb, var(--white) 10%, transparent);
+  box-shadow: 0 34px 90px color-mix(in srgb, var(--black) 50%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 8%, transparent);
 }
 
 .auth-card-glow {
@@ -179,8 +179,8 @@
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(360px circle at 0% 0%, rgba(111, 226, 233, 0.24), transparent 64%),
-    radial-gradient(300px circle at 100% 100%, rgba(177, 164, 255, 0.2), transparent 62%);
+    radial-gradient(360px circle at 0% 0%, color-mix(in srgb, var(--blob-a) 24%, transparent), transparent 64%),
+    radial-gradient(300px circle at 100% 100%, color-mix(in srgb, var(--blob-b) 20%, transparent), transparent 62%);
 }
 
 .auth-card > :not(.auth-card-glow) {
@@ -252,12 +252,12 @@
   margin-bottom: 20px;
   padding: 4px;
   border-radius: 15px;
-  background: rgba(29, 29, 31, 0.055);
+  background: color-mix(in srgb, var(--text) 5.5%, transparent);
   border: 1px solid var(--stroke-2);
 }
 
 [data-theme="dark"] .auth-toggle {
-  background: rgba(255, 255, 255, 0.055);
+  background: color-mix(in srgb, var(--white) 5.5%, transparent);
 }
 
 .auth-toggle-thumb {
@@ -270,7 +270,7 @@
   border-radius: 11px;
   background: var(--glass-strong);
   border: 1px solid var(--stroke);
-  box-shadow: 0 6px 16px rgba(20, 45, 55, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--black) 12%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 80%, transparent);
   transition: transform 0.52s var(--spring-soft), box-shadow 0.3s ease;
 }
 
@@ -431,18 +431,18 @@
   margin: auto;
   padding: clamp(24px, 3.4vw, 34px);
   border-radius: 28px;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 32px 84px rgba(25, 50, 70, 0.17), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: color-mix(in srgb, var(--white) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 82%, transparent);
+  box-shadow: 0 32px 84px color-mix(in srgb, var(--black) 17%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 80%, transparent);
   -webkit-backdrop-filter: blur(34px) saturate(165%);
   backdrop-filter: blur(34px) saturate(165%);
   z-index: 2;
 }
 
 [data-theme="dark"] .join-card {
-  background: rgba(19, 26, 33, 0.68);
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--black) 68%, transparent);
+  border-color: color-mix(in srgb, var(--white) 10%, transparent);
+  box-shadow: 0 34px 90px color-mix(in srgb, var(--black) 50%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 8%, transparent);
 }
 
 .join-page > .join-card {
@@ -545,11 +545,11 @@
   height: 100dvh;
   overflow: hidden;
   padding: 24px;
-  background: linear-gradient(158deg, #f8fbfc 0%, #ebf6f8 34%, #f2effb 68%, #fcf3eb 100%);
+  background: var(--auth-gradient);
 }
 
 [data-theme="dark"] .app-splash {
-  background: linear-gradient(158deg, #071014 0%, #0a161c 34%, #111122 68%, #1a130e 100%);
+  background: var(--auth-gradient-dark);
 }
 
 .app-splash .auth-blobs {
@@ -655,18 +655,18 @@
 
 .auth-page {
   background:
-    radial-gradient(56% 52% at 10% 0%, rgba(0, 122, 255, 0.1), transparent 62%),
-    radial-gradient(46% 46% at 92% 8%, rgba(88, 86, 214, 0.08), transparent 64%),
-    radial-gradient(44% 46% at 84% 100%, rgba(255, 149, 0, 0.07), transparent 64%),
-    linear-gradient(165deg, #ffffff 0%, #f5f5f7 52%, #eef2f8 100%);
+    radial-gradient(56% 52% at 10% 0%, color-mix(in srgb, var(--teal) 10%, transparent), transparent 62%),
+    radial-gradient(46% 46% at 92% 8%, color-mix(in srgb, var(--blob-b) 8%, transparent), transparent 64%),
+    radial-gradient(44% 46% at 84% 100%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 64%),
+    var(--auth-sheet-gradient);
 }
 
 [data-theme="dark"] .auth-page {
   background:
-    radial-gradient(56% 52% at 10% 0%, rgba(10, 132, 255, 0.18), transparent 62%),
-    radial-gradient(46% 46% at 92% 8%, rgba(94, 92, 230, 0.1), transparent 64%),
-    radial-gradient(44% 46% at 84% 100%, rgba(255, 159, 10, 0.06), transparent 64%),
-    linear-gradient(165deg, #000000 0%, #0b0b0d 55%, #141418 100%);
+    radial-gradient(56% 52% at 10% 0%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 62%),
+    radial-gradient(46% 46% at 92% 8%, color-mix(in srgb, var(--blob-b) 10%, transparent), transparent 64%),
+    radial-gradient(44% 46% at 84% 100%, color-mix(in srgb, var(--amber) 6%, transparent), transparent 64%),
+    var(--auth-sheet-gradient-dark);
 }
 
 .auth-blob {
@@ -679,15 +679,15 @@
 }
 
 .blob-one {
-  background: radial-gradient(circle at 35% 35%, #64d2ff, #64d2ff 40%, rgba(100, 210, 255, 0) 72%);
+  background: radial-gradient(circle at 35% 35%, var(--blob-a-dark), var(--blob-a-dark) 40%, transparent 72%);
 }
 
 .blob-two {
-  background: radial-gradient(circle at 45% 40%, #7d7aff, #7d7aff 40%, rgba(125, 122, 255, 0) 72%);
+  background: radial-gradient(circle at 45% 40%, var(--blob-b-dark), var(--blob-b-dark) 40%, transparent 72%);
 }
 
 .blob-three {
-  background: radial-gradient(circle at 50% 45%, #ffb340, #ffb340 40%, rgba(255, 179, 64, 0) 72%);
+  background: radial-gradient(circle at 50% 45%, var(--amber-text), var(--amber-text) 40%, transparent 72%);
 }
 
 .blob-four {
@@ -697,30 +697,30 @@
 .auth-card,
 .join-card {
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: color-mix(in srgb, var(--white) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--white) 75%, transparent);
+  box-shadow: 0 30px 80px color-mix(in srgb, var(--black) 13%, transparent), 0 2px 8px color-mix(in srgb, var(--black) 4%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 85%, transparent);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
   backdrop-filter: blur(40px) saturate(180%);
 }
 
 [data-theme="dark"] .auth-card,
 [data-theme="dark"] .join-card {
-  background: rgba(28, 28, 30, 0.66);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
+  border-color: color-mix(in srgb, var(--white) 12%, transparent);
+  box-shadow: 0 34px 90px color-mix(in srgb, var(--black) 60%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 8%, transparent);
 }
 
 .auth-card-glow {
   background:
-    radial-gradient(380px circle at var(--mx, 0%) var(--my, 0%), rgba(255, 255, 255, 0.55), transparent 62%),
-    radial-gradient(340px circle at 0% 0%, rgba(0, 122, 255, 0.1), transparent 64%);
+    radial-gradient(380px circle at var(--mx, 0%) var(--my, 0%), color-mix(in srgb, var(--white) 55%, transparent), transparent 62%),
+    radial-gradient(340px circle at 0% 0%, color-mix(in srgb, var(--teal) 10%, transparent), transparent 64%);
 }
 
 [data-theme="dark"] .auth-card-glow {
   background:
-    radial-gradient(380px circle at var(--mx, 0%) var(--my, 0%), rgba(120, 190, 255, 0.16), transparent 62%),
-    radial-gradient(340px circle at 0% 0%, rgba(10, 132, 255, 0.12), transparent 64%);
+    radial-gradient(380px circle at var(--mx, 0%) var(--my, 0%), color-mix(in srgb, var(--blob-d) 16%, transparent), transparent 62%),
+    radial-gradient(340px circle at 0% 0%, color-mix(in srgb, var(--teal) 12%, transparent), transparent 64%);
 }
 
 .auth-eyebrow {
@@ -747,12 +747,12 @@
 .auth-toggle {
   border-radius: 999px;
   padding: 3px;
-  background: rgba(118, 118, 128, 0.12);
+  background: color-mix(in srgb, var(--text-3) 12%, transparent);
   border-color: transparent;
 }
 
 [data-theme="dark"] .auth-toggle {
-  background: rgba(120, 120, 128, 0.24);
+  background: color-mix(in srgb, var(--text-3) 24%, transparent);
 }
 
 .auth-toggle-thumb {
@@ -761,7 +761,7 @@
   left: 3px;
   width: calc(50% - 3px);
   border-radius: 999px;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--black) 14%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 75%, transparent);
   transition: transform 0.55s var(--spring), scale 0.3s var(--spring), box-shadow 0.3s ease;
 }
 
@@ -810,14 +810,14 @@
 
 .app-splash {
   background:
-    radial-gradient(56% 52% at 10% 0%, rgba(0, 122, 255, 0.1), transparent 62%),
-    linear-gradient(165deg, #ffffff 0%, #f5f5f7 60%, #eef2f8 100%);
+    radial-gradient(56% 52% at 10% 0%, color-mix(in srgb, var(--teal) 10%, transparent), transparent 62%),
+    var(--auth-sheet-gradient);
 }
 
 [data-theme="dark"] .app-splash {
   background:
-    radial-gradient(56% 52% at 10% 0%, rgba(10, 132, 255, 0.18), transparent 62%),
-    linear-gradient(165deg, #000000 0%, #0b0b0d 60%, #141418 100%);
+    radial-gradient(56% 52% at 10% 0%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 62%),
+    var(--auth-sheet-gradient-dark);
 }
 
 .app-splash-name {
@@ -842,3 +842,22 @@
   }
 
 }
+
+/* Forgot password + reset page */
+.forgot-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+.forgot-link { font-size: 0.84rem; color: var(--accent); min-height: 44px; padding: 0 4px; }
+.hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.forgot-sent, .team-success { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 8px 0 4px; }
+.forgot-check, .reset-success-check { width: 58px; height: 58px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--white); background: var(--green); box-shadow: 0 8px 24px color-mix(in srgb, var(--green) 35%, transparent); animation: ret-check-pop 0.55s cubic-bezier(0.22, 1.7, 0.36, 1) both; }
+.reset-card { max-width: 460px; }
+.reset-page { min-height: 100dvh; }
+.reset-success { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.reset-signin { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; text-decoration: none; width: 100%; margin-top: 8px; }
+.strength-meter { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.78rem; color: var(--text-2); }
+.strength-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: 1; max-width: 180px; }
+.strength-bars i { height: 5px; border-radius: 999px; background: var(--glass-line); transition: background 0.25s ease; }
+.strength-meter.is-weak .strength-bars i.is-on { background: var(--red); }
+.strength-meter.is-fair .strength-bars i.is-on { background: var(--amber); }
+.strength-meter.is-strong .strength-bars i.is-on { background: var(--green); }
+.team-success-link, .admin-reset-link { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+@media (prefers-reduced-motion: reduce) { .forgot-check, .reset-success-check { animation: none; } }

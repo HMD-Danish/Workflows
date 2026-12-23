@@ -1,9 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Bell, BellOff, BellRing, Code2, CornerDownRight, EyeOff, Hash, Link2, Lock,
-  MoreHorizontal, Send, Settings2, SmilePlus, Workflow as WorkflowIcon, X,
-} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
@@ -11,8 +7,10 @@ import { useToast } from '../lib/context.jsx';
 import {
   copyText, cx, errorText, prefersReducedMotion,
 } from '../lib/utils.js';
-import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Spinner } from '../components/ui.jsx';
+import { Icon } from '../components/Icon.jsx';
+import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
 import AlertCard from '../components/AlertCard.jsx';
+import StepFlowPanel from '../components/StepFlow.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
 
@@ -67,7 +65,7 @@ function AlertRow({ alert, isNew, onSubmit }) {
         <Avatar name={alert.workflowName} size="sm" />
       </div>
       <div className="alert-content">
-        <AlertCard alert={alert} onSubmit={onSubmit} />
+        <AlertCard alert={alert} onSubmit={onSubmit} isNew={isNew} />
 
         <div className="alert-actions">
           <button
@@ -77,7 +75,7 @@ function AlertRow({ alert, isNew, onSubmit }) {
             title="Add a thumbs up reaction"
             onClick={toggleReaction}
           >
-            <SmilePlus size={14} aria-hidden="true" />
+            <Icon name="SmilePlus" size={14} />
             <span>React</span>
           </button>
           {reacted && <span className="reaction-chip" role="status">👍 1</span>}
@@ -88,7 +86,7 @@ function AlertRow({ alert, isNew, onSubmit }) {
             title="Reply to this alert"
             onClick={() => setReplyOpen((value) => !value)}
           >
-            <CornerDownRight size={14} aria-hidden="true" />
+            <Icon name="CornerDownRight" size={14} />
             <span>Reply</span>
           </button>
         </div>
@@ -104,7 +102,7 @@ function AlertRow({ alert, isNew, onSubmit }) {
               aria-label="Reply text"
               maxLength={280}
               autoFocus
-            />
+           />
             <Button type="submit" variant="primary" size="sm" disabled={!draft.trim()}>Send</Button>
           </form>
         )}
@@ -144,8 +142,8 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const [manageOrigin, setManageOrigin] = useState(null);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [snippetsOrigin, setSnippetsOrigin] = useState(null);
-  const [sendingTest, setSendingTest] = useState(false);
-  const [testRun, setTestRun] = useState(null);
+  const [testFlow, setTestFlow] = useState(null);
+  const testFlowSeq = useRef(0);
 
   const scrollRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -181,7 +179,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     alertsRef.current = [];
     setNewIds(new Set());
     setNewPill(0);
-    setTestRun(null);
+    setTestFlow(null);
     animBudgetRef.current = { start: 0, count: 0 };
     setError('');
     setLoading(true);
@@ -433,6 +431,24 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     const ok = await updatePrefs({ hidden: true }, 'Channel hidden. Find it under Hidden channels in the sidebar.');
     if (ok) navigate('/app/alerts', { replace: true });
   };
+  const archiveChannel = async () => {
+    try {
+      await api(`/channels/${channelId}`, { method: 'PATCH', body: { archived: !channel.archived } });
+      await refreshBoot({ silent: true });
+      toast(channel.archived ? 'Channel unarchived.' : 'Channel archived.', 'success');
+    } catch (failure) { toast(errorText(failure, 'Could not archive this channel.'), 'error'); }
+  };
+
+  const deleteChannel = async () => {
+    if (!window.confirm(`Delete #${channel.name} and its workflows and alerts? This cannot be undone.`)) return;
+    try {
+      await api(`/channels/${channelId}`, { method: 'DELETE' });
+      await refreshBoot({ silent: true });
+      toast(`#${channel.name} deleted.`, 'success');
+      navigate('/app/alerts', { replace: true });
+    } catch (failure) { toast(errorText(failure, 'Could not delete this channel.'), 'error'); }
+  };
+
 
   const openHub = (event) => {
     setHubOrigin(event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
@@ -449,29 +465,55 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     if (workflow.channelId !== channelId) navigate(`/app/channels/${workflow.channelId}`);
   };
 
-  const handleSendTest = async () => {
-    if (sendingTest) return;
-    if (!activeWorkflow) {
-      toast('This channel has no active workflow. Set one up or turn it on first.', 'info');
-      setHubOpen(true);
-      setSnippetsOpen(false);
-      return;
-    }
-    setSendingTest(true);
-    setTestRun({ phase: 'running', alert: false, error: '' });
-    try {
-      const result = await api(`/channels/${channelId}/test-alert`, { method: 'POST' });
-      if (result.alert) receiveAlert(result.alert);
-      setTestRun({ phase: 'ok', alert: Boolean(result.alert), error: '' });
-      toast('Test alert sent to the channel.', 'success');
-    } catch (failure) {
-      const message = errorText(failure, 'Could not send the test alert.');
-      setTestRun({ phase: 'error', alert: false, error: message });
-      toast(message, 'error');
-    } finally {
-      setSendingTest(false);
-    }
+  const handleSendTest = (event) => {
+    const triggerEl = event?.currentTarget || null;
+    const base = `/channels/${encodeURIComponent(channelId)}/test-alert`;
+    const id = ++testFlowSeq.current;
+    setTestFlow({
+      id,
+      triggerEl,
+      steps: [
+        {
+          key: 'request',
+          label: 'Test request sent',
+          run: (signal) => api(`${base}?stage=request`, { method: 'POST', signal }),
+        },
+        {
+          key: 'workflow',
+          label: 'Active workflow checked',
+          run: (signal) => api(`${base}?stage=workflow`, { method: 'POST', signal }),
+        },
+        {
+          key: 'alert',
+          label: `Alert posted to #${channel.name}`,
+          run: async (signal) => {
+            const result = await api(`${base}?stage=deliver`, { method: 'POST', signal });
+            if (!result?.alert) throw new Error('The API returned no alert.');
+            receiveAlert(result.alert);
+            toast('Test alert sent to the channel.', 'success');
+            return result;
+          },
+        },
+      ],
+    });
   };
+
+  const closeTestFlow = (flowId) => {
+    setTestFlow((current) => (current?.id === flowId ? null : current));
+  };
+
+  const testPanel = testFlow ? (
+    <StepFlowPanel
+      key={testFlow.id}
+      title="Send test alert"
+      subtitle="Live results from the test request."
+      steps={testFlow.steps}
+      triggerEl={testFlow.triggerEl}
+      className={snippetsOpen ? 'test-run-report' : 'channel-test-report'}
+      closeLabel="Close test results"
+      onClose={() => closeTestFlow(testFlow.id)}
+    />
+  ) : null;
 
   const handleSubmitCard = useCallback(async (alertId, payload) => {
     try {
@@ -495,7 +537,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       <header className="channel-header glass">
         <div className="channel-head-main">
           <span className={cx('channel-head-icon', channel.visibility === 'private' && 'is-private')}>
-            {channel.visibility === 'private' ? <Lock size={19} aria-hidden="true" /> : <Hash size={20} aria-hidden="true" />}
+            {channel.visibility === 'private' ? <Icon name="Lock" size={19} /> : <Icon name="Hash" size={20} />}
           </span>
           <div className="channel-head-text">
             <div className="channel-title-row">
@@ -503,7 +545,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
               <span className={cx('channel-vis', channel.visibility === 'private' ? 'is-private' : 'is-public')}>
                 {channel.visibility === 'private' ? 'Private' : 'Public'}
               </span>
-              {channel.muted && <span className="channel-muted"><BellOff size={13} aria-hidden="true" /> Muted</span>}
+              {channel.muted && <span className="channel-muted"><Icon name="BellOff" size={13} /> Muted</span>}
             </div>
             <p className="channel-desc">
               {channel.description || (channel.visibility === 'private'
@@ -514,16 +556,17 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         </div>
 
         <div className="channel-actions">
+          <Button variant="secondary" icon='Workflow' onClick={(event) => openHub(event)}>Workflows</Button>
           {isOwner && (
             <>
               <Button
                 variant="secondary"
-                icon={Code2}
-                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setTestRun(null); setSnippetsOpen(true); }}
+                icon='Code2'
+                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setTestFlow(null); setSnippetsOpen(true); }}
               >
                 Snippets
               </Button>
-              <Button variant="primary" icon={Send} loading={sendingTest} onClick={handleSendTest}>
+              <Button variant="primary" icon='Send' onClick={handleSendTest}>
                 Send test alert
               </Button>
             </>
@@ -535,43 +578,12 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
             aria-expanded={menuOpen}
             onClick={(event) => { setMenuAnchor(event.currentTarget); setMenuOpen((value) => !value); }}
           >
-            <MoreHorizontal size={20} />
+            <Icon name="MoreHorizontal" size={20} />
           </IconButton>
         </div>
       </header>
 
-      {testRun && !snippetsOpen && (() => {
-        const running = testRun.phase === 'running';
-        const ok = testRun.phase === 'ok';
-        const steps = [
-          { key: 'request', label: 'Test request sent', state: running ? 'run' : 'ok' },
-          {
-            key: 'workflow',
-            label: 'Active workflow checked',
-            state: running ? 'wait' : ok ? 'ok' : 'fail',
-            detail: testRun.error || '',
-          },
-          {
-            key: 'alert',
-            label: `Alert posted to #${channel.name}`,
-            state: running ? 'wait' : ok && testRun.alert ? 'ok' : 'wait',
-          },
-        ];
-        return (
-          <section className="run-report channel-test-report glass" role="status" aria-live="polite">
-            <div className="run-report-head">
-              <div>
-                <p className="run-report-title">Send test alert</p>
-                <p className="run-report-sub">Live results from the test request.</p>
-              </div>
-              <IconButton label="Close test results" className="run-report-close" onClick={() => setTestRun(null)}>
-                <X size={16} />
-              </IconButton>
-            </div>
-            <RunSteps label="Test alert steps" steps={steps} />
-          </section>
-        );
-      })()}
+      {testFlow && !snippetsOpen && testPanel}
 
       <div className="feed-wrap">
         <div className="feed-scroll" ref={scrollRef} onScroll={onScroll} data-testid="alert-feed">
@@ -609,18 +621,21 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
                 </p>
                 <div className="feed-state-actions">
                   {isOwner && activeWorkflow && (
-                    <Button variant="primary" icon={Send} loading={sendingTest} onClick={handleSendTest}>Send test alert</Button>
+                    <Button variant="primary" icon='Send' onClick={handleSendTest}>Send test alert</Button>
                   )}
                   {isOwner && (
-                    <Button variant={activeWorkflow ? 'secondary' : 'primary'} icon={WorkflowIcon} onClick={(event) => openHub(event)}>
+                    <Button variant={activeWorkflow ? 'secondary' : 'primary'} icon='Workflow' onClick={(event) => openHub(event)}>
                       {activeWorkflow ? 'Manage workflows' : 'Set up a workflow'}
                     </Button>
                   )}
                   {!isOwner && (
-                    <Button variant="secondary" icon={Bell} onClick={() => openHub()}>View workflows</Button>
+                    <Button variant="secondary" icon='Bell' onClick={() => openHub()}>View workflows</Button>
                   )}
                 </div>
               </div>
+            )}
+            {!loading && !error && alerts.length > 0 && !hasMore && (
+              <div className="feed-start">Beginning of #{channel.name}</div>
             )}
             {!loading && !error && alerts.map((alert) => (
               <AlertRow
@@ -628,18 +643,15 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
                 alert={alert}
                 isNew={newIds.has(alert.id)}
                 onSubmit={(payload) => handleSubmitCard(alert.id, payload)}
-              />
+             />
             ))}
-            {!loading && !error && alerts.length > 0 && !hasMore && (
-              <div className="feed-start">Beginning of #{channel.name}</div>
-            )}
             <div className="feed-bottom-spacer" aria-hidden="true" />
           </div>
         </div>
 
         {newPill > 0 && (
           <button type="button" className="new-alerts-pill glass" onClick={() => scrollToLatest('smooth')}>
-            <BellRing size={15} aria-hidden="true" />
+            <Icon name="BellRing" size={15} />
             <span>New alerts</span>
             <span className="new-pill-count">{newPill}</span>
           </button>
@@ -649,18 +661,22 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
       <PopMenu open={menuOpen} anchorEl={menuAnchor} onClose={closeMenu} width={236} label="Channel menu">
         {({ close }) => (
           <>
-            <MenuItem icon={WorkflowIcon} onClick={() => { close(); setHubOpen(true); }}>Workflows</MenuItem>
-            <MenuItem icon={Settings2} onClick={(event) => { close(); setManageOrigin({ x: event.clientX, y: event.clientY }); setManageOpen(true); }}>Manage channel</MenuItem>
-            <MenuItem icon={Link2} onClick={() => { close(); copyChannelLink(); }}>Copy link</MenuItem>
+            <MenuItem icon='Workflow' onClick={() => { close(); setHubOpen(true); }}>Workflows</MenuItem>
+            <MenuItem icon='Settings2' onClick={(event) => { close(); setManageOrigin({ x: event.clientX, y: event.clientY }); setManageOpen(true); }}>Manage channel</MenuItem>
+            <MenuItem icon='Link2' onClick={() => { close(); copyChannelLink(); }}>Copy link</MenuItem>
             <div className="menu-sep" role="separator" />
+            <MenuItem icon='Bell' disabled={prefsBusy} onClick={() => { close(); updatePrefs({ notificationLevel: 'all' }, 'Notifications set to All.'); }}>Notifications: All</MenuItem>
+            <MenuItem icon='BellRing' disabled={prefsBusy} onClick={() => { close(); updatePrefs({ notificationLevel: 'mentions' }, 'Notifications set to Mentions.'); }}>Notifications: Mentions</MenuItem>
             <MenuItem
-              icon={channel.muted ? BellRing : BellOff}
+              icon={channel.muted ? 'BellRing' : 'BellOff'}
               disabled={prefsBusy}
-              onClick={() => { close(); updatePrefs({ muted: !channel.muted }, channel.muted ? 'Channel unmuted.' : 'Channel muted. New alerts will not mark it unread.'); }}
+              onClick={() => { close(); updatePrefs({ notificationLevel: channel.muted ? 'all' : 'mute' }, channel.muted ? 'Channel unmuted.' : 'Channel muted. New alerts will not mark it unread.'); }}
             >
               {channel.muted ? 'Unmute' : 'Mute'}
             </MenuItem>
-            <MenuItem icon={EyeOff} disabled={prefsBusy} onClick={() => { close(); hideChannel(); }}>Hide</MenuItem>
+            <MenuItem icon='EyeOff' disabled={prefsBusy} onClick={() => { close(); hideChannel(); }}>Hide</MenuItem>
+            <MenuItem icon="Archive" onClick={() => { close(); archiveChannel(); }}>{channel.archived ? 'Unarchive' : 'Archive'}</MenuItem>
+            {channel.isManager && <MenuItem icon='Trash2' danger onClick={() => { close(); deleteChannel(); }}>Delete channel</MenuItem>}
           </>
         )}
       </PopMenu>
@@ -674,7 +690,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         onNavigateWorkflows={gotoWorkflowsHome}
         onOpenChannel={handleOpenChannelFromWorkflow}
         origin={hubOrigin}
-      />
+     />
 
       <ManageChannelDialog
         open={manageOpen}
@@ -683,20 +699,19 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         onChanged={() => { loadWorkflows(); }}
         onDeleted={handleChannelDeleted}
         origin={manageOrigin}
-      />
+     />
 
       <SnippetsDialog
         open={snippetsOpen}
-        onClose={() => setSnippetsOpen(false)}
+        onClose={() => { setSnippetsOpen(false); setTestFlow(null); }}
         channel={channel}
         workflows={workflows}
         workflowsLoading={workflowsLoading}
         onSendTest={handleSendTest}
-        sendingTest={sendingTest}
-        testRun={testRun}
-        onOpenWorkflows={() => { setSnippetsOpen(false); setHubOpen(true); }}
+        testPanel={snippetsOpen ? testPanel : null}
+        onOpenWorkflows={() => { setSnippetsOpen(false); setTestFlow(null); setHubOpen(true); }}
         origin={snippetsOrigin}
-      />
+     />
     </section>
   );
 }

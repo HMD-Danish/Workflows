@@ -36,6 +36,8 @@ const INDEXED_COLUMNS = {
   cleanup_exports: [],
   notification_log: [],
   password_reset_tokens: [],
+  metric_summaries: [],
+  health_checks: [],
 };
 
 function limit() {

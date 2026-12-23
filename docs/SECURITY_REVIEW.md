@@ -141,3 +141,17 @@ Suite checks now include: generic duplicate sign-up error, weak password rejecti
 5. Review CSP (`script-src 'self'`, `img-src 'self'`), card sanitiser in `src/components/AdaptiveCardView.jsx`, and server/client card filters.
 6. Confirm the legacy host has been redirected or removed (F1).
 7. Enable GitHub secret scanning, push protection, Dependabot alerts and branch protection (F22).
+
+## 8. v1.0.0 release addendum (23 December 2026)
+
+**Scope:** release commit `2aaa2c6`, deployed to production `workflows.freebuff.site` as `assets/index-NBSeQpes.js` / Worker 326.9 kb.
+
+**Retested and passed:** production headers show CSP `img-src 'self' https:` with `script-src 'self'` unchanged; production API 80/80 and phase 3/4 27/27; browser checks confirmed HTML in TextBlock is escaped (`window.__xss` undefined), `javascript:` and `data:` links/images are removed, only HTTPS images load, malformed cards fail safely, and staged routes keep auth/CSRF.
+
+**Open items:**
+
+- **Production backup:** no direct D1 export was possible in the release workspace. Take one via Cloudflare D1 dashboard before the next schema change; this release's migrations are additive only.
+- **Fresh admin verification:** admin pages and new-account/feedback alert arrival were not re-tested live because no production admin session is available. Local admin 65/65 and feedback 23/23 passed; production admin routes returned expected 401/403 without a session.
+- **Legacy host:** `workflow.freebuff.site` still serves an old build without the current CSP/card fixes. Retire or redirect it.
+- **Repository settings:** description, topics and social preview image were not set from this workspace (no GitHub settings API/token). Set them manually; the social preview asset is `docs/brand/github-social-preview.png`.
+- **Test data:** a demo account and test-suite accounts remain on production because the API has no account self-delete and no admin credentials are available. Delete them from Admin → Users. The demo team and its data were deleted (404 confirmed).

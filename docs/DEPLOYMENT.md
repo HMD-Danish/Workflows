@@ -12,13 +12,14 @@ FlowTeams runs as a single service: one Cloudflare Worker serves the API and the
 | Production environment ID | `2bf176b3-81c5-4fe5-8034-db3659a75c89` |
 | Preview environment ID | `0141c6ed-ce1e-4cf7-950e-c51bf189cfd7` |
 | Deploy manifest | `sites.manifest.json` |
-| Live URL given for the project | https://workflow.freebuff.site/ |
-| Freebuff Sites production URL (from `site.json`) | https://workflows.freebuff.site/ |
+| Live URL (current release) | https://workflows.freebuff.site/ |
+| Legacy host (older build, see Known issue) | https://workflow.freebuff.site/ |
 | Preview URL | https://workflows-sl8yp6-preview.freebuff.site/ |
 | Worker entry | `worker-dist/worker.js` (bundled from `worker/index.js`) |
 | Static files | `dist/` (Vite build) |
 | Database | D1 binding `DB`, schema created on the first API request |
 | Live updates | Freebuff Sites realtime rooms, binding `REALTIME`, enabled by `"realtime": true` in the manifest |
+| Last production deployment | `2026-12-23T20:46:14Z` — release `v1.0.0`, commit `2aaa2c6`, bundle `assets/index-NBSeQpes.js` / `assets/index-D5pgodxU.css`, Worker `worker-dist/worker.js` (326.9 kb), `/api/health` `{"status":"ok","db":"ok"}` |
 
 The manifest (`sites.manifest.json`) sets `"spa": true`, `"realtime": true`, `assetsDirectory: "dist"` and one ES module `worker.js` pointing to `worker-dist/worker.js`.
 
@@ -54,6 +55,8 @@ Bindings come from the platform and the manifest:
 - `REALTIME`: Freebuff Sites realtime helper
 - `ASSETS`: static assets from `dist/`
 
+The Worker counts each workflow's webhook rate in the D1 table `webhook_rate` (one upsert per valid webhook request) and failed sign-ins in the D1 table `auth_rate` (one upsert per failed sign-in, cleared on a successful sign-in) so both limits are shared across isolates; the Node server keeps the same counters in memory.
+
 Optional Worker environment variables: `WEBHOOK_RATE_LIMIT` (default 120), `ALERT_RETENTION_DAYS` (default 30), `APP_SECRET` (keys AES-256-GCM encryption of stored webhook secrets; recommended), `APP_ORIGIN` (fixed origin for realtime tickets), `APP_VERSION` (shown in `/api/health`). No secret keys are stored in the repository or in the manifest. Deploy credentials are held outside the repository (project secrets in the hosting tool).
 
 Node server variables: `APP_SECRET`, `ALERT_RETENTION_DAYS`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT` and `TRUST_PROXY`. `TRUST_PROXY` is the number of trusted reverse-proxy hops (default `1`); set `TRUST_PROXY=0` when the Node server is exposed directly to clients so nobody can spoof `X-Forwarded-For` for rate limits or lockouts. See `.env.example`.
@@ -69,6 +72,22 @@ On 20 December 2026:
 Both hosts answer, but they are separate deployments on different builds. Until they are aligned, redeploying the Freebuff Sites production environment updates `workflows.freebuff.site`, not `workflow.freebuff.site`.
 
 **Security note (20 December 2026):** after the hardening deploy, `workflows.freebuff.site` sends CSP (`img-src 'self'`, `frame-ancestors 'none'`, no inline script), HSTS, CORP/COOP, Referrer-Policy, Permissions-Policy and `X-Frame-Options: DENY`, and runs the hardened API. The legacy `workflow.freebuff.site` still serves an older bundle without those headers. Redirect or retire that host; see finding F1 in [docs/SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+
+## Release v1.0.0 (23 December 2026)
+
+- **Git:** working branch `freebuff/fa7aa35e94c45384fd3f277c`, PR #2 into `main`, annotated tag `v1.0.0` on release commit `2aaa2c6` (documentation commit follows on the branch).
+- **Build:** `npm run build:sites` → `dist/assets/index-NBSeQpes.js`, `dist/assets/index-D5pgodxU.css`, `worker-dist/worker.js` 326.9 kb.
+- **Preview deploy:** succeeded `2026-12-23T20:45:45Z` (`release-v100-preview-20261223-a1`); health ok, bundle confirmed, CSP `img-src 'self' https:`.
+- **Production deploy:** succeeded `2026-12-23T20:46:14Z` (`release-v100-prod-20261223-a1`); health ok, bundle confirmed, CSP `img-src 'self' https:`.
+- **Migrations:** no new destructive or table-rewriting migrations in this release. Both Node and Worker schemas use idempotent `CREATE TABLE IF NOT EXISTS` and guarded additive column checks; existing webhook IDs/secrets and data remain valid. Verify with `PRAGMA table_info` on Node or schema marker on Worker.
+- **Secrets in production (names only, verified through Sites inspect):** `FEEDBACK_WEBHOOK_URL` and `ADMIN_PROMOTE_TOKEN`; bindings `DB` and `REALTIME`; `ADMIN_PROMOTE_TOKEN` is an admin bootstrap token. No Slack, Splunk On-Call, ntfy, `RESEND_API_KEY`, `HEALTH_REPORT_TOKEN`, `ALERT_WEBHOOK_URLS` or `APP_SECRET` variables are set in production at this release. Splunk On-Call and Slack/ntfy-style destinations work through FlowTeams webhook URLs created in the app; monitoring destinations are optional env variables documented in [MONITORING.md](MONITORING.md).
+- **Backup before deploy:** a direct production D1 export (users, teams, channels, workflows, alerts, feedback) could **not** be completed in this workspace because there is no Cloudflare/D1 API token, Wrangler login or production admin session. The previous deployment (`assets/index-Dw3lzcTf.js`, deployed `2026-12-23T19:38:46Z`) is retained by the platform for code rollback. For a data backup, use the Sites/Cloudflare D1 dashboard export or an admin session export before the next schema change.
+
+### Rollback for v1.0.0
+
+1. In the Sites panel, republish the previous successful production deployment from `2026-12-23T19:38:46Z` (bundle `index-Dw3lzcTf.js`) or revert commit `2aaa2c6` and any docs commit, rebuild with `npm run build:sites`, and deploy again to production.
+2. No data restore is normally needed: this release only adds staged query handling, `checkFeedback`, CSP `img-src https:`, and frontend rendering changes; stored alert payloads/cards and webhook secrets are unchanged. Existing alert rows created by the new card format remain valid fallbacks if the old UI is restored.
+3. If a D1 data issue is found, restore from the platform's D1 backup/export taken before any manual data change. Re-run `GET /api/health`, the production `tests/live-test.mjs` suite, and the Splunk card check after rollback.
 
 ## How to redeploy
 
@@ -90,14 +109,14 @@ After a deploy, check:
 
 1. `GET https://<host>/api/health` returns `200` with `"status":"ok"` and `"db":"ok"`.
 2. The served HTML references the new bundle file name in `dist/index.html`.
-3. Run the live API suite: `node tests/live-test.mjs https://<host>` (70 checks).
+3. Run the live API suite: `node tests/live-test.mjs https://<host>` (80 checks) and `node tests/phase34-live.mjs https://<host>` (27 checks).
 4. Open the channel feed and send a webhook alert. Confirm it appears without a reload.
 
 Never deploy by uploading `.env`, `data/`, `*.db`, logs or `node_modules/`. The deploy manifest lists only `worker-dist/worker.js` and `dist/`.
 
 ### Rollback
 
-The platform keeps earlier deployments of the environment. Republish the previous successful deployment, or revert the code change, rebuild with `npm run build:sites` and publish again. Database schema changes are additive (`CREATE TABLE IF NOT EXISTS`), so an older Worker can run against the same D1 database unless data shape changed.
+The platform keeps earlier deployments of the environment. Republish the previous successful deployment, or revert the code change, rebuild with `npm run build:sites` and publish again. Database schema changes are additive (`CREATE TABLE IF NOT EXISTS`) and guarded, so an older Worker can run against the same D1 database unless data shape changed. Before any future destructive migration, export D1/users/teams/channels/workflows/alerts/feedback to a private location outside the repository.
 
 ### Node server (local and Render)
 

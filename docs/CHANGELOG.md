@@ -1,6 +1,48 @@
 # Changelog
 
-All changes to FlowTeams, in order. Dates are 19–21 December 2026.
+All changes to FlowTeams, in order. Dates are 19–23 December 2026.
+
+## v1.0.0 — release (23 December 2026)
+
+Release commit `2aaa2c6` plus documentation commit; tag `v1.0.0`. Production bundle `assets/index-NBSeQpes.js` / `assets/index-D5pgodxU.css`; Worker `worker-dist/worker.js` 326.9 kb. Deployed to https://workflows.freebuff.site/ after preview verification.
+
+### Alert format and Adaptive Card fidelity
+
+- Rewrote `AlertCard` to show only the sender line (`<workflow name> via Workflows`), friendly local time with full UTC on hover, optional `New` pill for unseen arrivals, one bordered `.alert-card` (light grey light mode, elevated dark surface, 14 px radius, 16 px padding, max 640 px), then React and Reply. Removed app-added Source, Incident Number, Message, Sent At, ID/copy chips, footer, status badge and coloured edge from Adaptive Card posts.
+- Fixed the dropped `State` line and all other dropped/reordered TextBlocks: no title dedupe, no empty-value hiding, no text merging. The Splunk On-Call payload version 1.0 keeps all five TextBlocks in order, including empty `Override User:`.
+- Kept the official `adaptivecards` renderer; registered Table; removed old compact `!important` rules from `cards.css` and `app.css` that forced 13 px text and hid fact values. Splunk payload now renders 20 px / 700 for Large and 16 px / 700 for Medium, with 3 px Small spacing from the payload.
+- Added faithful FactSet, ColumnSet, Container, Image (HTTPS only), Table, inputs, Markdown and Actions. Fixed `Action.OpenUrl` handling through `onExecuteAction`; ShowCard, ToggleVisibility and Submit verified. HTTPS images are allowed by CSP `img-src 'self' https:` in Node and Worker; non-HTTPS images and unsafe links are removed. All text is escaped, raw HTML is not injected, and malformed/oversized cards show a safe fallback.
+- Plain `{"text":...}`, MessageCard and generic JSON remain fallbacks in the same card container. Payload/card storage is unchanged for Run history and Resubmit; raw payload is shown only in Run history.
+- Updated `server/cards.js` and `worker/cards.js` identically: text preservation, placeholder cleanup, safe Markdown links, HTTPS image checks, node/depth limits and empty fact values.
+
+### Shared step-by-step flow
+
+- Added `src/components/StepFlow.jsx`: one shared `StepFlowPanel` that runs backend stages sequentially with per-stage timeouts and AbortController cleanup. Only the current step spins; ticks happen only on true success; connecting lines fill as the next step starts; later steps stay grey; after the last tick the panel holds about 1.2 s (pauses on pointer movement or keyboard focus inside), drains the bottom line only during the hold, then shrinks/fades toward its trigger. Failure stays open with a red step, short message and Retry, and closes only by X or Esc. Returns focus, uses `aria-live`, and reduces to a simple fade under reduced motion. Timers and requests are cleaned on close, page change and unmount.
+- Applied to Send test alert, Run now, Resubmit, Retry delivery, creating/editing a workflow and sending feedback. Added staged backend support (`?stage=request|workflow|check|deliver`) to existing Node and Worker routes without changing default behavior; feedback uses `POST /api/feedback?stage=check` for validation before the full POST. Added `checkFeedback` in Node and Worker.
+- Added a `Retry delivery` button for failed runs in run history alongside `Resubmit`; both use the shared resubmit flow.
+- Fixed panels that stayed open after finishing: stage handling now follows real API results, workflow creation/feedback panels no longer start paused just because the pointer rests where the form was (hover pause starts on pointer movement), and failed workflow/feedback panels return focus to Save/Send after closing. Added `workflowName` to the Run now panel title.
+
+### Earlier work included in this release
+
+- Admin: user deletion with password re-authentication, last-admin/sole-owner protections and audit rows; log cleanup preview, kill switch, retention settings and cleanup export; admin users, audit log, security feed and system dashboard screenshots from the previous phase.
+- Profile menu and side menu: mobile drawer, Give feedback, Connect on LinkedIn, About me, Sign out; focus return; mobile and dark screenshots.
+- Accounts and teams: forgot password, reset tokens, teams/channels flows, archive/hide/mute, invites, private channels, role checks.
+- Monitoring: live system dashboard, alert rules, grouped incidents, recovery alerts, outside-in health checks, hourly summaries, sparklines and database metrics.
+- Design system: Lucide-only icon map, Apple semantic tokens, system light/dark, reduced motion, glass motion and SQLite/D1 write-budget reductions.
+
+### Release verification and cleanup
+
+- `npm run build:sites` passed (client `index-NBSeQpes.js`, Worker 326.9 kb). Local tests: `live-test.mjs` 80/80, `admin-test.mjs` 65/65, `feedback-test.mjs` 23/23. Production tests: `live-test.mjs` 80/80, `phase34-live.mjs` 27/27.
+- Live browser smoke tests on production: sign-in, Splunk On-Call five-line card (20 px/700 and 16 px/700, empty Override User, no app fields), long value, FactSet, ColumnSet, Action card, plain text, MessageCard, malformed card, XSS escaping, HTTPS image, desktop/mobile light/dark, workflow setup/details with masked URL, Send test alert auto-close (steps ~8.6 s real API time, panel closed ~1.5 s after complete), Run now, profile menu, side menu, feedback sheet. Demo team/channel/workflow/alerts deleted through the API (404 confirmed).
+- Production data backup: direct D1 export was not possible in this workspace because no Cloudflare/D1 API credentials or production admin session exist. Schema changes in this release are additive (`CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE`); no destructive migration was added. Previous production deployment remains available for rollback (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- Fresh live screenshots added under `docs/screenshots/live-*.png`; demo e-mails, webhook URLs and signatures redacted. Production admin pages and new-account alerts were not re-tested live because no production admin credentials are available.
+
+## Phase 5 — admin user deletion, log cleanup and profile menu (23 December 2026, commit `1663ef1`)
+
+- Added admin user deletion with password re-authentication, self-delete block, last-admin and sole-owner safeguards, cascading cleanup and audit entries.
+- Added admin log cleanup preview (30/60/90 days), kill switch, retention settings, cleanup export and audit log; admin users and system dashboard screens updated.
+- Added profile menu with Give feedback, Connect on LinkedIn, About me and Sign out; added mobile side menu screenshots and light/dark coverage.
+- Previous bundle before v1.0.0: `assets/index-Dw3lzcTf.js` / `assets/index-Bf2w-vMF.css`.
 
 ## Database write budget and quota fixes (21 December 2026)
 

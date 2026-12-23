@@ -257,6 +257,16 @@ export async function retryPendingFeedback(env, limit = 3, skipId = '', deliverS
 }
 
 /**
+ * Validate one feedback submission without storing or consuming its rate limit.
+ * Used by the step-flow check stage; the final submit still validates and rate-limits.
+ */
+export function checkFeedback({ body, now = Date.now() } = {}) {
+  const validated = validateFeedback(body, now);
+  if (!validated.ok) return { status: 400, body: { error: validated.error } };
+  return { status: 200, body: { ok: true, checked: true } };
+}
+
+/**
  * Validate, rate-limit, store and forward one feedback submission.
  * Returns { status, body } for the HTTP layer. Never includes the webhook URL.
  */

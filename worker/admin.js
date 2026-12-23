@@ -7,6 +7,12 @@ import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
 import { budgetSnapshot } from './budget.js';
 import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
+import { resetLinkFor, notifySecurityAlert, emailConfigured } from './reset.js';
+import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
+import { noteDbLatency, getMonitoringSeries, getStorageProjection, getHealthHistory, runOutsideInCheck } from './metrics.js';
+import {
+  LOG_PERIODS, LOG_TYPES, getLogSettings, getLogOverview, logRunDetail, previewLogCleanup, runLogCleanupNow, saveLogSettings,
+} from './logs.js';
 
 const feedbackAuditAt = new Map();
 function shouldAuditFeedback(actorId, kind) {
@@ -145,6 +151,40 @@ export async function exportCleanupAdmin({ env, user }) {
 }
 
 // ---------------------------------------------------------------------------
+// Alert rules and grouped incidents (Admin > System > Alerts)
+// ---------------------------------------------------------------------------
+
+export async function updateAlertRulesAdmin({ request, env, user, body }) {
+  const admin = await adminRow(env, user);
+  const { before, rules } = await saveAlertRules(env, body || {});
+  const changed = Object.keys(rules).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(rules[key]));
+  const detail = changed.length
+    ? `Updated alert rules: ${changed.map((key) => `${key} (threshold ${rules[key].threshold}, cooldown ${rules[key].cooldownMinutes} min, severity ${rules[key].severity}, ${rules[key].enabled ? 'on' : 'off'})`).join('; ')}`
+    : 'Alert rules saved with no changes';
+  await audit(env, null, admin, 'admin.alert_rules.updated', 'system', 'alert_rules', detail, requestIp(request));
+  return { rules, changed, view: await getAlertRulesView(env) };
+}
+
+export async function evaluateAlertRulesAdmin({ request, env, user }) {
+  const admin = await adminRow(env, user);
+  const result = await evaluateAlertRules(env, { trigger: 'manual' });
+  const detail = result.action === 'none'
+    ? `Manual alert evaluation: no state change (${result.breachedRules.length} breached rule(s))`
+    : `Manual alert evaluation: ${result.action} ${result.incidentNumber || ''}`.trim();
+  await audit(env, null, admin, 'admin.alert_rules.evaluated', 'system', 'alert_rules', detail, requestIp(request));
+  return result;
+}
+
+// Run one real HTTP check against the public /api/health URL and store the result.
+export async function runHealthCheckAdmin({ env, user, request }) {
+  await adminRow(env, user);
+  const configured = env?.HEALTH_CHECK_URL || env?.APP_ORIGIN || env?.PUBLIC_URL || '';
+  const baseUrl = String(configured || new URL(request.url).origin).replace(/\/+$/, '');
+  const check = await runOutsideInCheck(env, baseUrl);
+  return { check, outsideIn: await getHealthHistory(env) };
+}
+
+// ---------------------------------------------------------------------------
 // Users
 // ---------------------------------------------------------------------------
 
@@ -165,7 +205,150 @@ export async function listUsers({ request, env, user }) {
     SELECT u.*, (SELECT COUNT(*) FROM team_members tm WHERE tm.user_id = u.id) AS teamCount
     FROM users u ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?
   `, ...params, limit, offset);
-  return { users: rows.map(publicAdminUser), total, limit, offset };
+  return { users: rows.map(publicAdminUser), total, limit, offset, emailConfigured: emailConfigured(env) };
+}
+
+export async function deleteUser({ request, env, params, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  const target = await one(env, 'SELECT * FROM users WHERE id = ?', String(params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const ip = requestIp(request);
+  if (target.role === 'admin' && !target.disabled && (await enabledAdminCount(env)) <= 1) {
+    throw adminError(400, 'You cannot delete the last remaining admin.');
+  }
+  if (target.id === admin.id) throw adminError(400, 'You cannot delete your own account.');
+  const confirmEmail = typeof body?.confirmEmail === 'string' ? body.confirmEmail.trim().toLowerCase() : '';
+  if (!confirmEmail || confirmEmail !== String(target.email).trim().toLowerCase()) {
+    throw adminError(400, `Type the user's email (${target.email}) to confirm deletion.`);
+  }
+  const ownedTeams = (await many(env, `
+    SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members m2 WHERE m2.team_id = t.id) AS members
+    FROM teams t JOIN team_members tm ON tm.team_id = t.id
+    WHERE tm.user_id = ? AND tm.role = 'Owner'
+  `, target.id)).filter((team) => Number(team.members) > 1);
+  if (ownedTeams.length) {
+    const names = ownedTeams.map((team) => team.name).join(', ');
+    throw adminError(409, `Transfer ownership first. This user is the only Owner of ${names}, which still has other members.`);
+  }
+  const soloTeams = await many(env, `
+    SELECT t.id, t.name FROM teams t JOIN team_members tm ON tm.team_id = t.id
+    WHERE tm.user_id = ? AND (SELECT COUNT(*) FROM team_members m2 WHERE m2.team_id = t.id) = 1
+  `, target.id);
+  const feedbackRow = await one(env, 'SELECT COUNT(*) AS n FROM feedback WHERE lower(email) = lower(?)', target.email);
+  const feedbackCount = feedbackRow?.n ?? 0;
+  // One D1 batch is a transaction: solo teams, anonymised feedback, tokens, sessions,
+  // memberships, personal settings and the account itself are removed together.
+  const statements = [
+    ...soloTeams.map((team) => env.DB.prepare('DELETE FROM teams WHERE id = ?').bind(team.id)),
+    env.DB.prepare('UPDATE feedback SET email = ? WHERE lower(email) = lower(?)').bind('deleted-user@deleted.invalid', target.email),
+    env.DB.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM channel_prefs WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM channel_members WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM team_members WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(target.id),
+  ];
+  await env.DB.batch(statements);
+  await audit(env, null, admin, 'admin.user.deleted', 'user', target.id, `Deleted user ${target.name} <${target.email}>; removed ${soloTeams.length} solo team(s); anonymised ${feedbackCount} feedback email(s)`, ip);
+  await notifySecurityAlert(env, 'user_deleted', 'An admin deleted a user account. The account, sessions, memberships and personal settings were removed. Feedback was kept with an anonymised email.', `SEC-USER-DELETED-${target.id}`);
+  return {
+    ok: true,
+    user: { id: target.id, name: target.name, email: target.email },
+    teamsDeleted: soloTeams.length,
+    feedbackAnonymised: feedbackCount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Data and logs: Delete logs by time period (Admin > System)
+// ---------------------------------------------------------------------------
+
+function logSelection(source = {}) {
+  const hasPeriod = source.periodDays !== undefined && source.periodDays !== null && source.periodDays !== '';
+  const periodDays = hasPeriod ? Number(source.periodDays) : 30;
+  if (!LOG_PERIODS.includes(periodDays)) throw adminError(400, 'Choose 30, 60 or 90 days.');
+  let types;
+  if (Object.prototype.hasOwnProperty.call(source, 'types')) {
+    if (!Array.isArray(source.types)) throw adminError(400, 'Choose at least one log type.');
+    types = requireLogTypes(source.types);
+  } else {
+    types = null;
+  }
+  return { periodDays, types };
+}
+
+function requireLogTypes(value) {
+  const allowed = new Set(LOG_TYPES.map((type) => type.key));
+  const out = [];
+  for (const key of Array.isArray(value) ? value : []) {
+    if (allowed.has(key) && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
+async function logSelectionWithDefaults(env, source = {}) {
+  const settings = await getLogSettings(env);
+  const selection = logSelection(source);
+  if (source.periodDays === undefined || source.periodDays === null || source.periodDays === '') selection.periodDays = settings.periodDays;
+  if (selection.types === null) selection.types = settings.types;
+  if (!selection.types.length) throw adminError(400, 'Choose at least one log type.');
+  return selection;
+}
+
+export async function getLogsAdmin({ request, env, user }) {
+  await adminRow(env, user);
+  const url = new URL(request.url);
+  const period = url.searchParams.get('periodDays');
+  return getLogOverview(env, period ? Number(period) : undefined, Date.now());
+}
+
+export async function previewLogsAdmin({ request, env, user, body }) {
+  await adminRow(env, user);
+  const selection = await logSelectionWithDefaults(env, body || {});
+  return previewLogCleanup(env, selection, Date.now());
+}
+
+export async function updateLogSettingsAdmin({ request, env, user, body }) {
+  const admin = await adminRow(env, user);
+  const source = body && typeof body === 'object' ? body : {};
+  const patch = {};
+  for (const key of ['periodDays', 'types', 'weeklyAuto', 'killSwitch']) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) patch[key] = source[key];
+  }
+  const { before, settings } = await saveLogSettings(env, patch);
+  const changed = Object.keys(settings).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(settings[key]));
+  const onlyKillSwitch = changed.length === 1 && changed[0] === 'killSwitch';
+  const action = onlyKillSwitch ? 'admin.logs.kill_switch' : 'admin.logs.settings_updated';
+  const detail = `${settings.killSwitch ? 'Delete logs kill switch ON' : 'Delete logs kill switch OFF'}; period ${settings.periodDays} days; weekly automatic ${settings.weeklyAuto ? 'on' : 'off'}; types ${settings.types.join(', ') || 'none'}`;
+  await audit(env, null, admin, action, 'system', 'logs', detail, requestIp(request));
+  return getLogOverview(env, settings.periodDays, Date.now());
+}
+
+export async function runLogsAdmin({ request, env, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  const selection = await logSelectionWithDefaults(env, body || {});
+  if (body?.confirm !== true) throw adminError(400, 'Confirm that you want to delete these logs.');
+  const settings = await getLogSettings(env);
+  if (settings.killSwitch) throw adminError(409, 'Log deletion is switched off by the kill switch.');
+  await saveLogSettings(env, { periodDays: selection.periodDays, types: selection.types });
+  const result = await runLogCleanupNow(env, { periodDays: selection.periodDays, types: selection.types, now: Date.now(), trigger: 'manual' });
+  if (!result.ran) throw adminError(409, result.reason || 'Log deletion did not run.');
+  await audit(env, null, admin, 'admin.logs.deleted', 'system', 'logs', logRunDetail(result), requestIp(request));
+  return { ok: true, result, overview: await getLogOverview(env, selection.periodDays, Date.now()) };
+}
+
+export async function createResetLink({ request, env, params, user, body }) {
+  const admin = await verifyAdminPassword(env, user, body);
+  if (admin.totp_enabled) {
+    const totp = typeof body?.totp === 'string' ? body.totp.trim() : '';
+    if (!(await verifyTotp(admin.totp_secret, totp))) throw adminError(400, 'The authenticator code is incorrect.');
+  }
+  const target = await one(env, 'SELECT id, email, name, disabled FROM users WHERE id = ?', String(params.id || ''));
+  if (!target) throw adminError(404, 'User not found.');
+  const link = await resetLinkFor(env, target.id, requestIp(request) || 'admin', new URL(request.url).origin);
+  await audit(env, null, admin, 'admin.password_reset_link_created', 'user', target.id, `Created a one-time reset link for ${target.name}`, requestIp(request));
+  await notifySecurityAlert(env, 'admin_reset_link', 'An admin created a one-time password reset link for a user.');
+  return { url: link.url, expiresAt: link.expiresAt, expiresMinutes: link.expiresMinutes };
 }
 
 export async function updateUser({ request, env, params, user, body }) {
@@ -436,4 +619,141 @@ export async function twoFactorDisable({ request, env, user, body }) {
   await run(env, "UPDATE users SET totp_secret = '', totp_pending = '', totp_enabled = 0 WHERE id = ?", row.id);
   await audit(env, null, row, 'admin.2fa.disabled', 'user', row.id, 'Turned off two-factor authentication', requestIp(request));
   return { ok: true, enabled: false };
+}
+
+// ---------------------------------------------------------------------------
+// Live monitoring dashboard (read-only, real values only)
+// ---------------------------------------------------------------------------
+
+function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
+}
+
+export async function getDashboard({ env, user }) {
+  await adminRow(env, user);
+  const now = Date.now();
+  const d1 = now - 86400000;
+  const budget = await budgetSnapshot(env);
+  const cleanup = await cleanupOverview(env);
+  const freebuff = buildFreebuffUsage({ usage: budget.usage, writeLimit: budget.limit, storage: cleanup.storage, env });
+  const querySamples = [];
+  let failedQueries = 0;
+  const sample = async (label, fn) => {
+    const t = Date.now();
+    try {
+      const out = await fn();
+      querySamples.push({ label, ms: Date.now() - t });
+      return out;
+    } catch (error) {
+      failedQueries += 1;
+      throw error;
+    }
+  };
+  const count = async (sql, ...params) => {
+    try {
+      const table = (sql.match(/FROM\s+([a-z_]+)/i) || [])[1] || 'rows';
+      return await sample(`count ${table}`, async () => (await one(env, sql, ...params))?.n ?? null);
+    } catch { return null; }
+  };
+  const dbStart = Date.now();
+  let dbReachable = true;
+  try { await sample('SELECT 1', () => one(env, 'SELECT 1 AS n')); } catch { dbReachable = false; }
+  const dbLatencyMs = Date.now() - dbStart;
+  noteDbLatency(dbLatencyMs, now);
+  const tables = ['users', 'teams', 'team_members', 'channels', 'workflows', 'alerts', 'runs', 'audits', 'feedback', 'sessions'];
+  const rowCounts = [];
+  for (const table of tables) rowCounts.push({ table, rows: await count(`SELECT COUNT(*) AS n FROM ${table}`) });
+  const runs24 = await sample('runs 24h', () => many(env, 'SELECT duration_ms, status_code, created_at FROM runs WHERE created_at >= ?', d1)).catch(() => []);
+  const durations = runs24.map((r) => Number(r.duration_ms) || 0);
+  const okRuns = runs24.filter((r) => r.status_code >= 200 && r.status_code < 400).length;
+  const failedRuns = runs24.filter((r) => r.status_code >= 400).length;
+  const webhookFailed = runs24.filter((r) => [401, 403, 413, 429].includes(r.status_code)).length;
+  let writers = [];
+  try {
+    const row = await one(env, 'SELECT writers FROM write_budget WHERE id = 1');
+    writers = Object.entries(JSON.parse(row?.writers || '{}')).map(([name, rows]) => ({ name, rows: Number(rows) || 0 })).sort((a, b) => b.rows - a.rows).slice(0, 8);
+  } catch { writers = []; }
+  const incidents = await many(env, "SELECT id, action, target_type, target_id, detail, created_at FROM audits WHERE action LIKE 'security.%' OR action LIKE 'admin.%' OR action LIKE 'system.%' ORDER BY id DESC LIMIT 10").catch(() => []);
+  const signinSuccess = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin%' AND action NOT LIKE '%fail%' AND created_at >= ?", d1);
+  const signinFailed = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin_fail%' AND created_at >= ?", d1);
+  const resetsCompleted = await count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.password_reset' AND created_at >= ?", d1);
+  const newAccounts = await count('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', d1);
+  const activeSessions = await count('SELECT COUNT(*) AS n FROM sessions WHERE expires_at >= ?', now);
+  const feedback = await one(env, 'SELECT COUNT(*) AS count, AVG(rating) AS avgRating FROM feedback').catch(() => null);
+  const alertCounts = await many(env, 'SELECT channel_id AS channelId, COUNT(*) AS count FROM alerts WHERE created_at >= ? GROUP BY channel_id ORDER BY count DESC LIMIT 10', d1).catch(() => []);
+  const topIps = await many(env, "SELECT ip, COUNT(*) AS count FROM audits WHERE ip != '' AND created_at >= ? GROUP BY ip ORDER BY count DESC LIMIT 10", now - 30 * 86400000).catch(() => []);
+  const alertView = await getAlertRulesView(env, now, {
+    runs24,
+    dbWritesPercent: budget.percent,
+    storagePercent: cleanup.storage?.percent ?? null,
+  });
+  const dbInfo = {
+    connection: 'Cloudflare D1 database on the Worker',
+    sqliteVersion: await sample('sqlite_version()', () => one(env, 'SELECT sqlite_version() AS v')).then((row) => row?.v ?? null).catch(() => null),
+    journalMode: await sample('PRAGMA journal_mode', () => one(env, 'PRAGMA journal_mode')).then((row) => row?.journal_mode ?? null).catch(() => null),
+    pageSize: await sample('PRAGMA page_size', () => one(env, 'PRAGMA page_size')).then((row) => row?.page_size ?? null).catch(() => null),
+    pageCount: await sample('PRAGMA page_count', () => one(env, 'PRAGMA page_count')).then((row) => row?.page_count ?? null).catch(() => null),
+    freelistPages: await sample('PRAGMA freelist_count', () => one(env, 'PRAGMA freelist_count')).then((row) => row?.freelist_count ?? null).catch(() => null),
+  };
+  dbInfo.indexCount = await count("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index'");
+  const slowQueries = querySamples.filter((item) => item.ms >= 10).sort((a, b) => b.ms - a.ms).slice(0, 5);
+  const series = await getMonitoringSeries(env, now);
+  const outsideIn = await getHealthHistory(env, now);
+  const growth = await getStorageProjection(env, now);
+  const status = !dbReachable ? { state: 'Down', reason: 'Database is not reachable.' } : (freebuff.paused ? { state: 'Down', reason: 'Hosting usage limit reached.' } : (freebuff.lowUsage || freebuff.warning ? { state: 'Degraded', reason: 'Hosting usage is above the warning level.' } : { state: 'Healthy', reason: 'Application and database respond normally.' }));
+  return {
+    generatedAt: new Date(now).toISOString(),
+    version: env?.APP_VERSION || '1.0.0',
+    deployAt: env?.DEPLOYED_AT || null,
+    status,
+    uptime: {
+      processSeconds: null,
+      available24h: outsideIn.availability24h,
+      available7d: outsideIn.availability7d,
+      checks24h: outsideIn.total24h,
+      checks7d: outsideIn.total7d,
+      source: 'outsideIn',
+      reason: 'Isolate uptime is not tracked across Worker instances.',
+    },
+    series,
+    incidents: incidents.map((row) => ({ id: row.id, action: row.action, target: `${row.target_type}/${row.target_id}`.replace(/\/$/, ''), detail: row.detail, createdAt: row.created_at })),
+    performance: {
+      requestRate: null, errorRate: null, p50: null, p95: null, p99: null, slowRoutes: [],
+      reason: 'Per-route request timings are not exposed on this plan. Webhook timings below are measured from the runs table.',
+      webhook: { count24h: runs24.length, successRate: runs24.length ? Math.round((okRuns / runs24.length) * 1000) / 10 : null, p50Ms: percentile(durations, 50), p95Ms: percentile(durations, 95), p99Ms: percentile(durations, 99), failed24h: failedRuns },
+      realtimeConnections: null, realtimeReason: 'Live connection metrics are not available on this plan.',
+      cpuMemory: null, cpuReason: 'CPU and memory are not exposed on this plan.',
+    },
+    database: {
+      reachable: dbReachable, latencyMs: dbLatencyMs,
+      p50Ms: percentile(querySamples.map((item) => item.ms), 50), p95Ms: percentile(querySamples.map((item) => item.ms), 95),
+      sampleCount: querySamples.length, failedQueries, slowQueries, slowThresholdMs: 10,
+      ...dbInfo,
+      rowCounts, rowsWrittenToday: budget.rowsWritten, dailyWriteLimit: budget.limit,
+      topWriters: writers,
+      growth,
+      note: 'p50, p95, slow queries and failed queries are measured from the read queries of this dashboard load (slow means 10 ms or more). Engine values come from SQLite PRAGMAs when the host allows them. Historical query timings are not kept.',
+    },
+    storage: {
+      available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
+      usedPercent: cleanup.storage?.percent ?? cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
+      largestTables: rowCounts.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0)).slice(0, 5),
+      cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
+    },
+    network: {
+      healthAvailable: true, outsideIn, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
+      bandwidth: null, bandwidthReason: 'Bandwidth is not exposed on this plan.', rateLimitHits: null,
+      blockedIps: [], topIps, statusCodes: { failedWebhook401_403_413_429: webhookFailed, failedWebhook24h: failedRuns },
+    },
+    security: {
+      newAccounts24h: newAccounts, signinSuccess24h: signinSuccess, signinFailed24h: signinFailed, passwordResets24h: resetsCompleted,
+      activeSessions, alertsPerChannel24h: alertCounts, failedWebhook24h: webhookFailed, retryQueueSize: null,
+      retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: alertView.destinations, lastAlertDelivery: alertView.lastDelivery,
+      feedbackCount: feedback?.count ?? null, feedbackAvgRating: feedback?.avgRating != null ? Math.round(feedback.avgRating * 10) / 10 : null,
+    },
+    limits: { meters: freebuff.meters, mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent, resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.' },
+    alerts: alertView,
+  };
 }

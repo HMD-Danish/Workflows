@@ -2,6 +2,14 @@
 
 Every workflow has one public webhook URL. Any app that can send an HTTP `POST` with JSON can create alerts in the workflow's channel. The sender needs no FlowTeams account.
 
+## v1.0.0 payload rendering
+
+- **Adaptive Card payloads (`application/vnd.microsoft.card.adaptive`):** rendered with the official `adaptivecards` renderer inside one bordered card. The sender line shows `<workflow name> via Workflows`; FlowTeams adds no Source, Incident Number, Message, Sent At, ID/copy chip, footer or status badge inside the card. Every TextBlock is shown in payload order, including empty values; size, weight, colour, subtle, wrap, alignment and spacing come from the payload. `$schema` is ignored and never fetched. Supported elements: TextBlock, FactSet, ColumnSet/Column, Container, Image (HTTPS URLs only), Table, inputs, Markdown; Actions: OpenUrl (HTTP/HTTPS only), ShowCard, ToggleVisibility, Submit. Unknown elements are skipped safely. Version is kept as sent (for example `1.0`).
+- **Fallbacks only when there is no Adaptive Card:** MessageCard and plain `{"text":"..."}` show their text in the same card container; any other JSON shows a key and value list in the same card container.
+- **Security:** all text is escaped and rendered as text, never inline HTML; only `http` and `https` links are kept; `javascript:` and `data:` URLs are blocked; remote images must use `https://`; malformed or oversized cards show a safe message without breaking the page. CSP is `img-src 'self' https:`.
+- **Storage:** the original payload and posted card are stored unchanged so Run history and Resubmit keep working. The raw payload is visible only in Run history, not in the channel feed.
+- **Limits:** body size 256 KB (HTTP 413 above that), JSON depth/nodes/keys limits, display cap 512 KB in the browser, and normal webhook rate limits. See the status table below.
+
 ## How workflows and webhook URLs work
 
 - A workflow belongs to one team and one channel and has a name, an on/off state and a webhook secret.
