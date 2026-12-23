@@ -8,8 +8,9 @@ import {
   copyText, cx, errorText, prefersReducedMotion,
 } from '../lib/utils.js';
 import { Icon } from '../components/Icon.jsx';
-import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Spinner } from '../components/ui.jsx';
+import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
 import AlertCard from '../components/AlertCard.jsx';
+import StepFlowPanel from '../components/StepFlow.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
 
@@ -64,7 +65,7 @@ function AlertRow({ alert, isNew, onSubmit }) {
         <Avatar name={alert.workflowName} size="sm" />
       </div>
       <div className="alert-content">
-        <AlertCard alert={alert} onSubmit={onSubmit} />
+        <AlertCard alert={alert} onSubmit={onSubmit} isNew={isNew} />
 
         <div className="alert-actions">
           <button
@@ -141,10 +142,8 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   const [manageOrigin, setManageOrigin] = useState(null);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [snippetsOrigin, setSnippetsOrigin] = useState(null);
-  const [sendingTest, setSendingTest] = useState(false);
-  const [testRun, setTestRun] = useState(null);
-  const [testClosing, setTestClosing] = useState(false);
-  const [testHover, setTestHover] = useState(false);
+  const [testFlow, setTestFlow] = useState(null);
+  const testFlowSeq = useRef(0);
 
   const scrollRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -180,7 +179,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     alertsRef.current = [];
     setNewIds(new Set());
     setNewPill(0);
-    setTestRun(null);
+    setTestFlow(null);
     animBudgetRef.current = { start: 0, count: 0 };
     setError('');
     setLoading(true);
@@ -466,42 +465,55 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
     if (workflow.channelId !== channelId) navigate(`/app/channels/${workflow.channelId}`);
   };
 
-  const handleSendTest = async () => {
-    if (sendingTest) return;
-    if (!activeWorkflow) {
-      toast('This channel has no active workflow. Set one up or turn it on first.', 'info');
-      setHubOpen(true);
-      setSnippetsOpen(false);
-      return;
-    }
-    setSendingTest(true);
-    setTestClosing(false);
-    setTestRun({ phase: 'running', alert: false, error: '' });
-    try {
-      const result = await api(`/channels/${channelId}/test-alert`, { method: 'POST' });
-      if (result.alert) receiveAlert(result.alert);
-      setTestRun({ phase: 'ok', alert: Boolean(result.alert), error: '' });
-      toast('Test alert sent to the channel.', 'success');
-    } catch (failure) {
-      const message = errorText(failure, 'Could not send the test alert.');
-      setTestRun({ phase: 'error', alert: false, error: message });
-      toast(message, 'error');
-    } finally {
-      setSendingTest(false);
-    }
+  const handleSendTest = (event) => {
+    const triggerEl = event?.currentTarget || null;
+    const base = `/channels/${encodeURIComponent(channelId)}/test-alert`;
+    const id = ++testFlowSeq.current;
+    setTestFlow({
+      id,
+      triggerEl,
+      steps: [
+        {
+          key: 'request',
+          label: 'Test request sent',
+          run: (signal) => api(`${base}?stage=request`, { method: 'POST', signal }),
+        },
+        {
+          key: 'workflow',
+          label: 'Active workflow checked',
+          run: (signal) => api(`${base}?stage=workflow`, { method: 'POST', signal }),
+        },
+        {
+          key: 'alert',
+          label: `Alert posted to #${channel.name}`,
+          run: async (signal) => {
+            const result = await api(`${base}?stage=deliver`, { method: 'POST', signal });
+            if (!result?.alert) throw new Error('The API returned no alert.');
+            receiveAlert(result.alert);
+            toast('Test alert sent to the channel.', 'success');
+            return result;
+          },
+        },
+      ],
+    });
   };
 
-  useEffect(() => {
-    if (!testRun || testRun.phase !== 'ok' || testHover) return undefined;
-    const delay = testHover ? 1000 : 1200;
-    const timer = window.setTimeout(() => {
-      setTestClosing(true);
-      window.setTimeout(() => { setTestRun(null); setTestClosing(false); }, 300);
-    }, delay);
-    return () => window.clearTimeout(timer);
-  }, [testRun, testHover]);
+  const closeTestFlow = (flowId) => {
+    setTestFlow((current) => (current?.id === flowId ? null : current));
+  };
 
-  const closeTestRun = () => { setTestRun(null); setTestClosing(false); setTestHover(false); };
+  const testPanel = testFlow ? (
+    <StepFlowPanel
+      key={testFlow.id}
+      title="Send test alert"
+      subtitle="Live results from the test request."
+      steps={testFlow.steps}
+      triggerEl={testFlow.triggerEl}
+      className={snippetsOpen ? 'test-run-report' : 'channel-test-report'}
+      closeLabel="Close test results"
+      onClose={() => closeTestFlow(testFlow.id)}
+    />
+  ) : null;
 
   const handleSubmitCard = useCallback(async (alertId, payload) => {
     try {
@@ -550,11 +562,11 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
               <Button
                 variant="secondary"
                 icon='Code2'
-                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setTestRun(null); setSnippetsOpen(true); }}
+                onClick={(event) => { setSnippetsOrigin({ x: event.clientX, y: event.clientY }); setTestFlow(null); setSnippetsOpen(true); }}
               >
                 Snippets
               </Button>
-              <Button variant="primary" icon='Send' loading={sendingTest} onClick={handleSendTest}>
+              <Button variant="primary" icon='Send' onClick={handleSendTest}>
                 Send test alert
               </Button>
             </>
@@ -571,41 +583,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
         </div>
       </header>
 
-      <div className="sr-only" aria-live="polite">{testRun?.phase === 'ok' ? 'Test alert delivered' : ''}</div>
-      {testRun && !snippetsOpen && (() => {
-        const running = testRun.phase === 'running';
-        const ok = testRun.phase === 'ok';
-        const steps = [
-          { key: 'request', label: 'Test request sent', state: running ? 'run' : 'ok' },
-          {
-            key: 'workflow',
-            label: 'Active workflow checked',
-            state: running ? 'wait' : ok ? 'ok' : 'fail',
-            detail: testRun.error || '',
-          },
-          {
-            key: 'alert',
-            label: `Alert posted to #${channel.name}`,
-            state: running ? 'wait' : ok && testRun.alert ? 'ok' : 'wait',
-          },
-        ];
-        return (
-          <section className={cx('run-report channel-test-report glass', testClosing && 'is-closing')} role="status" aria-live="polite" onMouseEnter={() => setTestHover(true)} onMouseLeave={() => setTestHover(false)} onFocusCapture={() => setTestHover(true)} onBlurCapture={() => setTestHover(false)}>
-            <div className="run-report-head">
-              <div>
-                <p className="run-report-title">Send test alert</p>
-                <p className="run-report-sub">Live results from the test request.</p>
-              </div>
-              <IconButton label="Close test results" className="run-report-close" onClick={closeTestRun}>
-                <Icon name="X" size={16} />
-              </IconButton>
-            </div>
-            <RunSteps label="Test alert steps" steps={steps} />
-            {ok && <div className="run-drain" aria-hidden="true"><span /></div>}
-            {testRun.phase === 'error' && <div className="run-report-actions"><Button type="button" variant="secondary" onClick={handleSendTest}>Retry</Button></div>}
-          </section>
-        );
-      })()}
+      {testFlow && !snippetsOpen && testPanel}
 
       <div className="feed-wrap">
         <div className="feed-scroll" ref={scrollRef} onScroll={onScroll} data-testid="alert-feed">
@@ -643,7 +621,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
                 </p>
                 <div className="feed-state-actions">
                   {isOwner && activeWorkflow && (
-                    <Button variant="primary" icon='Send' loading={sendingTest} onClick={handleSendTest}>Send test alert</Button>
+                    <Button variant="primary" icon='Send' onClick={handleSendTest}>Send test alert</Button>
                   )}
                   {isOwner && (
                     <Button variant={activeWorkflow ? 'secondary' : 'primary'} icon='Workflow' onClick={(event) => openHub(event)}>
@@ -725,14 +703,13 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
 
       <SnippetsDialog
         open={snippetsOpen}
-        onClose={() => setSnippetsOpen(false)}
+        onClose={() => { setSnippetsOpen(false); setTestFlow(null); }}
         channel={channel}
         workflows={workflows}
         workflowsLoading={workflowsLoading}
         onSendTest={handleSendTest}
-        sendingTest={sendingTest}
-        testRun={testRun}
-        onOpenWorkflows={() => { setSnippetsOpen(false); setHubOpen(true); }}
+        testPanel={snippetsOpen ? testPanel : null}
+        onOpenWorkflows={() => { setSnippetsOpen(false); setTestFlow(null); setHubOpen(true); }}
         origin={snippetsOrigin}
      />
     </section>

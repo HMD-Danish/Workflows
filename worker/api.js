@@ -15,7 +15,7 @@ import {
   clearLoginFailures,
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
-import { processFeedback as relayFeedback } from './feedback.js';
+import { checkFeedback, processFeedback as relayFeedback } from './feedback.js';
 import { notifyNewAccount } from './newAccount.js';
 import { reportExternalHealthCheck } from './metrics.js';
 import * as adminApi from './admin.js';
@@ -417,11 +417,13 @@ function sameOriginFeedbackDeliverer(request, env) {
 }
 
 // Public feedback relay: validate, rate-limit, store, forward to FEEDBACK_WEBHOOK_URL.
-async function submitFeedback({ request, env }) {
+async function submitFeedback({ request, env, url }) {
   const body = await readJson(request, 8192);
-  const result = await relayFeedback(env, {
-    body, ip: requestIp(request), deliverSameOrigin: sameOriginFeedbackDeliverer(request, env),
-  });
+  const result = url?.searchParams?.get('stage') === 'check'
+    ? checkFeedback({ body })
+    : await relayFeedback(env, {
+      body, ip: requestIp(request), deliverSameOrigin: sameOriginFeedbackDeliverer(request, env),
+    });
   const headers = { 'Cache-Control': 'no-store' };
   if (result.status === 429 && result.retryAfter) headers['Retry-After'] = String(result.retryAfter);
   return json(result.body, result.status, headers);
@@ -884,12 +886,17 @@ async function getChannelAlerts({ env, params, user, url }) {
   return json({ alerts: page.map(serializeAlertRow), hasMore }, 200, { 'Cache-Control': 'no-store' });
 }
 
-async function testAlert({ request, env, params, user }) {
+async function testAlert({ request, env, params, user, url }) {
   const access = await channelAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Channel not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can send test alerts. Webhook links are visible to Owners only.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' }, 202);
   const workflow = await one(env, 'SELECT * FROM workflows WHERE channel_id = ? AND active = 1 ORDER BY created_at ASC LIMIT 1', params.id);
   if (!workflow) throw httpError(409, 'This channel has no active workflow. Create one or turn its workflow on first.');
+  if (stage === 'workflow' || stage === 'check') {
+    return json({ ok: true, stage: 'workflow', workflowId: workflow.id, workflowName: workflow.name });
+  }
   const testPayload = buildTestPayload(workflow.name, access.channel.name);
   const result = await runWebhook(env, workflow, { raw: JSON.stringify(testPayload), source: 'test' });
   if (!result.ok) return json({ error: result.error }, result.code === 403 ? 409 : result.code);
@@ -1116,11 +1123,16 @@ async function workflowHeader({ request, env, params, user }) {
   return json({ enabled: true, header: WEBHOOK_HEADER, token: header.secret });
 }
 
-async function runWorkflowNow({ env, params, user }) {
+async function runWorkflowNow({ env, params, user, url }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can run workflows.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' }, 202);
   if (!access.workflow.active) throw httpError(409, 'Turn on the workflow before running it.');
+  if (stage === 'workflow' || stage === 'check') {
+    return json({ ok: true, stage: 'workflow', workflowId: access.workflow.id, channelName: access.channel.name });
+  }
   const payload = buildTestPayload(access.workflow.name, access.channel.name);
   const result = await runWebhook(env, access.workflow, { raw: JSON.stringify(payload), source: 'run_now' });
   if (!result.ok) return json({ error: result.error }, result.code === 403 ? 409 : result.code);
@@ -1128,12 +1140,15 @@ async function runWorkflowNow({ env, params, user }) {
   return json({ ok: true, alert: result.alert, runId: result.runId, incidentNumber: result.incidentNumber, message: 'Test alert sent.' }, 202);
 }
 
-async function resubmitRun({ env, params, user }) {
+async function resubmitRun({ env, params, user, url }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can resubmit runs.');
+  const stage = String(url?.searchParams?.get('stage') || '');
+  if (stage === 'request') return json({ ok: true, stage: 'request' });
   const runRow = await one(env, 'SELECT * FROM runs WHERE id = ? AND workflow_id = ?', Number.parseInt(params.runId, 10) || 0, access.workflow.id);
   if (!runRow) throw httpError(404, 'Run not found for this workflow.');
+  if (stage === 'check') return json({ ok: true, stage: 'check', runId: runRow.id });
   const result = await runWebhook(env, access.workflow, { raw: runRow.payload, source: 'resubmit' });
   await broadcastTeam(env, access.workflow.team_id, { type: 'workflow.changed', teamId: access.workflow.team_id, channelId: access.workflow.channel_id, workflowId: access.workflow.id, action: 'resubmitted' });
   if (result.ok) {

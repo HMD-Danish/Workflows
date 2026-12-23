@@ -10,6 +10,7 @@ import { Icon } from './Icon.jsx';
 import {
   Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Spinner,
 } from './ui.jsx';
+import StepFlowPanel from './StepFlow.jsx';
 import AdaptiveCardView from './AdaptiveCardView.jsx';
 
 const TEMPLATE_NAME = 'Send webhook alerts to a channel';
@@ -68,7 +69,17 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
   const [channelId, setChannelId] = useState(initial.channelId || '');
   const [name, setName] = useState(initial.name ?? (mode === 'create' ? TEMPLATE_NAME : ''));
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [saving] = useState(false);
+  const [saveFlow, setSaveFlow] = useState(null);
+  const saveSeq = useRef(0);
+  const saveResultRef = useRef(null);
+  const refocusSaveRef = useRef(false);
+
+  useEffect(() => {
+    if (saveFlow || !refocusSaveRef.current) return;
+    refocusSaveRef.current = false;
+    document.getElementById('wf-save-btn')?.focus?.({ preventScroll: true });
+  }, [saveFlow]);
 
   useEffect(() => {
     let active = true;
@@ -113,28 +124,76 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
     setError('');
   };
 
-  const handleSubmit = async (event) => {
+  const handleSubmit = (event) => {
     event.preventDefault();
     if (saveDisabled) return;
     setError('');
-    setSaving(true);
-    try {
-      const payload = { teamId, channelId, name: name.trim() || TEMPLATE_NAME };
-      const result = mode === 'edit' && initial.workflowId
-        ? await api(`/workflows/${initial.workflowId}`, { method: 'PATCH', body: payload })
-        : await api('/workflows', { method: 'POST', body: payload });
-      onSaved?.(result.workflow, mode);
-    } catch (failure) {
-      setError(errorText(failure, 'The workflow could not be saved. Please try again.'));
-    } finally {
-      setSaving(false);
-    }
+    const submitBtn = event.currentTarget.querySelector('button[type="submit"]');
+    const rect = submitBtn?.getBoundingClientRect?.();
+    const originPoint = rect && (rect.width || rect.height || rect.left || rect.top)
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : null;
+    const payload = { teamId, channelId, name: name.trim() || TEMPLATE_NAME };
+    const id = ++saveSeq.current;
+    saveResultRef.current = null;
+    setSaveFlow({
+      id,
+      originPoint,
+      steps: [
+        {
+          key: 'checked',
+          label: 'Team and channel checked',
+          run: async (signal) => {
+            const data = await api('/workflows/setup-options', { signal });
+            const teams = data?.teams || [];
+            const channels = data?.channelsByTeam?.[teamId] || [];
+            if (!teams.some((team) => team.id === teamId) || !channels.some((channel) => channel.id === channelId)) {
+              throw new Error('The selected team or channel is no longer available.');
+            }
+            return data;
+          },
+        },
+        {
+          key: 'saved',
+          label: mode === 'edit' ? 'Changes saved' : 'Workflow saved and active',
+          run: async (signal) => {
+            const result = mode === 'edit' && initial.workflowId
+              ? await api(`/workflows/${initial.workflowId}`, { method: 'PATCH', body: payload, signal })
+              : await api('/workflows', { method: 'POST', body: payload, signal });
+            if (!result?.workflow) throw new Error('The workflow was not saved.');
+            saveResultRef.current = result.workflow;
+            return result;
+          },
+        },
+      ],
+    });
   };
 
   const handleBack = () => {
     if (onBack) onBack();
     else if (onCancel) onCancel();
   };
+
+  if (saveFlow) {
+    return (
+      <StepFlowPanel
+        key={saveFlow.id}
+        title={mode === 'edit' ? 'Edit workflow' : 'Create workflow'}
+        subtitle={mode === 'edit' ? 'Saving your workflow changes.' : 'Saving the workflow to your channel.'}
+        steps={saveFlow.steps}
+        originPoint={saveFlow.originPoint}
+        className="wf-save-panel"
+        closeLabel="Close workflow progress"
+        onClose={() => {
+          const saved = saveResultRef.current;
+          saveResultRef.current = null;
+          setSaveFlow(null);
+          if (saved) onSaved?.(saved, mode);
+          else refocusSaveRef.current = true;
+        }}
+      />
+    );
+  }
 
   return (
     <form className="wf-form" onSubmit={handleSubmit} noValidate>
@@ -225,6 +284,7 @@ export function WorkflowSetupForm({ mode = 'create', initial = {}, onBack, onSav
           Back
         </Button>
         <Button
+          id="wf-save-btn"
           type="submit"
           variant="primary"
           icon='Check'
@@ -354,12 +414,21 @@ function RunRow({ run, canManage, channelName, onResubmit, resubmitting }) {
           {canManage && (
             <div className="run-actions">
               <CopyButton value={run.payload} label="Copy payload" copiedLabel="Payload copied to clipboard" variant="ghost" />
+              {(run.statusCode >= 400 || hasError) && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon='RotateCw'
+                  onClick={(event) => onResubmit(run, event, 'Retry delivery')}
+                >
+                  Retry delivery
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
                 icon='RotateCw'
-                loading={resubmitting}
-                onClick={() => onResubmit(run)}
+                onClick={(event) => onResubmit(run, event, 'Resubmit')}
               >
                 Resubmit
               </Button>
@@ -384,7 +453,8 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
   const [deleting, setDeleting] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [toggling, setToggling] = useState(false);
-  const [resubmittingId, setResubmittingId] = useState(null);
+  const [resubmitFlow, setResubmitFlow] = useState(null);
+  const resubmitSeq = useRef(0);
   const [dialogOrigin, setDialogOrigin] = useState(null);
   const [busyAction, setBusyAction] = useState('');
   const workflowRef = useRef(workflow);
@@ -496,23 +566,40 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
     }
   };
 
-  const handleResubmit = async (run) => {
-    if (resubmittingId) return;
-    setResubmittingId(run.id);
-    try {
-      const result = await api(`/workflows/${workflow.id}/runs/${run.id}/resubmit`, { method: 'POST' });
-      if (result.ok) {
-        toast(result.alert?.status === 'triggered' ? 'Alert resubmitted to the channel.' : 'Run resubmitted.', 'success');
-        await fetchDetail({ silent: true });
-      } else {
-        toast(result.error || 'The run could not be resubmitted.', 'error');
-        await fetchDetail({ silent: true });
-      }
-    } catch (failure) {
-      toast(errorText(failure, 'The run could not be resubmitted.'), 'error');
-    } finally {
-      setResubmittingId(null);
-    }
+  const handleResubmit = (run, event, actionLabel = 'Resubmit') => {
+    const triggerEl = event?.currentTarget || null;
+    const base = `/workflows/${encodeURIComponent(workflow.id)}/runs/${encodeURIComponent(run.id)}/resubmit`;
+    const id = ++resubmitSeq.current;
+    const isRetry = actionLabel === 'Retry delivery';
+    setResubmitFlow({
+      id,
+      triggerEl,
+      title: isRetry ? 'Retry delivery' : 'Resubmit run',
+      steps: [
+        {
+          key: 'request',
+          label: isRetry ? 'Retry request sent' : 'Resubmit request sent',
+          run: (signal) => api(`${base}?stage=request`, { method: 'POST', signal }),
+        },
+        {
+          key: 'checked',
+          label: 'Workflow and payload checked',
+          run: (signal) => api(`${base}?stage=check`, { method: 'POST', signal }),
+        },
+        {
+          key: 'posted',
+          label: `Alert posted to #${workflow.channelName}`,
+          run: async (signal) => {
+            const result = await api(`${base}?stage=deliver`, { method: 'POST', signal });
+            if (!result?.ok) throw new Error(result?.error || 'The run could not be resubmitted.');
+            if (!result?.alert) throw new Error('The API returned no alert.');
+            toast(result.alert?.status === 'triggered' ? 'Alert resubmitted to the channel.' : 'Run resubmitted.', 'success');
+            await fetchDetail({ silent: true });
+            return result;
+          },
+        },
+      ],
+    });
   };
 
   if (loading && !workflow) {
@@ -538,6 +625,19 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
         </button>
       )}
       {error && <div className="form-error" role="alert"><span>{error}</span></div>}
+
+      {resubmitFlow && (
+        <StepFlowPanel
+          key={resubmitFlow.id}
+          title={resubmitFlow.title}
+          subtitle="Live results from the delivery request."
+          steps={resubmitFlow.steps}
+          triggerEl={resubmitFlow.triggerEl}
+          closeLabel={`Close ${resubmitFlow.title.toLowerCase()} results`}
+          className="wd-resubmit-panel"
+          onClose={() => setResubmitFlow((current) => (current?.id === resubmitFlow.id ? null : current))}
+        />
+      )}
 
       <div className="wd-head">
         <div className="wd-title-wrap">
@@ -663,7 +763,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
                 canManage={canManage}
                 channelName={workflow.channelName}
                 onResubmit={handleResubmit}
-                resubmitting={resubmittingId === run.id}
+                resubmitting={false}
              />
             ))}
           </div>

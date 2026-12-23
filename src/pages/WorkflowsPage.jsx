@@ -8,8 +8,9 @@ import {
 } from '../lib/utils.js';
 import { Icon } from '../components/Icon.jsx';
 import {
-  Button, ConfirmDialog, IconButton, LogoMark, MenuItem, PopMenu, RunSteps, Segmented, Spinner,
+  Button, ConfirmDialog, IconButton, LogoMark, MenuItem, PopMenu, Segmented, Spinner,
 } from '../components/ui.jsx';
+import StepFlowPanel from '../components/StepFlow.jsx';
 import {
   StatusPill, TemplateCard, WorkflowDetailDialog, WorkflowSetupDialog,
 } from '../components/WorkflowDialogs.jsx';
@@ -24,15 +25,15 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
   const [error, setError] = useState('');
 
   const [menu, setMenu] = useState(null); // { workflow, anchorEl, origin }
-  const [runBusyId, setRunBusyId] = useState('');
   const [toggleBusyId, setToggleBusyId] = useState('');
   const [meltingIds, setMeltingIds] = useState(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(null); // { workflow, origin }
   const [deleting, setDeleting] = useState(false);
-  const [runReport, setRunReport] = useState(null);
 
   const [setup, setSetup] = useState(null); // { mode, initial, origin }
   const [detail, setDetail] = useState(null); // { workflowId, initialWorkflow, origin }
+  const [runFlow, setRunFlow] = useState(null);
+  const runFlowSeq = useRef(0);
   const meltTimers = useRef(new Set());
 
   useEffect(() => () => {
@@ -94,7 +95,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
     setDetail({ workflowId: workflow.id, initialWorkflow: workflow, origin });
   };
 
-  const handleRunNow = async (workflow) => {
+  const handleRunNow = (workflow, event) => {
     if (!workflow.canManage) {
       toast('Only team Owners can run workflows.', 'info');
       return;
@@ -103,37 +104,44 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
       toast('Turn on the workflow before running it.', 'info');
       return;
     }
-    if (runBusyId) return;
-    setRunBusyId(workflow.id);
-    setRunReport({
+    const clickedEl = event?.currentTarget || null;
+    const rect = clickedEl?.getBoundingClientRect?.();
+    const originPoint = rect && (rect.width || rect.height || rect.left || rect.top)
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : null;
+    const safeId = String(workflow.id || '').replace(/"/g, '');
+    const focusTarget = document.querySelector(`[data-workflow-id="${safeId}"] .wf-row-menu button`) || clickedEl;
+    const base = `/workflows/${encodeURIComponent(workflow.id)}/run`;
+    const id = ++runFlowSeq.current;
+    setRunFlow({
+      id,
       workflowName: workflow.name,
-      channelName: workflow.channelName,
-      phase: 'running',
-      alert: false,
+      triggerEl: focusTarget,
+      originPoint,
+      steps: [
+        {
+          key: 'started',
+          label: 'Workflow run started',
+          run: (signal) => api(`${base}?stage=request`, { method: 'POST', signal }),
+        },
+        {
+          key: 'checked',
+          label: 'Workflow and channel checked',
+          run: (signal) => api(`${base}?stage=workflow`, { method: 'POST', signal }),
+        },
+        {
+          key: 'posted',
+          label: `Alert posted to #${workflow.channelName}`,
+          run: async (signal) => {
+            const result = await api(`${base}?stage=deliver`, { method: 'POST', signal });
+            if (!result?.alert) throw new Error('The API returned no alert.');
+            toast(`Test alert sent to #${workflow.channelName}.`, 'success');
+            await loadWorkflows({ silent: true });
+            return result;
+          },
+        },
+      ],
     });
-    try {
-      const result = await api(`/workflows/${workflow.id}/run`, { method: 'POST' });
-      setRunReport({
-        workflowName: workflow.name,
-        channelName: workflow.channelName,
-        phase: 'ok',
-        alert: Boolean(result.alert),
-      });
-      toast(result.alert ? `Test alert sent to #${workflow.channelName}.` : 'Test alert sent.', 'success');
-      await loadWorkflows({ silent: true });
-    } catch (failure) {
-      const message = errorText(failure, 'The workflow could not run.');
-      setRunReport({
-        workflowName: workflow.name,
-        channelName: workflow.channelName,
-        phase: 'error',
-        alert: false,
-        error: message,
-      });
-      toast(message, 'error');
-    } finally {
-      setRunBusyId('');
-    }
   };
 
   const handleToggle = async (workflow) => {
@@ -203,40 +211,18 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
         </div>
       </header>
 
-      {runReport && (() => {
-        const running = runReport.phase === 'running';
-        const ok = runReport.phase === 'ok';
-        const failed = runReport.phase === 'error';
-        const steps = [
-          { key: 'started', label: 'Workflow run started', state: running ? 'run' : 'ok' },
-          {
-            key: 'checked',
-            label: 'Workflow and channel checked',
-            state: running ? 'wait' : ok ? 'ok' : 'fail',
-            detail: failed ? runReport.error : '',
-          },
-          {
-            key: 'posted',
-            label: `Alert posted to #${runReport.channelName}`,
-            state: running ? 'wait' : ok ? (runReport.alert ? 'ok' : 'fail') : 'wait',
-            detail: ok && !runReport.alert ? 'The API returned no alert.' : '',
-          },
-        ];
-        return (
-          <section className="run-report glass" role="status" aria-live="polite">
-            <div className="run-report-head">
-              <div>
-                <p className="run-report-title">Run now · {runReport.workflowName}</p>
-                <p className="run-report-sub">Live results from the workflow run.</p>
-              </div>
-              <IconButton label="Close run results" className="run-report-close" onClick={() => setRunReport(null)}>
-                <Icon name="X" size={16} />
-              </IconButton>
-            </div>
-            <RunSteps label="Workflow run steps" steps={steps} />
-          </section>
-        );
-      })()}
+      {runFlow && (
+        <StepFlowPanel
+          key={runFlow.id}
+          title={`Run now · ${runFlow.workflowName}`}
+          subtitle="Live results from the workflow run."
+          steps={runFlow.steps}
+          triggerEl={runFlow.triggerEl}
+          originPoint={runFlow.originPoint}
+          closeLabel="Close run results"
+          onClose={() => setRunFlow((current) => (current?.id === runFlow.id ? null : current))}
+        />
+      )}
 
       <div className="page-tabs-row">
         <Segmented
@@ -320,7 +306,7 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                     {filtered.map((workflow) => {
                       const melting = meltingIds.has(workflow.id);
                       return (
-                        <div key={workflow.id} className={cx('wf-row glass liquid-tilt', melting && 'is-melting', runBusyId === workflow.id && 'is-busy')} role="row" data-testid="workflow-row" data-workflow-id={workflow.id}>
+                        <div key={workflow.id} className={cx('wf-row glass liquid-tilt', melting && 'is-melting')} role="row" data-testid="workflow-row" data-workflow-id={workflow.id}>
                           <button
                             type="button"
                             className="wf-row-main"
@@ -341,7 +327,6 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
                             </span>
                           </button>
                           <div className="wf-row-menu">
-                            {runBusyId === workflow.id && <Spinner size={15} />}
                             <IconButton
                               label={`Workflow actions for ${workflow.name}`}
                               aria-haspopup="menu"
@@ -394,9 +379,9 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
               <div className="menu-title">{workflow.name}</div>
               <MenuItem
                 icon='Play'
-                disabled={!canManage || !workflow.active || runBusyId === workflow.id}
+                disabled={!canManage || !workflow.active}
                 hint={!canManage ? 'Owners only' : !workflow.active ? 'Off' : ''}
-                onClick={() => { closeMenu(); handleRunNow(workflow, origin); }}
+                onClick={(event) => { handleRunNow(workflow, event); closeMenu(); }}
               >
                 Run now
               </MenuItem>

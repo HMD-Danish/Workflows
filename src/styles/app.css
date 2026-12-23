@@ -4162,20 +4162,6 @@
   padding: 0 !important;
 }
 
-.alert-card .ac-textBlock {
-  margin: 0 0 2px !important;
-  font-size: 13px !important;
-  line-height: 19px !important;
-}
-
-.alert-card .ac-textBlock:last-child {
-  margin-bottom: 0 !important;
-}
-
-.alert-card .ac-textBlock p {
-  margin: 0 0 2px;
-}
-
 .alert-card .ac-separator {
   margin: 4px 0;
 }
@@ -4195,89 +4181,6 @@
 
 .alert-card .ac-image {
   border-radius: 8px;
-}
-
-/* Plain rows: Label: value, 13 px, 19 px line height, no table look */
-
-.alert-card .ac-factset {
-  display: block !important;
-  grid-template-columns: none !important;
-  width: auto !important;
-  max-width: 100%;
-  margin: 1px 0 0 !important;
-  column-gap: 0;
-  row-gap: 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  overflow: visible !important;
-}
-
-.alert-card .ac-factset > tbody {
-  display: block !important;
-}
-
-.alert-card .ac-factset > tbody > tr,
-.alert-card .ac-factset > tr {
-  display: block !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  line-height: 19px;
-  box-shadow: none !important;
-}
-
-.alert-card .ac-factset > tbody > tr > td,
-.alert-card .ac-factset > tr > td {
-  display: inline !important;
-  padding: 0 !important;
-  vertical-align: baseline !important;
-}
-
-.alert-card .ac-factset > tbody > tr > td:nth-child(2),
-.alert-card .ac-factset > tr > td:nth-child(2) {
-  display: none !important;
-}
-
-.alert-card .ac-fact-title {
-  max-width: none !important;
-  color: var(--text-2) !important;
-  -webkit-text-fill-color: var(--text-2);
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  line-height: 19px !important;
-  overflow-wrap: normal;
-}
-
-.alert-card .ac-fact-title::after {
-  content: ":";
-  color: var(--text-3);
-  font-weight: 400;
-}
-
-.alert-card .ac-fact-title .ac-textBlock {
-  display: inline !important;
-  margin: 0 !important;
-  color: var(--text-2) !important;
-  -webkit-text-fill-color: var(--text-2);
-  font-size: 13px !important;
-  line-height: 19px !important;
-  font-weight: 600 !important;
-}
-
-.alert-card .ac-fact-value {
-  color: var(--text) !important;
-  -webkit-text-fill-color: var(--text);
-}
-
-.alert-card .ac-fact-value .ac-textBlock {
-  display: inline !important;
-  margin: 0 0 0 3px !important;
-  color: var(--text) !important;
-  -webkit-text-fill-color: var(--text);
-  font-size: 13px !important;
-  line-height: 19px !important;
-  font-weight: 500 !important;
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 /* Small outlined action buttons */
@@ -4602,18 +4505,23 @@
   .team-channels, .team-chevron, .step-dots span { animation: none !important; transition: none !important; }
 }
 
-.channel-test-report { position: relative; overflow: hidden; transition: transform 0.3s var(--ease-out), opacity 0.3s ease; transform-origin: top right; }
-.channel-test-report.is-closing { transform: scale(0.12) translateY(-18px); opacity: 0; pointer-events: none; }
+.run-report.step-flow-panel { position: relative; overflow: hidden; transform-origin: center; transition: transform 0.32s var(--ease-out), opacity 0.28s ease; }
+.run-report.step-flow-panel.is-closing { transform: translate(var(--close-x, 0px), var(--close-y, -18px)) scale(var(--close-scale, 0.12)); opacity: 0; pointer-events: none; }
+.channel-test-report { margin-bottom: 0; }
+.wf-save-panel { margin-bottom: 4px; }
+.wd-resubmit-panel { margin: 0 0 14px; }
+.fb-step-panel { margin: 4px 0 12px; }
 .run-drain { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--text-3) 14%, transparent); overflow: hidden; }
 .run-drain span { display: block; height: 100%; background: var(--green-text); transform-origin: left; animation: run-drain 1.2s linear forwards; }
-.channel-test-report:hover .run-drain span, .channel-test-report:focus-within .run-drain span { animation-play-state: paused; }
+.run-report.is-paused .run-drain span { animation-play-state: paused; }
 @keyframes run-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .run-report-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .run-steps .step.is-fail .step-label { color: var(--red-text); font-weight: 650; }
+.run-steps .step.is-fail .step-detail { color: var(--red-text); }
 @media (prefers-reduced-motion: reduce) {
-  .channel-test-report { transition: opacity 0.2s ease; }
-  .channel-test-report.is-closing { transform: none; }
-  .run-drain span { animation: none; }
+  .run-report.step-flow-panel { transition: opacity 0.18s ease; }
+  .run-report.step-flow-panel.is-closing { transform: none; }
+  .run-drain { display: none; }
 }
 
 /* Admin live monitoring dashboard */

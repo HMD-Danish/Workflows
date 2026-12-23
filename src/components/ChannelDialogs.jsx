@@ -540,8 +540,8 @@ function buildSnippets(url, channelName) {
 }
 
 export function SnippetsDialog({
-  open, onClose, channel, workflows = [], workflowsLoading = false, onSendTest, sendingTest = false,
-  testRun = null, onOpenWorkflows, origin = null,
+  open, onClose, channel, workflows = [], workflowsLoading = false, onSendTest,
+  testPanel = null, onOpenWorkflows, origin = null,
 }) {
   const [tab, setTab] = useState('curl');
   const [selectedId, setSelectedId] = useState('');
@@ -559,20 +559,6 @@ export function SnippetsDialog({
   const selected = urlWorkflows.find((workflow) => workflow.id === selectedId) || urlWorkflows[0];
   const snippets = selected ? buildSnippets(selected.url, channel?.name) : null;
   const code = snippets ? snippets[tab] : '';
-  const testSteps = testRun ? [
-    { key: 'request', label: 'Test request sent', state: testRun.phase === 'running' ? 'run' : 'ok' },
-    {
-      key: 'workflow',
-      label: 'Active workflow checked',
-      state: testRun.phase === 'running' ? 'wait' : testRun.phase === 'ok' ? 'ok' : 'fail',
-      detail: testRun.error || '',
-    },
-    {
-      key: 'alert',
-      label: `Alert posted to #${channel?.name || 'channel'}`,
-      state: testRun.phase === 'ok' && testRun.alert ? 'ok' : 'wait',
-    },
-  ] : [];
   const tabLabel = { curl: 'curl', powershell: 'PowerShell', python: 'Python' }[tab];
 
   return (
@@ -635,21 +621,11 @@ export function SnippetsDialog({
             )}
           </>
         )}
-        {testRun && (
-          <div className="run-report test-run-report glass-inset" role="status" aria-live="polite">
-            <div className="run-report-head">
-              <div>
-                <p className="run-report-title">Send test alert</p>
-                <p className="run-report-sub">Live results from the test request.</p>
-              </div>
-            </div>
-            <RunSteps label="Test alert steps" steps={testSteps} />
-          </div>
-        )}
+        {testPanel}
         <div className="dialog-actions snippets-actions">
           <Button variant="secondary" onClick={onClose}>Close</Button>
           {selected && (
-            <Button variant="primary" icon='Send' loading={sendingTest} onClick={onSendTest} disabled={!selected.active}>
+            <Button variant="primary" icon='Send' onClick={onSendTest} disabled={!selected.active}>
               Send test alert
             </Button>
           )}

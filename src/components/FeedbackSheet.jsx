@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
-import { cx, errorText, prefersReducedMotion } from '../lib/utils.js';
+import { cx } from '../lib/utils.js';
 import { Icon } from './Icon.jsx';
+import StepFlowPanel from './StepFlow.jsx';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_COMMENT = 500;
@@ -26,12 +27,12 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
   const [comment, setComment] = useState('');
   const [website, setWebsite] = useState(''); // honeypot
   const [startedAt, setStartedAt] = useState(0);
-  const [phase, setPhase] = useState('idle'); // idle | sending | sent
-  const [doneView, setDoneView] = useState(false);
+  const [sendFlow, setSendFlow] = useState(null);
+  const sendSeq = useRef(0);
+  const refocusSendRef = useRef(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [popTick, setPopTick] = useState(0);
-  const [ripples, setRipples] = useState([]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -49,11 +50,9 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
     setComment('');
     setWebsite('');
     setStartedAt(Date.now());
-    setPhase('idle');
-    setDoneView(false);
+    setSendFlow(null);
     setError('');
     setPopTick(0);
-    setRipples([]);
     previousFocus.current = document.activeElement;
     const focusTimer = setTimeout(() => {
       const target = panelRef.current?.querySelector('.fb-star');
@@ -73,7 +72,7 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
     if (!open) return undefined;
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
-        if (phase === 'sending') return;
+        if (sendFlow) return;
         event.preventDefault();
         onCloseRef.current?.();
         return;
@@ -96,7 +95,13 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, phase]);
+  }, [open, sendFlow]);
+
+  useEffect(() => {
+    if (sendFlow || !refocusSendRef.current) return;
+    refocusSendRef.current = false;
+    document.querySelector('.fb-send')?.focus?.({ preventScroll: true });
+  }, [sendFlow]);
 
   useEffect(() => {
     if (!open || !shakeKey) return undefined;
@@ -117,12 +122,11 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
   };
 
   const handleBackdrop = () => {
-    if (phase !== 'sending') onCloseRef.current?.();
+    if (!sendFlow) onCloseRef.current?.();
   };
 
-  const handleSend = async (event) => {
+  const handleSend = (event) => {
     event?.preventDefault?.();
-    if (phase === 'sending' || phase === 'sent') return;
     setError('');
     if (!rating) {
       fail('Choose a rating from 1 to 5.');
@@ -142,42 +146,40 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
       return;
     }
 
-    // Ripple effect (skipped when the user prefers reduced motion).
-    if (!prefersReducedMotion()) {
-      const id = `${Date.now()}-${Math.random()}`;
-      setRipples((items) => [...items.slice(-2), id]);
-      const timer = setTimeout(() => {
-        timers.current.delete(timer);
-        setRipples((items) => items.filter((item) => item !== id));
-      }, 650);
-      timers.current.add(timer);
-    }
-
-    setPhase('sending');
-    try {
-      await api('/feedback', {
-        method: 'POST',
-        body: {
-          rating,
-          email: cleanEmail,
-          comment: comment.trim(),
-          website,
-          startedAt,
+    const submitBtn = event?.currentTarget || null;
+    const rect = submitBtn?.getBoundingClientRect?.();
+    const originPoint = rect && (rect.width || rect.height || rect.left || rect.top)
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : null;
+    const payload = {
+      rating,
+      email: cleanEmail,
+      comment: comment.trim(),
+      website,
+      startedAt,
+    };
+    const id = ++sendSeq.current;
+    setSendFlow({
+      id,
+      originPoint,
+      steps: [
+        {
+          key: 'checked',
+          label: 'Details checked',
+          run: (signal) => api('/feedback?stage=check', { method: 'POST', body: payload, signal }),
         },
-      });
-      setPhase('sent');
-      setError('');
-      toast('Thank you. Your feedback was sent.', 'success');
-      // Keep the morphing Send button on screen for a moment before the success view.
-      const doneTimer = setTimeout(() => {
-        timers.current.delete(doneTimer);
-        setDoneView(true);
-      }, prefersReducedMotion() ? 250 : 1050);
-      timers.current.add(doneTimer);
-    } catch (failure) {
-      setPhase('idle');
-      fail(errorText(failure, 'Your feedback could not be sent. Please try again.'));
-    }
+        {
+          key: 'sent',
+          label: 'Feedback sent',
+          run: async (signal) => {
+            const result = await api('/feedback', { method: 'POST', body: payload, signal });
+            if (!result?.ok) throw new Error(result?.error || 'Your feedback could not be sent.');
+            toast('Thank you. Your feedback was sent.', 'success');
+            return { ...result, detail: result.forwarded ? '' : 'Saved for delivery' };
+          },
+        },
+      ],
+    });
   };
 
   const activeStar = hover || rating;
@@ -186,30 +188,39 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
       <div className="fb-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) handleBackdrop(); }} />
       <section
         ref={panelRef}
-        className={cx('fb-sheet', phase === 'sent' && 'is-sent')}
+        className={cx('fb-sheet', sendFlow && 'is-sending-feedback')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
         <span className="fb-grabber" aria-hidden="true" />
-        <button
-          type="button"
-          className="fb-close"
-          onClick={() => { if (phase !== 'sending') onCloseRef.current?.(); }}
-          aria-label="Close feedback"
-          disabled={phase === 'sending'}
-        >
-          <Icon name="X" size={17} />
-        </button>
+        {!sendFlow && (
+          <button
+            type="button"
+            className="fb-close"
+            onClick={() => onCloseRef.current?.()}
+            aria-label="Close feedback"
+          >
+            <Icon name="X" size={17} />
+          </button>
+        )}
 
-        {phase === 'sent' && doneView ? (
-          <div className="fb-done" role="status">
-            <span className="fb-done-mark" aria-hidden="true"><Icon name="Check" size={28} /></span>
-            <h2 id={titleId}>Thank you for your feedback</h2>
-            <p>Your note is on its way to the FlowTeams team.</p>
-            <button type="button" className="fb-done-btn" onClick={() => onCloseRef.current?.()}>Done</button>
-          </div>
+        {sendFlow ? (
+          <StepFlowPanel
+            key={sendFlow.id}
+            title="Send feedback"
+            subtitle="Sending your note to the FlowTeams team."
+            steps={sendFlow.steps}
+            originPoint={sendFlow.originPoint}
+            className="fb-step-panel"
+            closeLabel="Close feedback progress"
+            onClose={({ auto }) => {
+              setSendFlow(null);
+              if (auto) onCloseRef.current?.();
+              else refocusSendRef.current = true;
+            }}
+          />
         ) : (
           <form ref={formRef} className="fb-form" onSubmit={handleSend} noValidate>
             <header className="fb-head">
@@ -238,7 +249,6 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                       aria-label={`${star} star${star === 1 ? '' : 's'}`}
                       className={cx('fb-star', filled && 'is-filled', preview && 'is-preview', star === activeStar && 'is-current')}
                       style={{ '--i': star - 1 }}
-                      disabled={phase !== 'idle'}
                       onMouseEnter={() => setHover(star)}
                       onFocus={() => setHover(star)}
                       onBlur={() => setHover(0)}
@@ -272,7 +282,6 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                 placeholder="name@company.com"
                 maxLength={254}
                 value={email}
-                disabled={phase !== 'idle'}
                 onChange={(event) => { setEmail(event.target.value); if (error) setError(''); }}
              />
             </div>
@@ -289,7 +298,6 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
                 maxLength={MAX_COMMENT}
                 placeholder="Tell us what worked well or what we can improve"
                 value={comment}
-                disabled={phase !== 'idle'}
                 onChange={(event) => { setComment(event.target.value.slice(0, MAX_COMMENT)); if (error) setError(''); }}
              />
             </div>
@@ -319,29 +327,16 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
 
             <button
               type="button"
-              className={cx(
-                'fb-send',
-                phase === 'sending' && 'is-sending',
-                phase === 'sent' && 'is-sent',
-                !rating && phase === 'idle' && 'is-waiting',
-              )}
+              className={cx('fb-send', !rating && 'is-waiting')}
               onClick={handleSend}
-              disabled={phase !== 'idle'}
-              aria-busy={phase === 'sending' || undefined}
-              aria-label={phase === 'sent' ? 'Feedback sent' : undefined}
             >
-              {ripples.map((id) => <span key={id} className="fb-ripple" aria-hidden="true" />)}
-              <span className="fb-send-label">{phase === 'sending' ? 'Sending…' : 'Send'}</span>
+              <span className="fb-send-label">Send</span>
               <span className="fb-check" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                   <path pathLength="1" d="M5 12.5l4.6 4.6L19 7.5" />
                 </svg>
               </span>
             </button>
-
-            {phase === 'sent' && (
-              <p className="fb-sent-note" role="status">Thank you. Your feedback was sent.</p>
-            )}
 
             <p className="fb-privacy">Your email is used only to follow up on your feedback.</p>
           </form>
