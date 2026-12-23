@@ -116,9 +116,9 @@ The logo is never redrawn by hand. `src/lib/brand.js` holds the geometry (100×1
 - Accessibility: the frame is a `role="region"` with an `aria-label` summary, the ad's headings are non-heading text, visible captions show the active scene's words, and the login form keeps the only `h1`. Only the plain text "Microsoft 365" is used; there are no Microsoft logos or endorsement marks.
 - Reduced motion: shows the final scene as a still image with the Replay button and skips all animations.
 
-## Compact alert card specification
+## Alert post and Adaptive Card specification (v1.0.0)
 
-One alert is one post. Nothing is collapsed. These values come from `src/styles/app.css` (post and actions) and the end of `src/styles/cards.css` (card contents).
+One alert is one post. Nothing is collapsed. These values come from `src/styles/app.css`, `src/styles/alert-card.css` and `src/styles/cards.css`.
 
 ### Post
 
@@ -127,34 +127,36 @@ One alert is one post. Nothing is collapsed. These values come from `src/styles/
 | Container | full width, flex row, 8 px gap, padding `10px 12px 7px` (`9px 10px 6px` at ≤ 640 px), radius 12 px |
 | Avatar | 28 px round avatar with workflow initials, top aligned |
 | Sender line | **workflow name** in 600 weight + "via Workflows" in tertiary colour, 12.5 px / 18 px line |
-| Time | 11.5 px, 18 px line, relative time, full date in title tooltip |
-| Severity | small text after the time (for example "· High") |
-| Card | starts under the sender line, left aligned, width fits content |
+| Time | 11.5 px, 18 px line, friendly local time; full UTC date/time in the hover tooltip |
+| New pill | small accent pill shown only for alerts that arrived live and have not been seen |
+| Card | starts under the sender line, left aligned, one bordered card per alert |
 | Actions row | React and Reply, 24 px high, 12 px text, pill hover background, scale 0.96 on press |
 | Reaction | "React" becomes active and shows a "👍 1" chip (`reaction-chip`, 22 px high) |
 | Reply | opens a 28 px pill input with a small Send button; saved reply shows as "**You** <text>" |
 
-### Card
+### Payload card
 
 | Part | Spec |
 | --- | --- |
-| Width | `width: fit-content; max-width: min(480px, 100%); min-width: min(220px, 100%)` (mobile: full available width, no overflow) |
-| Background | `--surface` (light), `rgba(28, 28, 30, 0.92)` (dark), hairline border, soft shadow |
-| Coloured edge | 2 px left edge (`::before`) — red for Triggered, amber for Acknowledged, green for Resolved |
-| Title row | bold title line first (14 px, 600 weight, 19 px line; 13.5 px on mobile) with the tiny status badge beside it |
-| Status badge | 10.5 px text, 14 px line, pill, with an 11 px SF-style symbol: warning triangle (Triggered), half-filled clock (Acknowledged), filled check circle (Resolved) |
-| Duplicate title | hidden inside the rendered card when the post heading already shows it (`dedupeTitle`) |
-| Details | optional one-line summary shown only when the card does not already contain the same words, 13 px / 19 px |
-| Field rows | one row per field: `Label : value`; label in secondary colour, value in primary colour; 13 px with 19 px line height (18–20 px spec), weight 500; no table borders or grid lines; empty fields hidden |
+| Width | `width: fit-content; max-width: min(640px, 100%); min-width: min(220px, 100%)` (mobile: full available width, no overflow) |
+| Background | light: `rgb(245, 245, 247)` (`--fill-2` / Apple system grey 6); dark: `rgb(28, 28, 30)` (`--surface` dark); 1 px hairline border, 14 px radius, 16 px padding |
+| Content | **only the payload**: `AdaptiveCardView` for Adaptive Cards, or the text/key-value fallback. No app-added Source, Incident Number, Message, Sent At, ID/copy chip, footer, footer divider, status badge, coloured edge or duplicate-title suppression inside the card |
+| Adaptive Card text | rendered by the official `adaptivecards` library from the payload: TextBlock size, weight, colour, subtle, wrap, alignment and spacing; empty TextBlocks stay visible; all lines stay in payload order |
+| Splunk On-Call example | five TextBlocks: `On-Call User` 20 px / 700 (Large); `State`, `Team Name`, `Group ID`, `Override User` 16 px / 700 (Medium) with 3 px Small spacing; empty `Override User:` still shown |
+| Facts | FactSet two-column label/value grid, values wrap, empty values preserved; no grid lines |
+| Actions and inputs | outlined pill buttons for OpenUrl (safe HTTP/HTTPS), ShowCard, ToggleVisibility and Submit; inputs and labels render in place |
 | Long text | wraps onto the next line only when too long; nothing is cut with ellipsis or hidden |
-| Long IDs | the footer incident chip truncates in the middle (20 chars) and copies the full value on tap; copy icon changes to a check mark for 1.7 s |
-| Footer | thin divider line, small grey incident chip on the left and "Alerts via Workflows" on the right |
-| Action buttons | small outlined pill buttons (OpenUrl), 30 px high, 12.5 px text; still visible inside the card |
-| Inputs and forms | compact inputs, labels and Submit buttons from Adaptive Cards work in place |
-| Card height (measured on the live site) | 3 fields 124 px; 6 fields 181 px (target about 140–180 px); 12 fields 295 px; long text 431 px; empty fields 124 px; with OpenUrl button 187 px; Splunk On-Call alert 223 px |
 | Mobile | 390 px wide: no horizontal overflow; the card fills the post width |
 
-The compact card rules in `cards.css` are scoped to `.alert-card` and override the older two-column fact grid and table rules. Nested `<p>` elements inside fact cells are forced inline so each field stays on one line.
+The old compact card overrides in `cards.css` (forced 13 px text, hidden fact values, footer, coloured edge and max-width 480 px) were removed in v1.0.0. Use the live `live-*.png` screenshots in `docs/screenshots/` for the current appearance.
+
+### Shared step flow (`StepFlowPanel`)
+
+- One panel for every progress flow: Send test alert, Run now, Resubmit, Retry delivery, workflow save/edit and feedback.
+- Steps run in order from real staged responses. Only the current step spins; a tick appears only on true success; a connecting line fills as the next step starts; later steps are grey.
+- After the last tick the panel holds about 1.2 s, fills a drain line along the bottom, then shrinks and fades toward its trigger. Hover or keyboard focus inside pauses the hold; countdown resumes when the pointer leaves or focus moves out.
+- Failure stays open: failed step red, short detail message, Retry button; later steps stay grey. X or Escape closes a failed panel; focus returns to the trigger; results are announced in `aria-live`.
+- Reduced motion: no shrink/drain animation; the panel fades only and keeps the same hold, pause and failure rules.
 
 ## Accessibility
 

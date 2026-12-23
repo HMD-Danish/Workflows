@@ -85,3 +85,12 @@ The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend acc
 - A Worker-side `setInterval` flush; the Worker flushes its in-memory summary counters after API responses, so counters from a very short isolate that serves only GET requests can be lost when the isolate ends.
 
 The dashboard marks these areas as unavailable/defaults instead of simulating data.
+
+## Production configuration at v1.0.0 (23 December 2026)
+
+Verified by variable names only (values never read into logs or docs):
+
+- **Set in production:** `FEEDBACK_WEBHOOK_URL` (feedback Adaptive Card delivery) and `ADMIN_PROMOTE_TOKEN` (admin bootstrap token); bindings `DB` and `REALTIME`.
+- **Not set in production:** `RESEND_API_KEY`, `EMAIL_FROM`, `APP_ORIGIN`, `ALERT_WEBHOOK_URLS`, `HEALTH_REPORT_TOKEN`, `HEALTH_CHECK_URL`, and any Slack/Splunk On-Call/ntfy-specific variables. The app does not use Slack, Splunk or ntfy API keys directly: alerts arrive through a FlowTeams workflow webhook URL, and optional grouped monitoring alerts can be forwarded to comma-separated HTTPS URLs in `ALERT_WEBHOOK_URLS`.
+- **Effect:** forgot-password e-mail delivery and external multi-destination forwarding are inactive until those optional variables are set; the in-app admin reset link and all in-app alert channels work without them. Splunk On-Call and Slack/ntfy webhooks are configured by creating a workflow and pasting its FlowTeams URL into the destination service (see [SPLUNK_ONCALL.md](SPLUNK_ONCALL.md)).
+- **Uptime monitor settings:** point an external HTTPS monitor at `GET /api/health`, expecting HTTP 200 and `{"status":"ok","db":"ok"}`. To feed outside-in history into Admin → System → Network, have the monitor POST its result to `/api/health/report` with the `HEALTH_REPORT_TOKEN` header. Check interval 60–300 s, timeout 10 s, alert after 2–3 failures.

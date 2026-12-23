@@ -118,3 +118,25 @@ Major decisions for FlowTeams, what was chosen, and why.
 **Decision:** Use placeholders (`<WEBHOOK_URL>`, `example.com`) in all docs. Never commit `.env`, database files, logs, build output or screenshots with real credentials or personal data. Blur test account e-mail and test fixture values in screenshots.
 
 **Why:** The repository is private, but documentation is often copied or shared. Real webhook URLs grant posting rights, so they must stay out of Git. The secret scan covers both the working tree and full history.
+
+## 12. Payload-faithful Adaptive Cards and payload-only alert posts (v1.0.0)
+
+**Decision:** For Adaptive Card payloads, FlowTeams renders only what the sender sent inside one bordered card and adds nothing but the outer sender line, time, optional `New` pill and React/Reply row. Empty TextBlocks and all lines are preserved; no title dedupe, field hiding, compact overrides or status chrome are applied inside the card. Fallbacks apply only when there is no Adaptive Card.
+
+**Why:** Alert senders design their own cards. Dropping or restyling lines (especially the Splunk On-Call `State` and empty `Override User` lines) loses information and breaks sender intent. A single faithful renderer keeps payloads predictable and testable.
+
+**Trade-off:** Cards can be taller than the old compact layout, and status is no longer injected as a badge for Adaptive Card posts; the payload itself carries state. CSP images were widened to HTTPS so card images work, while scripts stay self-only.
+
+## 13. Shared staged StepFlow with real backend progress (v1.0.0)
+
+**Decision:** Use one `StepFlowPanel` for every multi-step progress flow, driven by real staged API calls (`?stage=`) where order matters, with a ~1.2 s auto-close hold that pauses on pointer movement or focus, drains the progress line only during the hold, and stays open with Retry on failure.
+
+**Why:** Duplicated panels behaved differently, some never closed, and fake timers misrepresented real failures. One shared component gives consistent timing, focus return, reduced-motion behaviour and truthful ticks.
+
+**Trade-off:** Staged requests increase request count slightly (still well within allowance) and need identical stage support in Node and Worker. Hover pause begins on pointer movement so a panel replacing a form under the cursor does not immediately pause and stay open.
+
+## 14. Release backup limitation and additive migrations (v1.0.0)
+
+**Decision:** Proceed with the v1.0.0 deploy despite no direct D1 export being available, because no production data migration was added and the previous deployment remains a rollback point; document the gap and require a dashboard D1 export before the next schema change.
+
+**Why:** All schema setup is idempotent and additive, and existing webhook/data paths were unchanged. Stopping the release without a storage credential would not create a backup; the actionable step is an owner export with Cloudflare/Sites access.

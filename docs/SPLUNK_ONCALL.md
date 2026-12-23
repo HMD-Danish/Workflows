@@ -19,9 +19,40 @@ Notes:
 
 - No FlowTeams login, cookie or extra header is needed. The URL contains the workflow ID and its secret.
 - One outgoing webhook per FlowTeams workflow URL. Use several workflows if you want different channels or filters.
-- Each event (trigger, acknowledge, resolve) creates a new compact post. Acknowledge and resolve posts show the amber and green status badges.
-- Empty fields are hidden in the feed.
-- If your Splunk On-Call template leaves a variable as `${{VARIABLE_NAME}}`, FlowTeams hides or replaces it so the raw placeholder never appears in the feed (see below).
+- Each event (trigger, acknowledge, resolve) creates a new alert post: avatar, sender line, friendly local time, optional `New` pill, one bordered payload card, then React and Reply. FlowTeams adds no Source, Incident Number, Message, Sent At, ID chip, footer or status badge inside an Adaptive Card post.
+- For Adaptive Card payloads every TextBlock is shown in payload order, including empty values such as `Override User:`; weight, size and spacing come from the JSON. For legacy Splunk field payloads (not Adaptive Cards), empty routing fields are hidden in the fallback fact list.
+- A `$schema` field is ignored and never fetched. If a template leaves `${{VARIABLE_NAME}}` unresolved, FlowTeams removes the placeholder from display so raw placeholder text never appears in the feed.
+
+## Adaptive Card payload from Splunk On-Call (v1.0.0 faithful rendering)
+
+This is the exact Adaptive Card shape tested for release `v1.0.0` (version `1.0`, `$schema` ignored). The sender's placeholders are filled before sending; values such as `thribhuvan` or `Demo On-Call` are examples only.
+
+```json
+{
+  "type": "message",
+  "attachments": [
+    {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "content": {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.0",
+        "body": [
+          { "type": "TextBlock", "text": "On-Call User: <ON_CALL_USER>", "weight": "Bolder", "size": "Large", "wrap": true },
+          { "type": "TextBlock", "text": "State: Triggered", "weight": "Bolder", "size": "Medium", "spacing": "Small", "wrap": true },
+          { "type": "TextBlock", "text": "Team Name: <TEAM_NAME>", "weight": "Bolder", "size": "Medium", "spacing": "Small", "wrap": true },
+          { "type": "TextBlock", "text": "Group ID: <GROUP_ID>", "weight": "Bolder", "size": "Medium", "spacing": "Small", "wrap": true },
+          { "type": "TextBlock", "text": "Override User: <OVERRIDE_USER>", "weight": "Bolder", "size": "Medium", "spacing": "Small", "wrap": true }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Expected result in FlowTeams: all five TextBlocks appear as five lines in this order. `On-Call User` renders at 20 px / 700; the other four render at 16 px / 700 with Small spacing (3 px); an empty Override User value still shows the line as `Override User:`. The card must not show extra app fields, and the original payload/card stays stored unchanged for Run history and Resubmit. A live production demo used `On-Call User: Demo On-Call`, `Team Name: Demo Ops Team`, `Group ID: team-demo-0001` and an empty Override User; screenshots are in [docs/screenshots](screenshots/) (`live-splunk-alert-light.png`, `live-splunk-alert-dark.png`).
+
+Fallback shapes (plain `{"text": "..."}`, MessageCard and generic JSON) still show their text or key/value list in the same bordered card container.
 
 ## Exact payload used
 

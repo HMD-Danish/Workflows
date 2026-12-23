@@ -39,3 +39,11 @@ Remaining work and ideas for FlowTeams. Nothing here is committed; listed by pri
 - Apple design system, LoginAd player, compact one-post-per-alert feed, auto-scroll fix.
 - Freebuff Sites deployment with D1 and realtime; Render Blueprint kept as an option.
 - Documentation set in `docs/`.
+- v1.0.0: payload-only Adaptive Card alert posts with faithful TextBlock/FactSet/ColumnSet/HTTPS image/action rendering; shared staged `StepFlowPanel` with auto-close, pause, Retry, focus return and reduced motion; admin user deletion, cleanup preview/export, profile and mobile side menus; release deploy, live smoke tests and redacted live screenshots.
+
+## Known release follow-ups (v1.0.0)
+
+1. **Production D1 backup:** export users, teams, channels, workflows, alerts and feedback to a private location outside the repo. This was blocked in the release workspace by missing Cloudflare/D1 credentials. Do it before the next schema change.
+2. **Clean up residual test accounts:** delete the demo account and live test-suite accounts from Admin → Users (no account self-delete route, no admin session in the release workspace).
+3. **Fresh admin screenshots:** capture live admin system dashboard, users and security feed screenshots after signing in as an admin; earlier phase5 screenshots are not from v1.0.0.
+4. **GitHub metadata:** set the repository description, topics and social preview image (`docs/brand/github-social-preview.png`) in GitHub settings; the release workspace has no GitHub settings token.

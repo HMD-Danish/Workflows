@@ -264,3 +264,11 @@ Live tests, production cleanup of test rows and before/after usage measurements 
 - Alert rules are saved once when an admin saves them (`app_config` key `alert_rules`, one row) plus one audit row. Evaluation writes only on a state change: one `app_config` row when an incident opens, gains a rule after cooldown, or recovers, plus the grouped alert and run rows when `#system-health` is active. Automatic evaluation runs at most once every 5 minutes after a non-GET API request; GET requests, page loads and health checks never write.
 - Hourly monitoring summaries (`metric_summaries`) are counted in memory and upserted as one row: at most once every 5 minutes, once when the UTC hour changes, and once on server shutdown. `GET /api/admin/dashboard` and `GET /api/health` never trigger this flush. Hourly rows older than 30 days are pruned during a flush (at most once per day).
 - Outside-in health checks (`health_checks`) write one row only when an admin clicks **Run outside-in check now** (`POST /api/admin/health-checks/run`) or when a configured external monitor reports to `POST /api/health/report` (one row per 5 minutes at most). Rows older than 7 days are pruned on insert. The public `GET /api/health` endpoint still writes nothing.
+
+## v1.0.0 release (23 December 2026)
+
+- Staged progress calls (`?stage=request|workflow|check|deliver`) do not add database writes: each stage performs only its existing slice of work. The feedback `check` stage is read/validation only and writes nothing; the final delivery POST still writes once as before.
+- Adaptive Card rendering is client-side; preserving payload text and empty fields adds no server writes. CSP `img-src 'self' https:` and the card sanitiser do not touch storage.
+- Send test alert, Run now, Resubmit and Retry delivery use the existing alert/run write paths; Retry delivery creates one new alert/run pair, like Resubmit.
+- No schema migration adds tables, columns or backfills in this release. Production quota at deploy: about 9,660 monthly requests (232 daily), 49,590 monthly D1 writes (191 daily), 3.7 MB storage; host active, not paused.
+- Cleanup of leftover production test/demo accounts was not run because no admin credentials or D1 API token exist in the release workspace. Use Admin → Users or `scripts/cleanup-test-data.mjs` with access; see [TESTING.md](TESTING.md).
