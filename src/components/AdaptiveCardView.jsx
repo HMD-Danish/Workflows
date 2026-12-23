@@ -18,6 +18,16 @@ function isHttpUrl(value) {
   }
 }
 
+function isHttpsUrl(value) {
+  if (typeof value !== 'string') return false;
+  if (!/^https:\/\//i.test(value.trim())) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 if (typeof window !== 'undefined' && !window.markdownit) {
   // html: false keeps raw HTML out; validateLink blocks javascript:, data: and vbscript: links.
   window.markdownit = () => markdownit({
@@ -32,7 +42,9 @@ const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text"
 const MONO = '"SF Mono", ui-monospace, Menlo, monospace';
 
 // Register the Table card element once at load; importing it also keeps its module in the bundle.
-AdaptiveCards.GlobalRegistry.defaultElements.register('Table', AdaptiveTable, AdaptiveCards.Versions.v1_5);
+// Registering from v1.0 lets a card keep its original payload version (for example 1.0 or 1.4)
+// and still render Table elements when the sender includes them.
+AdaptiveCards.GlobalRegistry.defaultElements.register('Table', AdaptiveTable, AdaptiveCards.Versions.v1_0 || AdaptiveCards.Versions.v1_5);
 
 // Read the active design tokens from the CSS token file so Adaptive Card colours always match the theme.
 function readThemeTokens(themeMode) {
@@ -70,7 +82,7 @@ function buildHostConfig(themeMode) {
   if (hc.fontTypes?.default) hc.fontTypes.default.fontFamily = FONT;
   if (hc.fontTypes?.monospace) hc.fontTypes.monospace.fontFamily = MONO;
   Object.assign(hc.fontSizes, { small: 12, default: 14, medium: 16, large: 20, extraLarge: 25 });
-  Object.assign(hc.fontWeights, { lighter: 300, default: 400, bolder: 650 });
+  Object.assign(hc.fontWeights, { lighter: 300, default: 400, bolder: 700 });
   if (hc.imageSizes) Object.assign(hc.imageSizes, { small: 56, medium: 112, large: 180 });
   if (hc.separator) {
     hc.separator.lineThickness = 1;
@@ -116,13 +128,25 @@ function buildHostConfig(themeMode) {
 }
 
 function sanitizeRenderedDom(container) {
-  // Remote and data: images are blocked: cards must not load third-party content.
-  container.querySelectorAll('script, iframe, object, embed, base, form, img, picture, source, video, audio, link').forEach((node) => node.remove());
+  // Scripts, frames and media are removed. Images are allowed only from https URLs.
+  container.querySelectorAll('script, iframe, object, embed, base, form, picture, source, video, audio, link').forEach((node) => node.remove());
+  container.querySelectorAll('img').forEach((image) => {
+    const src = image.getAttribute('src') || '';
+    if (!isHttpsUrl(src)) {
+      image.remove();
+      return;
+    }
+    image.setAttribute('src', src.trim());
+    image.setAttribute('loading', 'lazy');
+    image.setAttribute('decoding', 'async');
+    image.setAttribute('referrerpolicy', 'no-referrer');
+    image.removeAttribute('srcset');
+  });
   container.querySelectorAll('*').forEach((node) => {
     for (const attr of [...node.attributes]) {
       const name = attr.name.toLowerCase();
       if (name.startsWith('on')) node.removeAttribute(attr.name);
-      if (['srcdoc', 'formaction', 'srcset', 'ping'].includes(name)) node.removeAttribute(attr.name);
+      if (['srcdoc', 'formaction', 'srcset', 'ping', 'background'].includes(name)) node.removeAttribute(attr.name);
       if (name === 'style' && /url\s*\(|expression\s*\(/i.test(attr.value || '')) node.removeAttribute(attr.name);
     }
   });
@@ -139,7 +163,7 @@ function sanitizeRenderedDom(container) {
   });
 }
 
-export default function AdaptiveCardView({ card, onSubmit, className = '', ariaLabel = 'Alert card', dedupeTitle = '' }) {
+export default function AdaptiveCardView({ card, onSubmit, className = '', ariaLabel = 'Alert card' }) {
   const { mode } = useTheme();
   const containerRef = useRef(null);
   const submitRef = useRef(onSubmit);
@@ -152,6 +176,18 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
     setError('');
     if (!card || typeof card !== 'object') {
       setError('This alert does not have a card to show.');
+      return undefined;
+    }
+
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(card);
+    } catch {
+      setError('This card has an invalid format and could not be shown.');
+      return undefined;
+    }
+    if (serialized.length > 512 * 1024) {
+      setError('This card is too large to display safely.');
       return undefined;
     }
 
@@ -173,6 +209,13 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
         const actionType = typeof action?.getJsonTypeName === 'function'
           ? action.getJsonTypeName()
           : action?.constructor?.name;
+        if (actionType === 'Action.OpenUrl') {
+          const url = typeof action?.url === 'string' ? action.url.trim() : '';
+          if (isHttpUrl(url)) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }
+          return;
+        }
         if (actionType === 'Action.Submit' || actionType === 'Action.Execute') {
           let data = {};
           try {
@@ -189,31 +232,22 @@ export default function AdaptiveCardView({ card, onSubmit, className = '', ariaL
       };
       const parsed = adaptiveCard.parse(card);
       if (parsed === false) {
+        container.replaceChildren();
         setError('This card has an invalid format and could not be shown.');
         return undefined;
       }
       adaptiveCard.render(container);
       sanitizeRenderedDom(container);
-      // The post heading already shows the alert title. Hide the same title inside the card so it is not repeated.
-      if (dedupeTitle) {
-        const wanted = String(dedupeTitle).replace(/\s+/g, ' ').trim();
-        for (const block of container.querySelectorAll('.ac-textBlock')) {
-          if (block.textContent.replace(/\s+/g, ' ').trim() === wanted) {
-            block.classList.add('ac-dedupe-title');
-            break;
-          }
-        }
-      }
     } catch (renderError) {
       console.error('Adaptive Card render failed', renderError);
       if (typeof window !== 'undefined') window.__ftAcError = String(renderError?.stack || renderError);
       container.replaceChildren();
-      setError('This card could not be shown. Open Details to see the original payload.');
+      setError('This card could not be shown safely. The original payload is in Run history.');
     }
     return () => {
       try { container.replaceChildren(); } catch { /* ignore */ }
     };
-  }, [card, mode, dedupeTitle]);
+  }, [card, mode]);
 
   if (error) {
     return (

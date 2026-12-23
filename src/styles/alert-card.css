@@ -1,6 +1,5 @@
 /* ==========================================================================
-   FlowTeams — readable alert card (roomy layout, grouped facts, clear type)
-   Loaded after app.css and cards.css so it replaces the old compact card.
+   FlowTeams — alert post: sender line, one bordered payload card, reactions
    ========================================================================== */
 
 .alert-row.alert-post {
@@ -31,7 +30,7 @@
 
 .alert-post .alert-avatar {
   flex: 0 0 auto;
-  margin-top: 4px;
+  margin-top: 2px;
   line-height: 0;
 }
 
@@ -51,53 +50,13 @@
   padding: 0;
 }
 
-.alert-card {
-  position: relative;
+.alert-post-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: 100%;
   max-width: 640px;
   min-width: 0;
-  margin-top: 0;
-  padding: 18px 18px 16px 19px;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--surface);
-  border: 1px solid var(--stroke-2);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--black) 5%, transparent);
-  transition: box-shadow 0.28s ease, border-color 0.22s ease;
-}
-
-[data-theme="dark"] .alert-card {
-  box-shadow: 0 2px 12px color-mix(in srgb, var(--black) 35%, transparent);
-}
-
-.alert-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 3px;
-  background: var(--red);
-  transition: background 0.25s ease;
-}
-
-.alert-card.status-acknowledged::before { background: var(--amber); }
-.alert-card.status-resolved::before { background: var(--green); }
-
-.alert-post:hover .alert-card {
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 9%, transparent);
-}
-
-[data-theme="dark"] .alert-post:hover .alert-card {
-  box-shadow: 0 10px 26px color-mix(in srgb, var(--black) 48%, transparent);
-}
-
-/* Header: sender, time and severity above the title and badge */
-
-.alert-card-header {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .alert-post-head {
@@ -105,15 +64,20 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 7px;
-  min-height: 0;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 13px;
   line-height: 1.45;
+  color: var(--text-2);
 }
 
 .alert-post-head .alert-sender {
   display: inline;
+  min-width: 0;
+  color: var(--text-2);
   font-size: 13px;
   line-height: 1.45;
-  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 .alert-post-head .alert-sender strong {
@@ -123,10 +87,11 @@
 
 .alert-post-head .alert-time {
   margin-left: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  font-weight: 450;
   color: var(--text-2);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.45;
+  white-space: nowrap;
 }
 
 .alert-meta-sep {
@@ -135,476 +100,146 @@
   line-height: 1;
 }
 
-.alert-severity {
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
-.alert-severity::before {
-  content: none;
-}
-
-.alert-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 10px;
-  width: 100%;
-}
-
-.alert-card .alert-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  color: var(--text);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.alert-card .status-badge {
-  flex: 0 0 auto;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: 0;
-}
-
-.alert-card .status-badge .status-symbol {
-  width: 13px;
-  height: 13px;
-}
-
-/* Grouped facts, message block and hairlines */
-
-.alert-card-groups {
-  display: flex;
-  flex-direction: column;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--stroke-2);
-}
-
-.alert-card-groups > * {
-  padding: 12px 0;
-}
-
-.alert-card-groups > *:first-child {
-  padding-top: 0;
-}
-
-.alert-card-groups > *:last-child {
-  padding-bottom: 0;
-}
-
-.alert-card-groups > * + * {
-  border-top: 1px solid var(--stroke-2);
-}
-
-.alert-facts-group {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.alert-fact-row {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  line-height: 1.45;
-}
-
-.alert-fact-label {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1.5;
-  letter-spacing: 0.005em;
-  overflow-wrap: anywhere;
-}
-
-.alert-fact-value {
-  min-width: 0;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 450;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.alert-fact-value a,
-.alert-message a {
-  color: var(--teal-deep);
-  font-weight: 550;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.alert-fact-value code,
-.alert-message code {
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: var(--glass-inset);
-  font-family: var(--font-mono);
-  font-size: 13.5px;
-}
-
-.alert-fact-id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.alert-id-text {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-
-.id-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--stroke-2);
-  border-radius: 8px;
-  background: var(--glass-inset);
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.24s var(--spring);
-}
-
-.id-copy-btn:hover {
-  color: var(--text);
-  border-color: var(--teal-line);
-  background: var(--teal-soft);
-}
-
-.id-copy-btn:active {
-  transform: scale(0.95);
-}
-
-.id-copy-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--teal-soft);
-}
-
-.id-copy-btn.is-copied {
-  color: var(--green-text);
-  border-color: color-mix(in srgb, var(--green) 30%, transparent);
-  background: var(--green-bg);
-}
-
-.alert-message-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.alert-message {
-  width: 100%;
-  margin: 0;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 450;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-/* Footer row: ID chip on the left, source on the right */
-
-.alert-card .alert-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--stroke-2);
-  font-size: 12px;
-}
-
-.alert-card .incident-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: min(260px, 60%);
-  height: 28px;
-  min-height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--stroke-2);
-  border-radius: 8px;
-  background: var(--glass-inset);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.24s var(--spring);
-}
-
-.alert-card .incident-btn:hover {
-  color: var(--text);
-  border-color: var(--teal-line);
-  background: var(--teal-soft);
-}
-
-.alert-card .incident-btn:active {
-  transform: scale(0.95);
-}
-
-.alert-card .incident-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--teal-soft);
-}
-
-.alert-card .incident-btn.is-copied {
-  color: var(--green-text);
-  border-color: color-mix(in srgb, var(--green) 30%, transparent);
-  background: var(--green-bg);
-}
-
-.alert-card .incident-btn svg {
-  width: 12px;
-  height: 12px;
-}
-
-.alert-foot-source {
-  margin-left: auto;
-  max-width: 45%;
-  overflow: hidden;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alert-card .alert-no-card {
-  margin: 12px 0 0;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-/* Extra Adaptive Card content and buttons, between the facts and the footer */
-
-.alert-card-extra {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--stroke-2);
-}
-
-.alert-card .alert-card-extra .ac-wrap,
-.alert-card .alert-card-extra .ac-wrap .ac-container {
-  width: 100% !important;
-  max-width: 100% !important;
-  color: var(--text) !important;
-  font-size: 14px !important;
-  line-height: 1.5 !important;
-  letter-spacing: -0.004em;
-}
-
-.alert-card .alert-card-extra .ac-adaptiveCard {
-  padding: 0 !important;
-}
-
-.alert-card .alert-card-extra .ac-textBlock {
-  margin: 0 0 8px !important;
-  color: var(--text) !important;
-  font-size: 14px !important;
-  line-height: 1.5 !important;
-}
-
-.alert-card .alert-card-extra .ac-textBlock:last-child {
-  margin-bottom: 0 !important;
-}
-
-.alert-card .alert-card-extra .ac-textBlock p {
-  margin: 0 0 6px;
-}
-
-.alert-card .alert-card-extra .ac-columnSet {
-  gap: 8px 16px;
-}
-
-.alert-card .alert-card-extra .ac-container.ac-container-style-emphasis,
-.alert-card .alert-card-extra .ac-container.ac-container-style-accent,
-.alert-card .alert-card-extra .ac-container.ac-container-style-good,
-.alert-card .alert-card-extra .ac-container.ac-container-style-warning,
-.alert-card .alert-card-extra .ac-container.ac-container-style-attention {
-  padding: 10px 12px;
-  border-radius: 10px;
-}
-
-.alert-card .alert-card-extra .ac-separator {
-  margin: 8px 0;
-}
-
-/* Table cells carry inline padding and text styles, so override them with the card scale. */
-.alert-card .alert-card-extra .ac-container[role="cell"],
-.alert-card .alert-card-extra .ac-container[role="columnheader"] {
-  padding: 8px 10px !important;
-}
-
-.alert-card .alert-card-extra .ac-container[role="cell"] .ac-textBlock,
-.alert-card .alert-card-extra .ac-container[role="columnheader"] .ac-textBlock {
-  font-size: 13.5px !important;
-  line-height: 1.5 !important;
-}
-
-.alert-card .alert-card-extra .ac-container[role="columnheader"] .ac-textBlock {
-  color: var(--text-2) !important;
-}
-
-.alert-card .alert-card-extra .ac-fact-title::after {
-  content: none !important;
-}
-
-.alert-card .alert-card-extra .ac-input-container {
-  margin-bottom: 8px;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.alert-card .alert-card-extra .ac-input-label,
-.alert-card .alert-card-extra .ac-choiceSetInput-label,
-.alert-card .alert-card-extra .ac-input.ac-toggleInput-label {
-  margin-bottom: 3px;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.alert-card .alert-card-extra .ac-input.ac-textInput,
-.alert-card .alert-card-extra .ac-input.ac-textArea,
-.alert-card .alert-card-extra .ac-input.ac-dateInput,
-.alert-card .alert-card-extra .ac-input.ac-timeInput,
-.alert-card .alert-card-extra .ac-input.ac-multichoiceInput {
-  height: auto;
-  min-height: 38px;
-  padding: 8px 11px;
-  border-radius: 10px;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.alert-card .alert-card-extra .ac-actionSet {
-  gap: 8px !important;
-  margin-top: 12px !important;
-}
-
-.alert-card .alert-card-extra .ac-pushButton,
-.alert-card .alert-card-extra .ac-actionSet .ac-pushButton,
-.alert-card .alert-card-extra .ac-linkButton {
+.alert-new-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: auto !important;
+  min-height: 20px;
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--teal);
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+/* One bordered card: light grey in light mode, elevated surface in dark mode. */
+.alert-card {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  min-width: 0;
+  margin-top: 0;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--stroke-2);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--black) 4%, transparent);
+  transition: box-shadow 0.28s ease, border-color 0.22s ease;
+}
+
+[data-theme="dark"] .alert-card {
+  background: var(--surface);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--black) 35%, transparent);
+}
+
+.alert-card::before {
+  display: none !important;
+}
+
+.alert-post:hover .alert-card {
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 8%, transparent);
+}
+
+[data-theme="dark"] .alert-post:hover .alert-card {
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--black) 48%, transparent);
+}
+
+/* The payload card is the only content inside .alert-card. Keep official type sizes. */
+.alert-card .ac-wrap,
+.alert-card .ac-wrap .ac-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.47;
+  letter-spacing: -0.005em;
+}
+
+.alert-card .ac-adaptiveCard {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 0 !important;
+}
+
+.alert-card .ac-textBlock {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.alert-card .ac-textBlock p {
+  margin: 0 0 5px;
+}
+
+.alert-card .ac-textBlock p:last-child {
+  margin-bottom: 0;
+}
+
+.alert-card .ac-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.alert-card .alert-fallback-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.47;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Restore the app's pill action style inside payload cards (old compact rules removed). */
+.alert-card .ac-wrap .ac-pushButton,
+.alert-card .ac-wrap .ac-actionSet .ac-pushButton,
+.alert-card .ac-wrap .ac-linkButton {
   min-height: 36px !important;
   height: auto !important;
-  padding: 6px 14px !important;
+  padding: 0 15px !important;
   border: 1px solid var(--stroke-2) !important;
-  border-radius: 10px !important;
+  border-radius: 999px !important;
   background: var(--glass-strong) !important;
   color: var(--text) !important;
-  font-family: inherit;
-  font-size: 13.5px !important;
-  font-weight: 600 !important;
-  line-height: 1.3 !important;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--black) 6%, transparent) !important;
+  font-size: 14px !important;
+  font-weight: 590 !important;
+  box-shadow: var(--shadow-sm) !important;
 }
 
-.alert-card .alert-card-extra .ac-pushButton:hover,
-.alert-card .alert-card-extra .ac-linkButton:hover {
+.alert-card .ac-wrap .ac-pushButton:hover,
+.alert-card .ac-wrap .ac-linkButton:hover {
   border-color: var(--teal-line) !important;
   background: var(--teal-soft) !important;
-  color: var(--text) !important;
-  transform: none;
+  transform: translateY(-1px);
 }
 
-.alert-card .alert-card-extra .ac-pushButton:active,
-.alert-card .alert-card-extra .ac-linkButton:active {
+.alert-card .ac-wrap .ac-pushButton:active,
+.alert-card .ac-wrap .ac-linkButton:active {
   transform: scale(0.96);
 }
 
-.alert-card .alert-card-extra .ac-pushButton:focus-visible,
-.alert-card .alert-card-extra .ac-linkButton:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--teal-soft) !important;
-}
-
-/* Draw the expand chevron in CSS: the default uses the FabricMDL2Icons font, which is not loaded. */
-.alert-card .alert-card-extra .ac-pushButton.expandable::after {
-  content: "";
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin-left: 3px;
-  border-right: 1.8px solid currentColor;
-  border-bottom: 1.8px solid currentColor;
-  font-family: inherit;
-  transform: rotate(45deg) translateY(-1px);
-  transition: transform 0.18s ease;
-}
-
-.alert-card .alert-card-extra .ac-pushButton.expandable.expanded::after,
-.alert-card .alert-card-extra .ac-pushButton.expandable[aria-expanded="true"]::after {
-  transform: rotate(225deg) translateY(-1px);
-}
-
-.alert-card .alert-card-extra .ac-pushButton.style-positive,
-.alert-card .alert-card-extra .ac-actionSet .ac-pushButton.style-positive,
-.alert-card .alert-card-extra .ac-linkButton.style-positive {
+.alert-card .ac-wrap .ac-pushButton.style-positive,
+.alert-card .ac-wrap .ac-actionSet .ac-pushButton.style-positive,
+.alert-card .ac-wrap .ac-linkButton.style-positive {
   border-color: transparent !important;
   background: var(--teal) !important;
   color: var(--white) !important;
 }
 
-.alert-card .alert-card-extra .ac-pushButton.style-destructive,
-.alert-card .alert-card-extra .ac-actionSet .ac-pushButton.style-destructive,
-.alert-card .alert-card-extra .ac-linkButton.style-destructive {
-  border-color: color-mix(in srgb, var(--red) 30%, transparent) !important;
+.alert-card .ac-wrap .ac-pushButton.style-destructive,
+.alert-card .ac-wrap .ac-actionSet .ac-pushButton.style-destructive,
+.alert-card .ac-wrap .ac-linkButton.style-destructive {
+  border-color: color-mix(in srgb, var(--red) 24%, transparent) !important;
   background: var(--red-bg) !important;
   color: var(--red-text) !important;
 }
 
-.alert-card .alert-card-extra .ac-showCard {
-  margin-top: 10px;
-}
-
-/* React and Reply sit below the card with room to breathe */
-
+/* React and Reply sit below the card with room to breathe. */
 .alert-post .alert-actions {
   display: flex;
   align-items: center;
@@ -721,13 +356,9 @@
   font-weight: 600;
 }
 
-/* Space between alerts in the feed */
-
 .feed-inner {
   gap: 15px !important;
 }
-
-/* Mobile: full-width card, comfortable padding, same readable grid */
 
 @media (max-width: 640px) {
   .alert-row.alert-post {
@@ -742,45 +373,28 @@
     font-size: 10.5px;
   }
 
+  .alert-post-wrap {
+    max-width: 100%;
+  }
+
   .alert-card {
     max-width: 100%;
-    padding: 16px 15px 14px 17px;
+    padding: 16px;
     border-radius: 14px;
   }
 
-  .alert-card-head {
-    gap: 8px;
+  .alert-post-head .alert-sender,
+  .alert-post-head .alert-time {
+    font-size: 12.5px;
   }
 
-  .alert-card .alert-title {
-    font-size: 17px;
-  }
-
-  .alert-card .status-badge {
-    padding: 4px 8px;
-    font-size: 13px;
-  }
-
-  .alert-fact-row {
-    grid-template-columns: 112px minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .alert-card .alert-foot {
-    margin-top: 12px;
-    padding-top: 10px;
-  }
-
-  .alert-card .incident-btn {
-    max-width: 68%;
+  .alert-post .alert-reply-form {
+    max-width: 100%;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .alert-card,
-  .alert-card .incident-btn,
-  .id-copy-btn,
+@media (pointer: coarse) {
   .alert-post .post-action {
-    transition: none !important;
+    min-height: 44px;
   }
 }

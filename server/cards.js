@@ -82,6 +82,22 @@ function cleanDisplay(value) {
   return stripPlaceholders(sanitizeMarkdownLinks(stripHtml(value)));
 }
 
+function isHttpsUrl(value) {
+  if (typeof value !== 'string') return false;
+  if (!/^https:\/\//i.test(value.trim())) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// Adaptive Card text stays as the sender wrote it (except unresolved placeholders and
+// unsafe Markdown links). HTML tags are escaped by the renderer, never injected.
+function cleanCardText(value) {
+  return stripPlaceholders(sanitizeMarkdownLinks(String(value ?? '')));
+}
+
 // Feed summaries are plain text: drop Markdown emphasis markers and heading hashes.
 function cleanSummary(value) {
   return cleanDisplay(value)
@@ -268,6 +284,7 @@ function detectFormat(payload) {
     return 'json';
   }
   if (String(payload.type || '').toLowerCase() === 'adaptivecard') return 'adaptive';
+  if (Array.isArray(payload.body) && (payload.version || payload.$schema || payload['@type'] === 'AdaptiveCard')) return 'adaptive';
   if (
     String(payload['@type'] || '').toLowerCase() === 'messagecard' ||
     (Array.isArray(payload.sections) && (payload['@context'] || payload.summary || payload.title || payload.themeColor))
@@ -396,8 +413,7 @@ function messageCardToAdaptive(mc, fallbackTitle) {
     if (Array.isArray(section.facts) && section.facts.length) {
       const facts = section.facts
         .filter((f) => f && typeof f === 'object')
-        .map((f) => [text(f.name) || 'Field', text(f.value)])
-        .filter(([name, value]) => name && value !== '');
+        .map((f) => [text(f.name) || 'Field', text(f.value)]);
       const set = factSet(facts);
       if (set) items.push(set);
     }
@@ -465,18 +481,21 @@ function sanitizeCard(input) {
   const urlKeys = new Set(['url', 'href', 'uri', 'src', 'iconurl', 'backgroundimage', 'image']);
   const displayKeys = new Set(['text', 'title', 'alttext', 'fallbacktext', 'label', 'placeholder']);
   const blocked = new Set(['__proto__', 'prototype', 'constructor']);
+  let nodes = 0;
 
-  const cleanValue = (key, value, parentType) => {
+  const cleanValue = (key, value, parentType, depth) => {
     if (value == null) return value;
+    if (depth > 24 || nodes > 6000) return undefined;
     if (typeof value === 'string') {
-      if (displayKeys.has(key)) return cleanDisplay(value);
-      if (key === 'value' && (parentType === 'Fact' || parentType === 'FactSet' || parentType === 'TextRun')) return cleanDisplay(value);
+      if (displayKeys.has(key)) return cleanCardText(value);
+      if (key === 'value' && (parentType === 'Fact' || parentType === 'FactSet' || parentType === 'TextRun' || parentType === 'Input')) return cleanCardText(value);
       return value;
     }
     if (Array.isArray(value)) {
       const out = [];
+      const childParent = key === 'facts' ? 'Fact' : parentType;
       for (const item of value) {
-        const cleaned = cleanValue(key, item, parentType);
+        const cleaned = cleanValue(key, item, childParent, depth + 1);
         if (cleaned === undefined) continue;
         if (key === 'actions' && cleaned && typeof cleaned === 'object' && /^action\.openurl$/i.test(cleaned.type || '') && !cleaned.url) continue;
         if (key === 'selectAction' && cleaned && typeof cleaned === 'object' && /^action\.openurl$/i.test(cleaned.type || '') && !cleaned.url) continue;
@@ -485,42 +504,57 @@ function sanitizeCard(input) {
       return out;
     }
     if (typeof value === 'object') {
+      nodes += 1;
+      if (nodes > 6000 || depth > 24) return undefined;
       const out = {};
-      const nodeType = typeof value.type === 'string' ? value.type : parentType;
-      // Remote and data: images are never rendered; Image elements are dropped.
-      if (typeof nodeType === 'string' && nodeType.toLowerCase() === 'image') return undefined;
+      const rawType = typeof value.type === 'string' ? value.type : '';
+      const nodeType = rawType || parentType;
+      const isImage = String(nodeType || '').toLowerCase() === 'image';
+      const isAction = /^action\./i.test(rawType);
       for (const [childKey, childValue] of Object.entries(value)) {
         const lower = childKey.toLowerCase();
         if (blocked.has(childKey)) continue;
+        if (lower.startsWith('on')) continue;
         if (lower === 'backgroundimage' || lower === 'iconurl') continue;
-        if (urlKeys.has(lower) && typeof childValue === 'string') {
-          if (!isHttpUrl(childValue)) continue;
-          out[childKey] = childValue;
+        if (lower === 'url' && isImage && typeof childValue === 'string') {
+          if (!isHttpsUrl(childValue)) return undefined;
+          out[childKey] = childValue.trim();
           continue;
         }
-        const cleaned = cleanValue(lower, childValue, nodeType);
+        if (urlKeys.has(lower) && typeof childValue === 'string') {
+          const valid = isImage ? isHttpsUrl(childValue) : isHttpUrl(childValue);
+          if (!valid) {
+            if (isImage || isAction) return undefined;
+            continue;
+          }
+          out[childKey] = childValue.trim();
+          continue;
+        }
+        const cleaned = cleanValue(lower, childValue, nodeType, depth + 1);
         if (cleaned === undefined) continue;
         if (lower === 'selectaction' && cleaned && typeof cleaned === 'object' && /^action\.openurl$/i.test(cleaned.type || '') && !cleaned.url) continue;
         out[childKey] = cleaned;
       }
+      if (isImage && !out.url) return undefined;
       if (/^action\.openurl$/i.test(out.type || '') && !out.url) return undefined;
       return out;
     }
     return value;
   };
 
-  const root = cleanValue('', input, 'AdaptiveCard');
+  const root = cleanValue('', input, 'AdaptiveCard', 0);
   if (!root || typeof root !== 'object' || Array.isArray(root)) {
     const card = baseCard();
     card.body.push(textBlock('Alert', { weight: 'Bolder' }));
     return card;
   }
   root.type = 'AdaptiveCard';
-  root.$schema = CARD_SCHEMA;
-  const version = parseFloat(String(root.version || '1.5'));
-  root.version = Number.isFinite(version) && version >= 1.5 ? String(root.version) : '1.5';
+  // Keep the sender's $schema and version (for example 1.0); never fetch the schema.
+  const version = parseFloat(String(root.version ?? ''));
+  if (!Number.isFinite(version)) root.version = '1.5';
   if (!Array.isArray(root.body) || root.body.length === 0) {
-    root.body = [textBlock(text(root.fallbackText) || 'Alert', { weight: 'Bolder' })];
+    if (Array.isArray(root.actions) && root.actions.length > 0) root.body = [];
+    else root.body = [textBlock(text(root.fallbackText) || 'Alert', { weight: 'Bolder' })];
   }
   if (root.actions !== undefined && !Array.isArray(root.actions)) delete root.actions;
   return root;
@@ -586,25 +620,22 @@ export function normalizeAlertPayload(payload, workflowName = 'Workflow') {
   }
 
   if (!card && format === 'text') {
-    const bodyText = text(payload.text);
+    const bodyText = stripPlaceholders(String(payload.text ?? '')).replace(/\r\n/g, '\n');
     title = pick(map, TEXT_FIELD_KEYS.filter((k) => k !== 'text' && k !== 'body'), { allowPlaceholder: true }) || oneLine(bodyText.split(/\r?\n/)[0] || '', 110);
     details = bodyText;
     card = baseCard();
-    if (title) card.body.push(textBlock(title, { size: 'Large', weight: 'Bolder' }));
-    if (bodyText && bodyText !== title) card.body.push(textBlock(bodyText));
-    if (!title && !bodyText) card.body.push(textBlock('Alert', { weight: 'Bolder' }));
+    card.body.push(textBlock(bodyText || 'Alert', bodyText ? {} : { weight: 'Bolder' }));
     card = sanitizeCard(card);
   }
 
   if (!card) {
-    // Unreadable card attachments fall back to the generic fact list.
+    // Unreadable card attachments fall back to the generic key/value fact list.
     format = format === 'adaptive' || format === 'messagecard' ? 'json' : format;
     const facts = jsonFacts(payload);
     card = baseCard();
     const genericTitle = pick(map, ['title', 'subject', 'alert'], { allowPlaceholder: true }) || oneLine(pick(map, ['state_message', 'message', 'summary'], { allowPlaceholder: true }), 100) || 'New alert';
     title = genericTitle;
     details = oneLine(pick(map, ['state_message', 'message', 'description', 'details', 'summary'], { allowPlaceholder: true }), 320);
-    card.body.push(textBlock(genericTitle, { size: 'Medium', weight: 'Bolder' }));
     const set = factSet(facts);
     if (set) card.body.push(set);
     else card.body.push(textBlock('No fields were included in this payload.', { isSubtle: true }));
