@@ -400,8 +400,8 @@ export default function Workspace() {
     };
   }, [user?.id, refreshBoot]);
 
-  // Maintenance state is read-only and cached on the server. Admins see a banner;
-  // normal users get the full-page maintenance screen as soon as it turns on.
+  // Maintenance state is read fresh from the server, so on/off applies at once.
+  // Admins see a banner; normal users get the full-page maintenance screen as soon as it turns on.
   useEffect(() => {
     if (!user?.id) return undefined;
     let cancelled = false;

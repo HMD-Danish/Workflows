@@ -91,6 +91,10 @@ async function main() {
   check('signed-out admin maintenance API is refused', forbidden.status === 401 || forbidden.status === 403, `HTTP ${forbidden.status}`);
   const statusDisabled = await anon.get('/api/maintenance/status');
   check('public maintenance status defaults to off', statusDisabled.status === 200 && statusDisabled.json?.enabled === false, `HTTP ${statusDisabled.status} enabled=${statusDisabled.json?.enabled}`);
+  check('public maintenance status is not cached', /no-store/.test(statusDisabled.headers.get('cache-control') || ''), `cache=${statusDisabled.headers.get('cache-control')}`);
+  const homePage = await fetch(`${BASE}/`, { headers: { Accept: 'text/html' } });
+  const homeHtml = await homePage.text();
+  check('home page serves the app when maintenance is off', homePage.status === 200 && !homeHtml.includes('Subscribe for updates'), `HTTP ${homePage.status}`);
 
   if (!PROMOTE_TOKEN) {
     console.log('\nZZ_TEST_PROMOTE_TOKEN is not set. Admin live checks skipped; local Worker tests cover them.');
@@ -132,17 +136,16 @@ async function main() {
   check('maintenance toggle rejects wrong password', badPwd.status === 403, `HTTP ${badPwd.status}`);
   const on = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: PASSWORD, totp: totpCode(adminTotp) });
   check('admin turns maintenance ON with re-authentication', on.status === 200 && on.json?.active === true, `HTTP ${on.status}`);
-  // Maintenance state is cached in Worker memory for up to 8 seconds per isolate.
-  await new Promise((resolve) => setTimeout(resolve, 9000));
+  // No wait: the state is read fresh from the database on every request.
   const publicStatus = await anon.get('/api/maintenance/status');
-  check('public status shows ON', publicStatus.json?.enabled === true, `enabled=${publicStatus.json?.enabled}`);
+  check('public status shows ON at once', publicStatus.json?.enabled === true && /no-store/.test(publicStatus.headers.get('cache-control') || ''), `enabled=${publicStatus.json?.enabled} cache=${publicStatus.headers.get('cache-control')}`);
   const blocked = await normal.get('/api/bootstrap');
   check('non-admin API gets 503 JSON maintenance message', blocked.status === 503 && blocked.json?.maintenance === true, `HTTP ${blocked.status}`);
   const healthOn = await anon.get('/api/health');
   check('health stays OK during maintenance', healthOn.status === 200 && healthOn.json?.status === 'ok', `HTTP ${healthOn.status}`);
   const docPage = await fetch(`${BASE}/app/alerts`, { headers: { Accept: 'text/html' } });
   const docHtml = await docPage.text();
-  check('signed-out document request shows the maintenance screen', docPage.status === 200 && docHtml.includes('Subscribe for updates'), `HTTP ${docPage.status} len=${docHtml.length}`);
+  check('signed-out document request shows the maintenance screen at once and is not cached', docPage.status === 200 && docHtml.includes('Subscribe for updates') && /no-store/.test(docPage.headers.get('cache-control') || ''), `HTTP ${docPage.status} cache=${docPage.headers.get('cache-control')}`);
   const pageAdmin = await fetch(`${BASE}/admin`, { headers: { Accept: 'text/html' }, redirect: 'manual' });
   const pageAdminHtml = await pageAdmin.text();
   check('/admin bypasses the maintenance screen', pageAdmin.status === 200 && !pageAdminHtml.includes('Subscribe for updates'), `HTTP ${pageAdmin.status}`);
@@ -157,10 +160,9 @@ async function main() {
   check('webhook alerts arrive in keep mode during maintenance', keep.status === 202, `HTTP ${keep.status}`);
   const pauseMode = await admin.patch('/api/admin/maintenance', { webhookMode: 'pause' });
   check('admin switches webhooks to pause', pauseMode.status === 200 && pauseMode.json?.settings?.webhookMode === 'pause', `HTTP ${pauseMode.status}`);
-  // Let the 8-second in-memory state cache expire on other Worker isolates.
-  await new Promise((resolve) => setTimeout(resolve, 9000));
+  // No wait: webhook mode applies at once.
   const paused = await anon.post(hookPath, { title: 'ZZ-TEST pause', incident_number: `ZZ-LIVE-PAUSE-${RUN_ID}`, message: 'pause' });
-  check('paused webhook returns 503 with Retry-After', paused.status === 503 && Number(paused.headers.get('retry-after')) > 0, `HTTP ${paused.status} Retry-After=${paused.headers.get('retry-after')}`);
+  check('paused webhook returns 503 with Retry-After at once', paused.status === 503 && Number(paused.headers.get('retry-after')) > 0, `HTTP ${paused.status} Retry-After=${paused.headers.get('retry-after')}`);
   await admin.patch('/api/admin/maintenance', { webhookMode: 'keep' });
 
   // Schedule on and off
@@ -169,7 +171,8 @@ async function main() {
   check('schedule saved with re-authentication', sched.status === 200, `HTTP ${sched.status}`);
   const schedOn = await anon.get('/api/maintenance/status');
   check('schedule turns maintenance ON in the window', schedOn.json?.enabled === true, `enabled=${schedOn.json?.enabled}`);
-  await new Promise((resolve) => setTimeout(resolve, 9200));
+  // The schedule end is checked against the clock on every read; wait only for the window to pass.
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, now + 700 - Date.now()) + 100));
   const schedOff = await anon.get('/api/maintenance/status');
   check('schedule turns maintenance OFF after the window', schedOff.json?.enabled === false, `enabled=${schedOff.json?.enabled}`);
 
@@ -220,9 +223,11 @@ async function main() {
   // Turn maintenance OFF: notification queue and audit/system-health post
   const off = await admin.post('/api/admin/maintenance/toggle', { enabled: false, password: PASSWORD, totp: totpCode(adminTotp) });
   check('admin turns maintenance OFF with re-authentication', off.status === 200 && off.json?.active === false, `HTTP ${off.status}`);
-  await new Promise((resolve) => setTimeout(resolve, 9000));
   const afterOff = await normal.get('/api/bootstrap');
-  check('normal user API access returns after maintenance OFF', afterOff.status === 200, `HTTP ${afterOff.status}`);
+  check('normal user API access returns at once after maintenance OFF', afterOff.status === 200, `HTTP ${afterOff.status}`);
+  const pageOff = await fetch(`${BASE}/app/alerts`, { headers: { Accept: 'text/html' } });
+  const pageOffHtml = await pageOff.text();
+  check('document requests get the app at once after maintenance OFF', pageOff.status === 200 && !pageOffHtml.includes('Subscribe for updates'), `HTTP ${pageOff.status}`);
   const audit = await admin.get('/api/admin/audit?limit=100');
   const auditActions = new Set((audit.json?.entries || []).map((row) => row.action));
   check('maintenance audit entries exist', auditActions.has('admin.maintenance.enabled') && auditActions.has('admin.maintenance.disabled') && auditActions.has('admin.maintenance.schedule_updated'), `actions=${[...auditActions].filter((a) => a.startsWith('admin.maintenance')).join(',')}`);

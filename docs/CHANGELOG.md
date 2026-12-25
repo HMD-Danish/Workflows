@@ -17,6 +17,7 @@ Status: **draft**, awaiting user approval. Not deployed to production.
 - Turning maintenance on or off, saving a schedule, publishing and deleting ask for the admin password and authenticator code again. Every change is recorded in the audit log.
 - Webhooks can keep receiving alerts during maintenance or pause with HTTP 503 and Retry-After so Splunk On-Call retries. Health checks keep returning OK.
 - The maintenance screen is a static asset served with a short cache and works while the database is slow or during a deploy. `MAINTENANCE_KILL_SWITCH=1` turns maintenance off without reading the database.
+- Turning maintenance on or off and changing the webhook mode apply at once for every user in every Worker isolate. The state is read fresh from one small database row, shared once per request. Page responses that show the maintenance screen and the public status are not cached, so users get the app back as soon as maintenance turns off. App assets and `/maintenance.html` stay cached.
 
 ### Fixed
 

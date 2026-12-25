@@ -83,7 +83,7 @@ function isDocumentRequest(request, url) {
   return true;
 }
 
-async function serveMaintenancePage(request, env, url) {
+async function serveMaintenancePage(request, env, url, { cacheable = false } = {}) {
   let html = '';
   try {
     const asset = await env.ASSETS.fetch(new Request(new URL('/maintenance.html', url).toString(), { method: 'GET', headers: { Accept: 'text/html' } }));
@@ -93,7 +93,9 @@ async function serveMaintenancePage(request, env, url) {
   const nonce = newNonce();
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'public, max-age=15, stale-while-revalidate=60',
+    // The static /maintenance.html asset can be cached. A page URL that shows the
+    // maintenance screen must not be cached, so turning maintenance off shows the app at once.
+    'Cache-Control': cacheable ? 'public, max-age=15, stale-while-revalidate=60' : 'no-store',
   });
   applySecurityHeaders(headers, nonce);
   headers.delete('content-length');
@@ -192,11 +194,12 @@ export default {
       }
 
       // Static, cached maintenance screen. Admins bypass it through /admin or with an admin session.
+      // The state check reads one small database row, so on/off applies at once in every isolate.
       if (url.pathname === '/maintenance.html') {
-        return await serveMaintenancePage(request, env, url);
+        return await serveMaintenancePage(request, env, url, { cacheable: true });
       }
       if (isDocumentRequest(request, url)) {
-        const state = await getMaintenanceState(env);
+        const state = await getMaintenanceState(env, request);
         if (state.enabled && !(await requestIsAdmin(env, request))) {
           return await serveMaintenancePage(request, env, url);
         }

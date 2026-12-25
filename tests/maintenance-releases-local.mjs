@@ -84,6 +84,8 @@ async function maintenanceTests() {
 
   const page = await anon.get('/app/alerts', { headers: { Accept: 'text/html' } });
   check('normal document request serves static maintenance screen', page.status === 200 && page.text.includes('Subscribe for updates') && page.text.includes(DEFAULT_MAINTENANCE_MESSAGE.slice(0, 20)), `HTTP ${page.status} len=${page.text.length}`);
+  check('maintenance screen for a page URL is not cached', /no-store/.test(page.headers.get('cache-control') || ''), `cache=${page.headers.get('cache-control')}`);
+  check('public maintenance status is not cached', /no-store/.test(status.headers.get('cache-control') || ''), `cache=${status.headers.get('cache-control')}`);
   const pageAdminPath = await anon.get('/admin', { headers: { Accept: 'text/html' } });
   check('admin path bypasses maintenance screen', pageAdminPath.status === 200 && !pageAdminPath.text.includes('Subscribe for updates'), `HTTP ${pageAdminPath.status} len=${pageAdminPath.text.length}`);
   const pageAdminSession = await admin.get('/app/settings/admin/system/maintenance', { headers: { Accept: 'text/html' } });
@@ -123,10 +125,25 @@ async function maintenanceTests() {
   const killBoot = await normal.get('/api/bootstrap');
   check('kill switch restores normal API access', killBoot.status === 200, `HTTP ${killBoot.status}`);
   env.MAINTENANCE_KILL_SWITCH = savedKill || '';
-  // Trigger cache refresh then verify ON is back.
-  await admin.get('/api/admin/maintenance');
   const backOn = await anon.get('/api/maintenance/status');
   check('maintenance is ON again after kill switch is cleared', backOn.json?.enabled === true, `enabled=${backOn.json?.enabled}`);
+
+  // A direct database write stands in for a change made in another Worker isolate.
+  // No in-memory cache may hide it from the next request.
+  sqlite.prepare('UPDATE maintenance_settings SET enabled = 0 WHERE id = 1').run();
+  const otherOffStatus = await anon.get('/api/maintenance/status');
+  const otherOffBoot = await normal.get('/api/bootstrap');
+  check('maintenance OFF from another isolate applies at once', otherOffStatus.json?.enabled === false && otherOffBoot.status === 200, `enabled=${otherOffStatus.json?.enabled} boot=${otherOffBoot.status}`);
+  sqlite.prepare('UPDATE maintenance_settings SET enabled = 1 WHERE id = 1').run();
+  const otherOnStatus = await anon.get('/api/maintenance/status');
+  const otherOnPage = await anon.get('/app/alerts', { headers: { Accept: 'text/html' } });
+  check('maintenance ON from another isolate applies at once', otherOnStatus.json?.enabled === true && otherOnPage.status === 200 && otherOnPage.text.includes('Subscribe for updates'), `enabled=${otherOnStatus.json?.enabled} page=${otherOnPage.status}`);
+  sqlite.prepare("UPDATE maintenance_settings SET webhook_mode = 'pause' WHERE id = 1").run();
+  const otherPause = await anon.post(new URL(workflowUrl).pathname, { ...alertBody, incident_number: `ZZ-MAINT-OTHER-PAUSE-${RUN_ID}` });
+  check('webhook pause from another isolate applies at once', otherPause.status === 503 && Number(otherPause.headers.get('retry-after')) > 0, `HTTP ${otherPause.status}`);
+  sqlite.prepare("UPDATE maintenance_settings SET webhook_mode = 'keep' WHERE id = 1").run();
+  const otherKeep = await anon.post(new URL(workflowUrl).pathname, { ...alertBody, incident_number: `ZZ-MAINT-OTHER-KEEP-${RUN_ID}` });
+  check('webhook keep from another isolate applies at once', otherKeep.status === 202, `HTTP ${otherKeep.status}`);
 }
 
 async function subscribeTests() {

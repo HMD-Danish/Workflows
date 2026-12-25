@@ -158,7 +158,7 @@ function userOut(user) {
 
 async function handleWebhook({ request, env, params }) {
   const ip = requestIp(request) || 'unknown';
-  const maintenance = await getMaintenanceState(env);
+  const maintenance = await getMaintenanceState(env, request);
   if (maintenance.enabled && maintenance.webhookMode === 'pause') {
     return json({ error: 'FlowTeams is in maintenance mode and webhook delivery is paused. Retry later.', maintenance: true }, 503, {
       'Retry-After': String(MAINTENANCE_PAUSE_RETRY_SECONDS), 'Cache-Control': 'no-store',
@@ -516,17 +516,17 @@ async function bootstrapFor(env, user) {
   return { user: userOut(user), teams: [...teamMap.values()] };
 }
 
-async function getBootstrap({ env, user }) {
+async function getBootstrap({ request, env, user }) {
   const data = await bootstrapFor(env, user);
   if (user?.role === 'admin') {
-    data.maintenance = publicMaintenanceState(await getMaintenanceState(env));
+    data.maintenance = publicMaintenanceState(await getMaintenanceState(env, request));
   }
   return json(data, 200, { 'Cache-Control': 'no-store' });
 }
 
-async function maintenanceStatusRoute({ env }) {
-  const state = await getMaintenanceState(env);
-  return json(publicMaintenanceState(state), 200, { 'Cache-Control': 'public, max-age=5, stale-while-revalidate=15' });
+async function maintenanceStatusRoute({ request, env }) {
+  const state = await getMaintenanceState(env, request);
+  return json(publicMaintenanceState(state), 200, { 'Cache-Control': 'no-store' });
 }
 
 async function patchMe({ request, env, user }) {
@@ -1723,7 +1723,7 @@ export async function handleApi(request, env) {
 
   const readOnly = pathname === '/api/admin/dashboard' || pathname === '/api/health';
   const user = await userFromRequest(env, request, { touch: !readOnly });
-  const maintenance = await getMaintenanceState(env);
+  const maintenance = await getMaintenanceState(env, request);
   const maintenanceAllowed = pathname === '/api/auth' || pathname.startsWith('/api/auth/') || pathname.startsWith('/api/maintenance/') || pathname === '/api/admin' || pathname.startsWith('/api/admin/');
   if (maintenance.enabled && !maintenanceAllowed && !(user && user.role === 'admin')) {
     return json({

@@ -60,12 +60,14 @@ This rule applies to every change or new feature the builder agent makes after v
 - Turning it on or off, and saving a schedule, need re-authentication. Each change is written to the audit log and posted to the system-health workflow when present.
 - Webhook mode: **Keep receiving** (default) stores alerts for users to see after maintenance; **Pause webhooks** returns 503 with `Retry-After: 300` so Splunk On-Call retries. The pause option shows a warning about missed alerts.
 - Health checks keep returning OK. The API returns 503 with a JSON maintenance message to non-admin sessions.
-- Kill switch: set `MAINTENANCE_KILL_SWITCH=1` in the Worker settings. Maintenance stays off even if the database is slow or down. The maintenance page itself is a static asset and the state read is cached in memory for 8 seconds.
+- Kill switch: set `MAINTENANCE_KILL_SWITCH=1` in the Worker settings. Maintenance stays off even if the database is slow or down.
+- Instant changes: the maintenance state is read fresh from one small database row on each request that needs it (one read per request, shared by the guard and the handler). On/off and webhook pause changes apply at once in every Worker isolate. If the database is slow or down, the last known row is used.
+- Caching: the `/maintenance.html` asset and the app assets stay cached. Page responses that show the maintenance screen and `GET /api/maintenance/status` send `Cache-Control: no-store`, so a browser never shows a stale maintenance screen after maintenance turns off.
 - When maintenance turns off, confirmed subscribers are queued for a "FlowTeams is back" email.
 
 ## Tests
 
 - `node tests/maintenance-releases-local.mjs` runs the real Worker fetch handler with a local SQLite D1 adapter and a captured Resend endpoint. It covers maintenance on/off, schedule start and end, kill switch, admin bypass, non-admin 503, webhook keep/pause, subscribe double opt-in, unsubscribe, duplicates, invalid emails, rate limits, honeypot, identical responses, caps, confirmation email, maintenance-end email, release draft/preview/publish with re-auth, hidden drafts, non-admin 403, Markdown XSS, and audit entries.
 - `tests/maintenance-releases-live.mjs` runs read-only public checks against a live URL, and full admin checks when `ZZ_TEST_PROMOTE_TOKEN` is set. Do not keep a promotion helper route in the code: promote the ZZ-TEST account with a temporary preview-only route, run the checks, delete the route, rebuild and redeploy clean, then confirm `POST /api/_zz-test/helper` returns 404. Results are in [docs/TESTING.md](TESTING.md).
-- Maintenance state is cached in Worker memory for up to 8 seconds per isolate, so toggles and webhook-mode changes can take up to 8 seconds to reach every isolate. Tests wait 9 seconds after each change.
+- Maintenance state is read fresh on every request, so toggles and webhook-mode changes take effect at once. Live tests check the new state straight after each change without a wait.
 - Preview has no `RESEND_API_KEY`; real Resend delivery is verified locally and, after approval, on production with the owner address.

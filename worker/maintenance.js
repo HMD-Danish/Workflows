@@ -12,8 +12,10 @@ import { runWebhook } from './ingest.js';
 import { resetOrigin } from './reset.js';
 import { dailyEmailCap } from './mailer.js';
 
-const STATE_TTL_MS = 8000;
-let cache = { at: 0, ref: null, row: null, hasRow: false };
+// Last row read from the database. Used only as a fallback when a read fails.
+let lastGoodRow = { ref: null, row: null, hasRow: false };
+// One database read per Request object, shared by the guard and the handler.
+const requestRows = new WeakMap();
 
 function killSwitchOn(env) {
   return ['1', 'true', 'yes', 'on'].includes(String(env?.MAINTENANCE_KILL_SWITCH || '').trim().toLowerCase());
@@ -59,27 +61,36 @@ function rowToState(row, now = Date.now()) {
   };
 }
 
-export function invalidateMaintenanceCache() {
-  cache = { at: 0, ref: null, row: null, hasRow: false };
+async function readStateRow(env, request) {
+  const ref = env?.DB || env;
+  if (request && typeof request === 'object') {
+    const pending = requestRows.get(request);
+    if (pending) return pending;
+  }
+  const pending = (async () => {
+    try {
+      const row = await one(env, 'SELECT * FROM maintenance_settings WHERE id = 1');
+      lastGoodRow = { ref, row, hasRow: true };
+      return { row, stale: false };
+    } catch {
+      if (lastGoodRow.hasRow && lastGoodRow.ref === ref) return { row: lastGoodRow.row, stale: true };
+      return { row: null, stale: true };
+    }
+  })();
+  if (request && typeof request === 'object') requestRows.set(request, pending);
+  return pending;
 }
 
-// Cached, read-only maintenance state. A kill-switch env value turns maintenance off
-// without touching the database. The cached row is re-evaluated against the clock on
-// every read, so a schedule starts and ends on time. If the database is slow or down,
-// the last known row is used; with no known state, maintenance stays off.
-export async function getMaintenanceState(env) {
+// Read the maintenance state fresh on every call, so a switch or webhook change applies
+// at once in every Worker isolate. Calls that share one Request reuse one read. A
+// kill-switch env value turns maintenance off without a database read. The row is
+// re-evaluated against the clock, so a schedule starts and ends on time. If the database
+// is slow or down, the last known row is used; with no known state, maintenance stays off.
+export async function getMaintenanceState(env, request) {
   if (killSwitchOn(env)) return { ...baseState(), enabled: false, killSwitch: true };
-  const ref = env?.DB || env;
-  if (cache.hasRow && cache.ref === ref && Date.now() - cache.at < STATE_TTL_MS) return rowToState(cache.row, Date.now());
-  let row = null;
-  try {
-    row = await one(env, 'SELECT * FROM maintenance_settings WHERE id = 1');
-  } catch {
-    if (cache.hasRow) return { ...rowToState(cache.row, Date.now()), stale: true };
-    return baseState();
-  }
-  cache = { at: Date.now(), ref, row, hasRow: true };
-  return rowToState(row, Date.now());
+  const { row, stale } = await readStateRow(env, request);
+  const state = rowToState(row, Date.now());
+  return stale ? { ...state, stale: true } : state;
 }
 
 export function publicMaintenanceState(state) {
@@ -130,9 +141,8 @@ function parseTime(value) {
   return Math.round(number);
 }
 
-export async function getMaintenanceAdmin({ env }) {
-  invalidateMaintenanceCache();
-  const state = await getMaintenanceState(env);
+export async function getMaintenanceAdmin({ env, request }) {
+  const state = await getMaintenanceState(env, request);
   const counts = await subscriberCounts(env);
   return {
     maintenance: publicMaintenanceState(state),
@@ -231,9 +241,9 @@ export async function updateMaintenanceAdmin({ env, user, body, request }) {
       schedule_end = excluded.schedule_end, max_subscribers = excluded.max_subscribers,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by
   `, enabled ? 1 : 0, title, message, estimatedEnd, statusLine, webhookMode, scheduleStart, scheduleEnd, maxSubscribers, now, user?.name || 'admin');
-  invalidateMaintenanceCache();
 
-  const afterRow = { ...row, enabled: enabled ? 1 : 0, title, message, estimated_end: estimatedEnd, status_line: statusLine, webhook_mode: webhookMode, schedule_start: scheduleStart, schedule_end: scheduleEnd, max_subscribers: maxSubscribers };
+  const afterRow = { ...row, enabled: enabled ? 1 : 0, title, message, estimated_end: estimatedEnd, status_line: statusLine, webhook_mode: webhookMode, schedule_start: scheduleStart, schedule_end: scheduleEnd, max_subscribers: maxSubscribers, updated_at: now, updated_by: user?.name || 'admin' };
+  lastGoodRow = { ref: env?.DB || env, row: afterRow, hasRow: true };
   const after = rowToState(afterRow, now);
   const ip = requestIp(request);
   const actor = { id: user?.id, name: user?.name };
