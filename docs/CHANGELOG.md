@@ -1,6 +1,32 @@
 # Changelog
 
-All changes to FlowTeams, in order. Dates are 19–23 December 2026.
+All changes to FlowTeams, in order. Dates are 19 December 2026 – 25 December 2026.
+
+## v1.2.0 — DRAFT (25 December 2026, not published)
+
+Status: **draft**, awaiting user approval. Not deployed to production.
+
+### New
+
+- **Maintenance mode.** Admin > System > Maintenance has one master switch, screen content, a live preview, optional schedule, webhook choice and a maximum subscriber field. Non-admins see a static, cached glass maintenance page with logo, message, countdown and subscribe form. Admins use `/admin` or keep their session and see a banner with a Turn off button.
+- **Subscribe for updates.** Double opt-in email subscription from the maintenance screen. Every email has a one-click unsubscribe link. Admin > Subscribers shows counts, search, Export CSV and Delete with preview.
+- **What's new release notes.** Admin > Releases writes notes grouped as New, Improved, Fixed and Security with a live preview. Users see published notes in a glass sheet from the profile menu, a small dot when news is unseen, and a single popup on the first sign-in after a release.
+
+### Improved
+
+- Turning maintenance on or off, saving a schedule, publishing and deleting ask for the admin password and authenticator code again. Every change is recorded in the audit log.
+- Webhooks can keep receiving alerts during maintenance or pause with HTTP 503 and Retry-After so Splunk On-Call retries. Health checks keep returning OK.
+- The maintenance screen is a static asset served with a short cache and works while the database is slow or during a deploy. `MAINTENANCE_KILL_SWITCH=1` turns maintenance off without reading the database.
+
+### Fixed
+
+- Release descriptions use safe Markdown only: raw HTML is escaped and non-http(s) links never become links.
+- Subscribers who are not confirmed are deleted after 3 days, and unconfirmed addresses cannot receive update emails.
+
+### Security
+
+- Subscriber emails are stored with hashed confirmation and unsubscribe tokens. Per-IP and per-email rate limits, a honeypot, identical responses for known and unknown emails, a configurable maximum subscriber count and a daily email cap protect the form.
+- Only an admin can publish a release. Draft and approved releases never appear to users. Published releases can only change through a new correction draft or be hidden by unpublishing.
 
 ## v1.0.0 — release (23 December 2026)
 

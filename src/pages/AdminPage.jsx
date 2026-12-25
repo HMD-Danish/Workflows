@@ -4,6 +4,9 @@ import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import AdminDashboard, { SYSTEM_TABS } from '../components/AdminDashboard.jsx';
 import { BulkDeleteBar, CheckCell, DeleteDialog, DataPanel, SelectAllCell } from '../components/AdminDelete.jsx';
+import AdminMaintenance from '../components/AdminMaintenance.jsx';
+import AdminSubscribers from '../components/AdminSubscribers.jsx';
+import AdminReleases from '../components/AdminReleases.jsx';
 import { useToast } from '../lib/context.jsx';
 import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
@@ -18,6 +21,8 @@ const TABS = [
   { key: 'feedback', label: 'Feedback', icon: 'MessageSquare' },
   { key: 'data', label: 'Delete data', icon: 'Trash2' },
   { key: 'audit', label: 'Audit log', icon: 'ScrollText' },
+  { key: 'subscribers', label: 'Subscribers', icon: 'Mail' },
+  { key: 'releases', label: 'Releases', icon: 'Megaphone' },
   { key: 'security', label: 'Security', icon: 'ShieldCheck' },
 ];
 
@@ -2218,10 +2223,12 @@ export default function AdminPage() {
 
       <div className="admin-panel" role="tabpanel">
         {tab === 'overview' && <OverviewPanel />}
-        {tab === 'system' && <><AdminDashboard section={systemSection} /><SystemPanel /></>}
+        {tab === 'system' && (systemSection === 'maintenance' ? <AdminMaintenance /> : <><AdminDashboard section={systemSection} /><SystemPanel /></>) }
         {tab === 'users' && <UsersPanel />}
         {tab === 'workflows' && <WorkflowsPanel />}
         {tab === 'feedback' && <FeedbackPanel />}
+        {tab === 'subscribers' && <AdminSubscribers />}
+        {tab === 'releases' && <AdminReleases />}
         {tab === 'data' && <DataPanel />}
         {tab === 'audit' && <AuditPanel />}
         {tab === 'security' && <SecurityPanel />}

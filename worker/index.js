@@ -3,6 +3,8 @@ import { handleApi, HttpError, errorMessages } from './api.js';
 import { takeBudgetNotice, noteInvocation, noteCpuMs } from './budget.js';
 import { takeCleanupNotices } from './cleanup.js';
 import { notifySystemHealth } from './newAccount.js';
+import { getMaintenanceState } from './maintenance.js';
+import { userFromRequest } from './session.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
 import { noteHttpRequest, flushHourlySummary } from './metrics.js';
 
@@ -61,6 +63,51 @@ function jsonError(status, message, extraHeaders = {}) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders },
   });
+}
+
+const FALLBACK_MAINTENANCE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowTeams maintenance</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Roboto,Helvetica,Arial,sans-serif}.card{max-width:520px;margin:24px;padding:40px 34px;border-radius:28px;background:rgba(255,255,255,.8);box-shadow:0 20px 60px rgba(0,0,0,.12);border:1px solid rgba(255,255,255,.7);text-align:center}h1{font-size:28px;letter-spacing:-.02em;margin:0 0 12px}p{margin:0;color:#6e6e73;line-height:1.55}@media(prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}.card{background:rgba(28,28,30,.8);border-color:rgba(255,255,255,.08)}p{color:#98989d}}</style></head><body><main class="card"><h1>FlowTeams is being updated</h1><p>Some changes are being made by Danish, the builder. Please wait. We'll be back shortly.</p></main></body></html>`;
+
+function isAdminPath(pathname) {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+function isDocumentRequest(request, url) {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  const accept = request.headers.get('accept') || '';
+  if (!accept.includes('text/html') && accept !== '*/*') return false;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/assets/')) return false;
+  if (isAdminPath(url.pathname) || url.pathname === '/maintenance.html') return false;
+  const last = url.pathname.split('/').pop() || '';
+  if (/\.[A-Za-z0-9]{1,8}$/.test(last)) return false;
+  return true;
+}
+
+async function serveMaintenancePage(request, env, url) {
+  let html = '';
+  try {
+    const asset = await env.ASSETS.fetch(new Request(new URL('/maintenance.html', url).toString(), { method: 'GET', headers: { Accept: 'text/html' } }));
+    if (asset.ok) html = await asset.text();
+  } catch { /* fall back to the built-in page below */ }
+  if (!html) html = FALLBACK_MAINTENANCE_HTML;
+  const nonce = newNonce();
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'public, max-age=15, stale-while-revalidate=60',
+  });
+  applySecurityHeaders(headers, nonce);
+  headers.delete('content-length');
+  const method = request.method.toUpperCase();
+  return new Response(method === 'HEAD' ? null : injectNonce(html, nonce), { status: 200, headers });
+}
+
+async function requestIsAdmin(env, request) {
+  try {
+    const user = await userFromRequest(env, request, { touch: false });
+    return Boolean(user && user.role === 'admin');
+  } catch {
+    return false;
+  }
 }
 
 async function serveStatic(request, env, url) {
@@ -142,6 +189,17 @@ export default {
       // Unknown WebSocket upgrade paths and non-GET requests outside the API.
       if (url.pathname === '/ws' || request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+
+      // Static, cached maintenance screen. Admins bypass it through /admin or with an admin session.
+      if (url.pathname === '/maintenance.html') {
+        return await serveMaintenancePage(request, env, url);
+      }
+      if (isDocumentRequest(request, url)) {
+        const state = await getMaintenanceState(env);
+        if (state.enabled && !(await requestIsAdmin(env, request))) {
+          return await serveMaintenancePage(request, env, url);
+        }
       }
       return await serveStatic(request, env, url);
     } catch (error) {

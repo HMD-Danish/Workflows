@@ -15,6 +15,9 @@ import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDial
 import AboutSheet from '../components/AboutSheet.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
 import ProfileMenu from '../components/ProfileMenu.jsx';
+import MaintenanceScreen from '../components/MaintenanceScreen.jsx';
+import ReauthDialog from '../components/ReauthDialog.jsx';
+import { WhatsNewPopup, WhatsNewSheet, markReleaseSeen, readSeenReleases } from '../components/WhatsNew.jsx';
 import TeamsSidebar from '../components/TeamsSidebar.jsx';
 import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
@@ -270,6 +273,14 @@ export default function Workspace() {
   const [createChannelOrigin, setCreateChannelOrigin] = useState(null);
   const [createChannelTeamId, setCreateChannelTeamId] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [maintenanceLive, setMaintenanceLive] = useState(() => boot?.maintenance || null);
+  const [turnOffOpen, setTurnOffOpen] = useState(false);
+  const [turnOffBusy, setTurnOffBusy] = useState(false);
+  const [turnOffError, setTurnOffError] = useState('');
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [whatsNewReleases, setWhatsNewReleases] = useState([]);
+  const [unseenRelease, setUnseenRelease] = useState(null);
+  const [hasUnseenNews, setHasUnseenNews] = useState(false);
 
   const activeTeam = teams.find((team) => team.id === activeTeamId) || teams[0] || null;
   const allChannels = useMemo(() => teams.flatMap((team) => team.channels.map((channel) => ({ ...channel, teamRole: team.role }))), [teams]);
@@ -389,6 +400,64 @@ export default function Workspace() {
     };
   }, [user?.id, refreshBoot]);
 
+  // Maintenance state is read-only and cached on the server. Admins see a banner;
+  // normal users get the full-page maintenance screen as soon as it turns on.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
+    const loadMaintenance = async () => {
+      try {
+        const data = await api('/maintenance/status');
+        if (!cancelled) setMaintenanceLive(data);
+      } catch { /* keep the last known state */ }
+    };
+    loadMaintenance();
+    const timer = setInterval(loadMaintenance, 15000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [user?.id]);
+
+  // Release notes are cached and paginated. The browser remembers seen releases,
+  // so opening FlowTeams never writes to the database.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
+    const loadReleases = async () => {
+      try {
+        const data = await api('/releases?limit=5');
+        if (cancelled) return;
+        const list = data?.releases || [];
+        setWhatsNewReleases(list);
+        const seen = readSeenReleases(user.id);
+        const unseen = list.find((release) => !seen.includes(release.id));
+        setUnseenRelease(unseen || null);
+        setHasUnseenNews(Boolean(unseen));
+      } catch { /* release notes are optional */ }
+    };
+    loadReleases();
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  const markNewsSeen = useCallback((releaseId) => {
+    markReleaseSeen(user.id, releaseId);
+    const seen = readSeenReleases(user.id);
+    setHasUnseenNews(whatsNewReleases.some((release) => !seen.includes(release.id)));
+  }, [user?.id, whatsNewReleases]);
+
+  const turnOffMaintenance = async ({ password, totp }) => {
+    setTurnOffBusy(true); setTurnOffError('');
+    try {
+      const data = await api('/admin/maintenance/toggle', { method: 'POST', body: { enabled: false, password, totp } });
+      setTurnOffOpen(false);
+      setMaintenanceLive((previous) => ({ ...(previous || {}), enabled: false }));
+      toast('Maintenance mode is OFF. Users can use FlowTeams again.', 'success');
+      try { await refreshBoot({ silent: true }); } catch { /* keep the current view */ }
+      return data;
+    } catch (failure) {
+      setTurnOffError(errorText(failure, 'Could not turn off maintenance mode.'));
+    } finally { setTurnOffBusy(false); }
+    return null;
+  };
+
   const clearUnread = useCallback((channelId) => {
     setUnread((previous) => {
       if (!previous[channelId]) return previous;
@@ -457,6 +526,11 @@ export default function Workspace() {
   const onWorkflows = location.pathname.startsWith('/app/workflows');
   const onSettings = location.pathname.startsWith('/app/settings');
 
+  // Normal users who are in the app when maintenance turns ON get the full-page screen.
+  if (maintenanceLive?.enabled && user?.role !== 'admin') {
+    return <MaintenanceScreen state={maintenanceLive} onAvailable={() => refreshBoot()} />;
+  }
+
   const railItems = [
     {
       key: 'settings',
@@ -471,6 +545,13 @@ export default function Workspace() {
   return (
     <div className="app-shell">
       <AmbientBlobs className="app-aurora" />
+      {user?.role === 'admin' && maintenanceLive?.enabled && (
+        <div className="maintenance-banner glass" role="status">
+          <span className="maintenance-banner-icon" aria-hidden="true"><Icon name="Wrench" size="sm" /></span>
+          <strong>Maintenance mode is ON, users see the maintenance page</strong>
+          <Button variant="primary" size="sm" icon="Power" onClick={() => { setTurnOffError(''); setTurnOffOpen(true); }}>Turn off</Button>
+        </div>
+      )}
       <aside className={cx('rail glass', railCollapsed && 'is-collapsed')} aria-label="Sidebar">
         <div className="rail-brand">
           <Logo compact={railCollapsed} to="/app/alerts" size={30} />
@@ -578,9 +659,37 @@ export default function Workspace() {
         onAbout={() => setAboutOpen(true)}
         onSignOut={handleSignOut}
         signingOut={signingOut}
+        onWhatsNew={() => setWhatsNewOpen(true)}
+        hasUnseenNews={hasUnseenNews}
      />
       <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
       <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <WhatsNewSheet
+        open={whatsNewOpen}
+        onClose={() => setWhatsNewOpen(false)}
+        onMarkSeen={markNewsSeen}
+        latestReleaseId={whatsNewReleases?.[0]?.id || ''}
+     />
+      {unseenRelease && !maintenanceLive?.enabled && (
+        <WhatsNewPopup
+          release={unseenRelease}
+          userId={user.id}
+          onDismiss={() => {
+            markNewsSeen(unseenRelease.id);
+            setUnseenRelease(null);
+          }}
+        />
+      )}
+      <ReauthDialog
+        open={turnOffOpen}
+        title="Turn maintenance OFF"
+        description="Users can use FlowTeams again. Confirmed subscribers get a FlowTeams is back email."
+        confirmLabel="Turn off maintenance"
+        busy={turnOffBusy}
+        error={turnOffError}
+        onCancel={() => !turnOffBusy && setTurnOffOpen(false)}
+        onConfirm={turnOffMaintenance}
+     />
       <AdminTwoFactorPrompt />
 
       <CreateTeamDialog

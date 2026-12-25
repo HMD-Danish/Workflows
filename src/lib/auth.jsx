@@ -8,6 +8,7 @@ export function AppProvider({ children }) {
   const [boot, setBoot] = useState(null);
   const [status, setStatus] = useState('loading');
   const [bootError, setBootError] = useState('');
+  const [maintenanceState, setMaintenanceState] = useState(null);
 
   const refreshBoot = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setStatus((current) => (current === 'authed' ? current : 'loading'));
@@ -15,13 +16,22 @@ export function AppProvider({ children }) {
       const data = await api('/bootstrap');
       setBoot(data);
       setBootError('');
+      setMaintenanceState(null);
       setStatus('authed');
       return data;
     } catch (error) {
       if (error?.status === 401) {
         setBoot(null);
         setBootError('');
+        setMaintenanceState(null);
         setStatus('guest');
+        return null;
+      }
+      if (error?.status === 503 && error?.data?.maintenance) {
+        setBoot(null);
+        setBootError('');
+        setMaintenanceState(error.data);
+        setStatus('maintenance');
         return null;
       }
       setBootError(error?.message || 'Cannot reach FlowTeams. Please try again.');
@@ -62,9 +72,9 @@ export function AppProvider({ children }) {
   }, []);
 
   const value = useMemo(() => ({
-    boot, setBoot, status, bootError, refreshBoot, signIn, signUp, signOut,
+    boot, setBoot, status, bootError, refreshBoot, signIn, signUp, signOut, maintenanceState,
     user: boot?.user || null, teams: boot?.teams || [],
-  }), [boot, status, bootError, refreshBoot, signIn, signUp, signOut]);
+  }), [boot, status, bootError, refreshBoot, signIn, signUp, signOut, maintenanceState]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

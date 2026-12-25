@@ -297,6 +297,19 @@ async function secretKey(env) {
 
 // Webhook secrets are stored as an AES-256-GCM ciphertext for Owner display, and as a
 // SHA-256 hash (secret_hash) for constant-time verification.
+// Stable server material for derived tokens (e.g. unsubscribe links). Read-only unless
+// the database has no key yet; a missing key is created once and kept in app_config.
+export async function appSecretMaterial(env) {
+  if (env.APP_SECRET) return String(env.APP_SECRET);
+  const row = await env.DB.prepare('SELECT value FROM app_config WHERE key = ?').bind('secret_key').first();
+  if (row?.value) return row.value;
+  const material = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  try {
+    await env.DB.prepare('INSERT INTO app_config (key, value) VALUES (?, ?)').bind('secret_key', material).run();
+  } catch { /* another isolate created it */ }
+  return material;
+}
+
 export async function encryptSecret(env, plain) {
   const value = String(plain ?? '');
   if (!value || value.startsWith('v1.')) return value;
@@ -384,7 +397,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-24-security-v3';
+const SCHEMA_VERSION = '2026-12-25-maintenance-releases-v1';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -542,11 +555,111 @@ const EXTRA_SCHEMA = [
     source TEXT NOT NULL DEFAULT 'admin',
     detail TEXT NOT NULL DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS maintenance_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL DEFAULT 'FlowTeams is being updated',
+    message TEXT NOT NULL DEFAULT '',
+    estimated_end INTEGER,
+    status_line TEXT NOT NULL DEFAULT '',
+    webhook_mode TEXT NOT NULL DEFAULT 'keep',
+    schedule_start INTEGER,
+    schedule_end INTEGER,
+    max_subscribers INTEGER NOT NULL DEFAULT 500,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    updated_by TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS subscribers (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    notify_releases INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    confirmed_at INTEGER,
+    confirm_token_hash TEXT NOT NULL DEFAULT '',
+    unsubscribe_token_hash TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS releases (
+    id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    title TEXT NOT NULL,
+    date TEXT NOT NULL DEFAULT '',
+    author_id TEXT,
+    author_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    hidden INTEGER NOT NULL DEFAULT 0,
+    needs_maintenance INTEGER NOT NULL DEFAULT 0,
+    correction_of TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    published_at INTEGER,
+    published_by TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS release_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    release_id TEXT NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    text TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS subscriber_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriber_id TEXT NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    release_id TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS email_sends (
+    day TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_subscribers_status ON subscribers(status, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_subscriber_queue_kind ON subscriber_queue(kind, id)',
+  'CREATE INDEX IF NOT EXISTS idx_releases_status ON releases(status, hidden, published_at)',
+  'CREATE INDEX IF NOT EXISTS idx_release_items_release ON release_items(release_id, position)',
 ];
 
 let schemaPromise = null;
 let schemaChecked = false;
 
+
+const SEED_RELEASE_VERSION = '1.2.0';
+const SEED_RELEASE_ITEMS = [
+  ['new', 'Maintenance mode with a calm glass screen.', 'Admins can show a friendly maintenance page with an optional countdown, a status line and a subscribe form. Admins keep full access and see a banner with a Turn off button.'],
+  ['new', 'Subscribe for updates.', 'Visitors can ask for an email when FlowTeams is back and when new releases are published. Every email has a one-click unsubscribe link.'],
+  ["new", "A \"What's new\" page in the profile menu.", 'Published release notes appear in a glass sheet, newest first. A small dot marks unseen news and a single popup shows the newest release once.'],
+  ['improved', 'New admin pages for maintenance, subscribers and releases.', 'Admins can edit maintenance details, see subscriber counts and search, and write release notes with a live preview.'],
+  ['improved', 'Webhook alerts are protected during maintenance.', 'Admins choose to keep receiving alerts or pause webhooks with a Retry-After response so senders retry later.'],
+  ['security', 'Sensitive admin changes ask for your password again.', 'Turning maintenance on or off, publishing releases and deleting subscribers are re-authenticated and written to the audit log.'],
+];
+
+// First draft for this release. Runs once per database and never overwrites user data.
+async function seedReleaseDraft(env) {
+  try {
+    const done = await env.DB.prepare('SELECT value FROM app_config WHERE key = ?').bind('release_seed_v1_2_0').first();
+    if (done?.value) return;
+    const existing = await env.DB.prepare('SELECT id FROM releases WHERE version = ?').bind(SEED_RELEASE_VERSION).first();
+    if (!existing) {
+      const now = Date.now();
+      const id = 'rel_seed_v120';
+      await env.DB.prepare('INSERT INTO releases (id, version, title, date, author_id, author_name, status, hidden, needs_maintenance, correction_of, created_at, updated_at, published_at, published_by) VALUES (?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?, ?, NULL, ?)')
+        .bind(id, SEED_RELEASE_VERSION, 'Maintenance mode, Subscribe for updates and Release notes', '2026-12-25', 'Freebuff builder', 'draft', 1, '', now, now, '').run();
+      let position = 0;
+      for (const [category, text, description] of SEED_RELEASE_ITEMS) {
+        await env.DB.prepare('INSERT INTO release_items (release_id, category, text, description, position) VALUES (?, ?, ?, ?, ?)')
+          .bind(id, category, text, description, position).run();
+        position += 1;
+      }
+    }
+    await env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('release_seed_v1_2_0', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+  } catch (error) {
+    console.warn('[flowteams] release seed skipped:', error?.message || error);
+  }
+}
 
 async function migrateFeatureColumns(env) {
   const addCols = async (table, additions) => {
@@ -626,6 +739,7 @@ export function ensureSchema(env) {
       if (await coreSchemaReady(env)) {
         await prepareExistingSchema(env);
         await migrateFeatureColumns(env);
+        await seedReleaseDraft(env);
         schemaChecked = true;
         return;
       }
@@ -638,6 +752,7 @@ export function ensureSchema(env) {
         ...OBSOLETE_INDEXES.map((name) => env.DB.prepare(`DROP INDEX IF EXISTS ${name}`)),
         env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(SCHEMA_VERSION),
       ]);
+      await seedReleaseDraft(env);
       schemaChecked = true;
     })().catch((error) => {
       schemaPromise = null;

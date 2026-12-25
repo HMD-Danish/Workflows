@@ -66,6 +66,16 @@ Out of scope:
 
 See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the full review, findings table, retest results and threat model.
 
+## v1.2.0 security controls (draft)
+
+- **Re-authentication:** turning maintenance on or off, saving a maintenance schedule, publishing, unpublishing and deleting releases, and deleting subscribers require the admin password plus the current TOTP code. Admin routes still require an admin session and 2FA.
+- **Publishing rule:** only an admin can publish. Draft and approved releases never appear in the public list. Published releases cannot be edited, only corrected through a new draft or hidden with unpublish. Every create, edit, approve, publish, unpublish and delete is written to the audit log.
+- **Subscriber data:** the database stores only the email, status, created time, confirmed time, release opt-in flag, and SHA-256 hashes of the confirm and unsubscribe tokens. Unsubscribe tokens are derived from the subscriber id and the server key; the raw token is never stored. Unconfirmed addresses are deleted after 3 days.
+- **Subscribe abuse protection:** per-IP (10/hour) and per-email (3/hour) rate limits, a honeypot field, identical responses for known and unknown emails, email validation, a configurable maximum subscriber count and a daily email cap. Unsubscribe links are one-click and included in every email with `List-Unsubscribe` and `List-Unsubscribe-Post` headers.
+- **Maintenance screen:** a static cached asset, not built from database content. The state read is cached in memory; `MAINTENANCE_KILL_SWITCH=1` turns maintenance off without a database read. Admin bypass is the `/admin` path or an admin session.
+- **Release content:** descriptions accept safe Markdown only. Raw angle brackets are removed on save and the renderer escapes all text, allows only `http(s)` links and never executes HTML or script.
+- **CSRF:** the one-click unsubscribe endpoint is exempt from the `X-Requested-With` header check because it is a tokenised email link; subscribe uses the same-origin/header guard.
+
 ## v1.1.0 security controls
 
 - Passwords: minimum 12 characters, no composition rules, common-password list and Have I Been Pwned k-anonymity breach check. Strength meter in the UI.
