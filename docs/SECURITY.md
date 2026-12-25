@@ -1,8 +1,8 @@
-# FlowTeams security (v1.2.0 draft)
+# FlowTeams security (v1.2.0 release)
 
 See the root [SECURITY.md](../SECURITY.md) for the full security model and reporting contact.
 
-## Controls added in v1.2.0 (draft)
+## Controls added in v1.2.0 (release)
 
 - **Maintenance and releases:** admin-only APIs with 2FA, password plus TOTP re-authentication for state changes, audit entries for every change, and a backend rule that only admins can publish and unpublished/draft releases stay invisible to users.
 - **Subscribers:** double opt-in, hashed confirm and unsubscribe tokens (raw tokens never stored), one-click unsubscribe, rate limits per IP and email, honeypot, identical responses for known and unknown emails, configurable maximum subscribers, daily send cap and deletion of unconfirmed addresses after 3 days.

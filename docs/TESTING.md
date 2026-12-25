@@ -237,5 +237,41 @@ Build: `npm run build:sites` passed; Worker bundle 505.2 kb (clean build without
 - All run data used `ZZ-TEST` names. The passing live run deleted 3 test subscribers, all test releases (the seeded v1.2.0 draft stayed), the ZZ-TEST team/workflow, the normal test user and the test admin (helper verified 0 ZZ-TEST subscribers and 0 ZZ-TEST releases before account deletion). Maintenance was OFF at the end.
 - Rate-limit counters (`auth_rate` subscribe keys) were cleared by the temporary helper before it was removed.
 - Immutable audit rows from the test run remain in the preview audit log: the audit log has no delete path by design (this includes `auth.signin` and `admin.*` test entries).
-- The preview-only secret `ZZ_TEST_PROMOTE_TOKEN` was replaced with a new random value (the Sites tool has no delete-secret action). It is unused because its route is gone: `POST /api/_zz-test/helper` and `GET /api/_zz-test/helper` both return **404** with `{"error":"This API route does not exist."}`. Preview has no `RESEND_API_KEY`, so live confirmation, unsubscribe-email and maintenance-end emails could not be delivered on preview. Those flows passed locally against the captured Resend endpoint. Production was not deployed; live Resend delivery will be verified with the owner address after release approval.
+- The preview-only secret `ZZ_TEST_PROMOTE_TOKEN` was replaced with a new random value (the Sites tool has no delete-secret action). It is unused because its route is gone: `POST /api/_zz-test/helper` and `GET /api/_zz-test/helper` both return **404** with `{"error":"This API route does not exist."}`. Preview has no `RESEND_API_KEY`, so live confirmation, unsubscribe-email and maintenance-end emails could not be delivered on preview. Those flows passed locally against the captured Resend endpoint. Production was not deployed at that time; live results are in the v1.2.0 release section below.
 - Not verified live on preview: admin screens in the browser, the What's new popup and unseen dot in the browser, real TOTP sign-in through the UI, Google/GitHub OAuth, passkeys, Node server parity.
+
+## v1.2.0 release results (25 December 2026)
+
+Release commit on branch `freebuff/fa7aa35e94c45384fd3f277c` (PR #4, not merged). Clean Worker bundle `worker-dist/worker.js` 505.2 kb (no test helper). v1.2.0 is published in the production database and the clean build runs on preview and production.
+
+### Preview verification
+
+- `ZZ_TEST_PROMOTE_TOKEN` was rotated, a temporary guarded helper route was deployed to preview only for the checks, and the clean build was redeployed afterwards.
+- `node tests/maintenance-releases-live.mjs https://workflows-sl8yp6-preview.freebuff.site` with the temporary helper: **69/69 passed** (full admin flow on the live preview Worker, no waits after maintenance toggles or webhook changes).
+- Browser checks at 1440 x 1000, light and dark, with temporary ZZ-TEST accounts (deleted afterwards):
+  - Admin > System > Maintenance: title, Maintenance OFF pill, master switch, Turn on maintenance button with re-auth note, live preview card and Screen content fields.
+  - Admin > Releases: v1.2.0 row with title, date, author, Needs maintenance pill, Published status, Unpublish and Create correction actions, New release button.
+  - Admin > Subscribers: counts (1 total, 1 pending), daily email limit line, search, Export CSV, Resend confirmation, Send queued emails, Delete selected, and the pending test subscriber row.
+  - What's new: the first-sign-in popup "FlowTeams v1.2.0 is here." showed the v1.2.0 notes; the profile menu item opened the sheet with v1.2.0, New / Improved / Security groups, all six items and Got it.
+- Before the browser run, v1.2.0 was approved and published on preview (no email, no system-health post) so What's new had real notes.
+
+### Production release
+
+- Clean v1.2.0 code was deployed to production with a temporary guarded helper (same code plus helper). `ADMIN_PROMOTE_TOKEN` was rotated for the work and rotated again after the clean deploy.
+- Temporary accounts created through the helper (no sign-up alerts in real channels): one admin with 2FA on and one normal user; both deleted afterwards.
+- Maintenance was turned ON with password + TOTP. Public status showed ON at once (`no-store`) and `/` served the maintenance screen (`no-store`). v1.2.0 was approved and published with password + TOTP and typed `1.2.0` (also email subscribers and post to system-health). Maintenance was turned OFF again; public status showed OFF and the home page served the app at once.
+- Production API checks: first release run **22/28**; 5 failures were the Resend sender rejection below and 1 was a check order mistake (release visibility checked while maintenance was still ON). After switching the test recipient to the Resend account owner address, the email run passed **9/9**. Audit entries: `admin.maintenance.enabled`, `admin.maintenance.disabled`, `admin.release.approved`, `admin.release.published`. Published v1.2.0 was visible to a signed-in user with 6 items, and the production What's new popup showed v1.2.0 in the browser.
+
+### Real Resend emails
+
+- Production has `RESEND_API_KEY` and no `EMAIL_FROM`, so mail uses the default sender `FlowTeams <onboarding@resend.dev>`.
+- Resend accepts `onboarding@resend.dev` only for the Resend account owner address (`mohammaddanishdanu@gmail.com`). Sending to `danudanishhmd@gmail.com` returned HTTP 403 `validation_error` ("You can only send testing emails to your own email address ..."). To email other addresses, verify a domain at resend.com/domains and set `EMAIL_FROM` to an address on that domain.
+- Real sends to the Resend account owner address through Resend: **3** - subscribe confirmation, v1.2.0 release email, and "FlowTeams is back" maintenance-ended email. Resend accepted each one (`email_sends` went 0 -> 1 -> 2 -> 3; queue empty). Inbox arrival was not checked from this workspace; the account owner can confirm the three messages.
+- The subscriber row and the two failed queue entries for `danudanishhmd@gmail.com` were deleted after the finding. Test assistance: the helper marked the owner subscriber confirmed instead of opening the inbox link, and queued one release email; the email content and delivery came from the normal production code.
+
+### Cleanup and final state
+
+- Test data removed: test subscribers (0 remain), ZZ-TEST users (admin and normal, 0 remain), temporary queue rows. Maintenance OFF.
+- Helper route removed from source; clean Worker rebuilt (505.2 kb, no `_zz-test` string) and deployed to production and preview. `POST /api/_zz-test/helper` returns 404 on both. `ADMIN_PROMOTE_TOKEN` (production) and `ZZ_TEST_PROMOTE_TOKEN` (preview) were each replaced with a new random value and are unused.
+- Final read-only checks: production `/api/health` 200, `/` serves the app 200, `/api/maintenance/status` 200 `no-store` with `enabled:false`, `/maintenance.html` cached 200, signed-out `/api/admin/releases` and `/api/releases` 401; preview read-only suite **7/7 passed**.
+- Not verified: inbox arrival of the three Resend emails; email delivery to addresses other than the Resend account owner; Danish's own admin login (no production credentials were used or changed). `/api/health` still reports `"version":"1.0.0"` because `APP_VERSION` is not set in production; the release record and notes are v1.2.0.

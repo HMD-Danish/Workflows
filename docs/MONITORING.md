@@ -86,7 +86,7 @@ The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend acc
 
 The dashboard marks these areas as unavailable/defaults instead of simulating data.
 
-## Maintenance mode, subscribers and releases (v1.2.0 draft)
+## Maintenance mode, subscribers and releases (v1.2.0 release)
 
 - **Health checks:** `GET /api/health` still returns 200 `{"status":"ok","db":"ok"}` during maintenance. Health checks never write to the database.
 - **Non-admin API:** returns HTTP 503 with JSON `{error, maintenance:true, title, message, estimatedEnd, statusLine}` and `Cache-Control: no-store`. Admin sessions keep full API access.
@@ -95,6 +95,7 @@ The dashboard marks these areas as unavailable/defaults instead of simulating da
 - **System-health posts:** turning maintenance on or off and publishing a release (when "also post to system-health" is checked) send one payload to the active workflow on the `system-health` channel. Incident numbers: `MAINT-ON-<ms>`, `MAINT-OFF-<ms>`, `RELEASE-<version>-<ms>`.
 - **Audit entries:** `admin.maintenance.enabled`, `admin.maintenance.disabled`, `admin.maintenance.updated`, `admin.maintenance.schedule_updated`, `admin.release.created`, `admin.release.edited`, `admin.release.approved`, `admin.release.published`, `admin.release.unpublished`, `admin.release.deleted`, `admin.subscribers.deleted`.
 - **Maintenance screen:** static `maintenance.html` asset served with `Cache-Control: public, max-age=15, stale-while-revalidate=60`. Page URLs that show the maintenance screen (for example `/` or `/app/alerts`) send `Cache-Control: no-store`, so users get the app at once when maintenance turns off. The screen fetches `/api/maintenance/status` for live content and polls every 15 seconds. It does not need the database to render.
+- **Email sender:** production `EMAIL_FROM` is not set, so mail uses the default `FlowTeams <onboarding@resend.dev>`. Resend accepts this sender only for the Resend account owner address; other recipients need a verified domain at resend.com/domains and an `EMAIL_FROM` on that domain.
 - **Email limits:** Resend free plan is 100 emails per day and 3,000 per month. The app enforces `EMAIL_DAILY_CAP` (default 100) counted in `email_sends`, sends in batches of 10, and at most 20 per admin queue run. Queued emails that hit the cap stay in `subscriber_queue` and can be sent from Admin > Subscribers with "Send queued emails".
 - **Kill switch:** set `MAINTENANCE_KILL_SWITCH=1` to force maintenance off without reading the database.
 - **New tables:** `maintenance_settings`, `subscribers`, `subscriber_queue`, `releases`, `release_items`, `email_sends`. All are created with idempotent `CREATE TABLE IF NOT EXISTS`.

@@ -4,15 +4,15 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.1.0` is live in production. `v1.2.0` (Maintenance mode, Subscribe for updates, Release notes) is a **draft** under review and is not published or deployed to production.
+- **Release:** `v1.2.0` (Maintenance mode, Subscribe for updates, Release notes) is published and live in production. `v1.1.0` is the previous release.
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current build:** preview bundle from the `v1.2.0` branch; production is updated after the pull request is reviewed and the release is approved.
+- **Current build:** the clean `v1.2.0` build on both production and preview. Pull request #4 is open for review.
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
-## Release v1.2.0 draft highlights (25 December 2026, not published)
+## Release v1.2.0 highlights (25 December 2026, published)
 
 - **Maintenance mode:** Admin > System > Maintenance has a master switch with a live preview, title, message, optional estimated end with a friendly countdown, status line, optional schedule and webhook choice. Non-admins get a static, cached glass maintenance page with logo, gentle animation and Subscribe for updates. Admins keep access through `/admin` or an admin session and see a banner with Turn off. Turning it on or off needs re-authentication, writes an audit entry and posts to system-health. Health checks stay OK; non-admin API calls get 503 JSON. Pause webhooks returns 503 with Retry-After. `MAINTENANCE_KILL_SWITCH=1` keeps maintenance off even if the database is slow.
 - **Subscribe for updates:** double opt-in email from the maintenance screen with a confirmation link, one-click unsubscribe page and unsubscribe link in every email. Admin > Subscribers has counts, confirmed vs pending, search, Export CSV, resend confirmations, queued email send and Delete with preview. Per-IP and per-email limits, honeypot, identical responses for known and unknown emails, configurable maximum subscribers, daily email cap (current Resend free limit: 100/day, batches of 10) and unconfirmed addresses deleted after 3 days. Subscriptions are saved when email is not configured or the cap is reached, with a clear explanation.

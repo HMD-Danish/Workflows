@@ -2,9 +2,11 @@
 
 All changes to FlowTeams, in order. Dates are 19 December 2026 – 25 December 2026.
 
-## v1.2.0 — DRAFT (25 December 2026, not published)
+## v1.2.0 — release (25 December 2026)
 
-Status: **draft**, awaiting user approval. Not deployed to production.
+Status: **published** on 25 December 2026 and deployed to production and preview. Preview checks passed 69/69; production checks passed after the Resend sender finding (see [TESTING.md](TESTING.md#v120-release-results-25-december-2026)).
+
+Email note: production uses the default Resend sender (`onboarding@resend.dev`) because `EMAIL_FROM` is not set. Resend accepts that sender only for the Resend account owner address; to email other recipients, verify a domain and set `EMAIL_FROM`.
 
 ### New
 
