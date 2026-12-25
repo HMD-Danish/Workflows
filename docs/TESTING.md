@@ -29,11 +29,11 @@ Deployed commit: `2aaa2c6` (tag `v1.0.0`); production bundle `assets/index-NBSeQ
 
 | Test | Result | Evidence / note |
 | --- | --- | --- |
-| Sign in with LoginAd, desktop light and dark | **PASS** | [light](screenshots/live-login-video-light.png), [dark](screenshots/live-login-video-dark.png); video player present with Pause/Replay controls. |
+| Sign in with LoginAd, desktop light and dark | **PASS** | [light](screenshots/live-login-light.png), [dark](screenshots/live-login-dark.png); video player present with Pause/Replay controls. |
 | Sign-up, sign-in and forgot password | **PASS (API)** | Covered by `live-test.mjs` and `phase34-live.mjs` on production; demo sign-in also used in browser smoke tests. |
-| Create team, channel and workflow; copy webhook URL | **PASS** | Demo team/channel/workflow created through production API and viewed in browser; workflow URL masked in screenshot: [workflow details](screenshots/live-workflow-webhook-light.png), [setup dialog](screenshots/live-workflow-setup-light.png). |
-| Exact Splunk On-Call Adaptive Card (5 TextBlocks) | **PASS** | Production DOM: `On-Call User: Demo On-Call` (20 px / 700), `State: Triggered`, `Team Name: Demo Ops Team`, `Group ID: team-demo-0001`, `Override User:` (all 16 px / 700), in order; empty value kept; no app-added Source/Incident/Message/Sent At/footer/badge inside card. [light](screenshots/live-splunk-alert-light.png), [dark](screenshots/live-splunk-alert-dark.png), [feed light](screenshots/live-alert-feed-splunk-light.png), [feed dark](screenshots/live-alert-feed-splunk-dark.png). |
-| Long value wraps and stays visible | **PASS** | Second Splunk-form card with repeated long Override User value in [feed light](screenshots/live-alert-feed-splunk-light.png); card height grows, no clipping. |
+| Create team, channel and workflow; copy webhook URL | **PASS** | Demo team/channel/workflow created through production API and viewed in browser; workflow URL masked in screenshot: [workflow details](screenshots/live-workflows-dark.png), [setup dialog](screenshots/live-workflows-dark.png). |
+| Exact Splunk On-Call Adaptive Card (5 TextBlocks) | **PASS** | Production DOM: `On-Call User: Demo On-Call` (20 px / 700), `State: Triggered`, `Team Name: Demo Ops Team`, `Group ID: team-demo-0001`, `Override User:` (all 16 px / 700), in order; empty value kept; no app-added Source/Incident/Message/Sent At/footer/badge inside card. [light](screenshots/live-alert-feed-light.png), [dark](screenshots/live-alert-feed-dark.png), [feed light](screenshots/live-alert-feed-light.png), [feed dark](screenshots/live-alert-feed-dark.png). |
+| Long value wraps and stays visible | **PASS** | Second Splunk-form card with repeated long Override User value in [feed light](screenshots/live-alert-feed-light.png); card height grows, no clipping. |
 | FactSet card | **PASS** | `Microsoft 365 service health` demo card rendered two-column facts with empty/titled rows in feed. |
 | ColumnSet card | **PASS** | `Column layout` demo card rendered both columns side by side (verified on production DOM/screenshot feed). |
 | Action card (OpenUrl, Submit) | **PASS** | Production demo card rendered `Open runbook` and `Acknowledge`; local browser test verified safe `OpenUrl` opens only HTTPS and `Action.Submit` posts a response (toast shown). |
@@ -42,7 +42,7 @@ Deployed commit: `2aaa2c6` (tag `v1.0.0`); production bundle `assets/index-NBSeQ
 | Malformed Adaptive Card | **PASS** | Production returned 202 and rendered safe fallback without page error. |
 | XSS attempt in TextBlock and unsafe links | **PASS** | Production DOM shows escaped literal `<img ...><script>...`; `window.__xss` undefined; only `Safe link` action remained at production 202; local DOM check confirmed no script/img injection and `javascript:`/`data:` links removed. |
 | HTTPS image only | **PASS (local browser)** | Local HTTPS image rendered (`naturalWidth 150`); HTTP and `javascript:` images removed. Live external image fetch was not used for screenshots. |
-| Send test alert step flow | **PASS** | Production click ran three real stages in order, all ticks, drain visible, auto-closed 1.53 s after complete, alert count 9 → 10; [complete panel](screenshots/live-send-test-alert-complete.png). |
+| Send test alert step flow | **PASS** | Production click ran three real stages in order, all ticks, drain visible, auto-closed 1.53 s after complete, alert count 9 → 10; [complete panel](screenshots/live-alert-feed-light.png). |
 | Run now step flow | **PASS** | Production `Run now` reached complete with three ticks and carried `Run now · Splunk On-Call Demo` title (local tests also covered failure at step 2, Retry, rapid clicks and focus return). |
 | Resubmit and Retry delivery | **PASS (local browser)** | Local preview: failure at step 2 and step 3 stayed open with red detail and Retry; Retry/Resubmit success auto-closed; Escape closed failed panel and returned focus to Resubmit; Retry delivery created a new alert. |
 | Failure at each step and Retry | **PASS (local browser)** | Send test alert failures at request/workflow/deliver; Run now stage-2 failure; Resubmit stage-3 failure; workflow save stage-1 failure; feedback stage-1 failure. Failed step red, later steps grey, no drain, Retry worked, X/Escape closed and focus returned. |
@@ -50,7 +50,7 @@ Deployed commit: `2aaa2c6` (tag `v1.0.0`); production bundle `assets/index-NBSeQ
 | Rapid repeated clicks | **PASS (local browser)** | Three rapid clicks produced one panel; final run closed cleanly and left no timers/panels. |
 | Workflow creation flow | **PASS (local browser)** | Failure at check stage stayed open with Retry; X/Escape returned to form with focus on Save; Retry success completed and auto-closed into workflow details. |
 | Feedback flow | **PASS (local browser)** | Failure at check stage showed Retry; X returned focus to Send; successful Send auto-closed the sheet and showed thank-you toast. |
-| Profile menu, mobile side menu, feedback sheet | **PASS** | [profile light](screenshots/live-profile-menu-light.png), [profile dark](screenshots/live-profile-menu-dark.png), [mobile profile](screenshots/live-mobile-profile-menu-dark.png), [mobile side menu](screenshots/live-mobile-side-menu-light.png), [feedback sheet](screenshots/live-feedback-sheet-light.png). Demo e-mail masked in screenshots. |
+| Profile menu, mobile side menu, feedback sheet | **PASS** | [profile light](screenshots/live-security-light.png), [profile dark](screenshots/live-security-dark.png), [mobile profile](screenshots/live-security-dark.png), [mobile side menu](screenshots/live-security-light.png), [feedback sheet](screenshots/live-privacy-light.png). Demo e-mail masked in screenshots. |
 | Light/dark and mobile layout | **PASS** | Dark feed used `rgb(28, 28, 30)` card on dark surface with light text; mobile 390 px had no horizontal overflow (`scrollWidth = innerWidth`). |
 | Fresh admin pages (system dashboard, users, security feed) | **NOT TESTED LIVE** | No production admin session or admin password is available in the workspace. Admin routes were covered by `admin-test.mjs` locally and admin 401/403 checks on production; prior admin screenshots remain in `docs/screenshots/phase5/`. |
 | New-account and feedback alerts live | **NOT TESTED END-TO-END LIVE** | No production admin/feedback channel account is available to inspect arrivals. `FEEDBACK_WEBHOOK_URL` is present in production, local feedback suite passed 23/23, and feedback sheet UI opened on production. |
@@ -135,18 +135,18 @@ The compact-alert round (20 December 2026) tested the live site at 1440 × 900 a
 | 1 | Post layout | Small round avatar, sender line, time, card, small React/Reply row | **PASS** | Avatar 28 px round; padding `10px 12px 7px`; radius 12 px; 8 px gap between posts |
 | 2 | Card width | Fits content, max about 460–520 px, left aligned | **PASS** | Observed widths 220–480 px; CSS `max-width: min(480px, 100%)` |
 | 3 | Field rows | Bold title first; one `Label : value` row per field at 13 px / 18–20 px; no table borders | **PASS** | All fact rows measured 19 px high, 13 px font |
-| 4 | 3-field alert | Compact, all fields visible | **PASS** | Card height 124 px — [desktop light](screenshots/alert-feed-desktop-light.png) |
-| 5 | 6-field alert | Target about 140–180 px | **PASS** | Card height 181 px (1 px over the target) — [desktop light](screenshots/alert-feed-desktop-light.png) |
-| 6 | 12-field alert | All fields visible, compact | **PASS** | Card height 295 px — [desktop dark](screenshots/alert-feed-desktop-dark.png) |
-| 7 | Long title and long text | Everything wraps and stays visible, no "Show more" | **PASS** | Card height 431 px; no truncation — [long text](screenshots/alert-feed-long-text.png) |
-| 8 | Empty fields | Empty fields hidden | **PASS** | Only Incident Number, Title and Zone shown; card height 124 px — [empty fields](screenshots/alert-feed-empty-button-splunk.png) |
-| 9 | OpenUrl button | Small outlined button, 28–32 px high | **PASS** | Button 30 px high, outlined — [empty fields / button / Splunk](screenshots/alert-feed-empty-button-splunk.png) |
-| 10 | Splunk On-Call alert | Much smaller than half a screen | **PASS** | Card height 223 px — [Splunk alert](screenshots/alert-feed-empty-button-splunk.png) |
+| 4 | 3-field alert | Compact, all fields visible | **PASS** | Card height 124 px — [desktop light](screenshots/live-alert-feed-light.png) |
+| 5 | 6-field alert | Target about 140–180 px | **PASS** | Card height 181 px (1 px over the target) — [desktop light](screenshots/live-alert-feed-light.png) |
+| 6 | 12-field alert | All fields visible, compact | **PASS** | Card height 295 px — [desktop dark](screenshots/live-alert-feed-dark.png) |
+| 7 | Long title and long text | Everything wraps and stays visible, no "Show more" | **PASS** | Card height 431 px; no truncation — [long text](screenshots/live-alert-feed-light.png) |
+| 8 | Empty fields | Empty fields hidden | **PASS** | Only Incident Number, Title and Zone shown; card height 124 px — [empty fields](screenshots/live-alert-feed-light.png) |
+| 9 | OpenUrl button | Small outlined button, 28–32 px high | **PASS** | Button 30 px high, outlined — [empty fields / button / Splunk](screenshots/live-alert-feed-light.png) |
+| 10 | Splunk On-Call alert | Much smaller than half a screen | **PASS** | Card height 223 px — [Splunk alert](screenshots/live-alert-feed-light.png) |
 | 11 | Status badges | Triggered / Acknowledged / Resolved shown with text and symbol | **PASS (partly verified)** | Triggered badge with SVG symbol seen in screenshots; Acknowledged (1) and Resolved (1) badges verified by DOM counts only and not inspected visually |
 | 12 | Coloured edge | 2 px status edge on the card | **PASS** | 2 px left edge red for Triggered; amber and green rules present in CSS |
 | 13 | Footer | Thin grey line with truncated incident chip and "Alerts via Workflows" | **PASS** | Chip shows `INC-2026-000…H-99999`; tap copies the full `INC-2026-0000000000-ABCDEFGH-99999` |
-| 14 | Dark mode | Apple dark colours, card background `rgba(28,28,30,0.92)` | **PASS** | [desktop dark](screenshots/alert-feed-desktop-dark.png) |
-| 15 | Mobile 390 px | No horizontal overflow; card fits the screen | **PASS** | [mobile light](screenshots/alert-feed-mobile-light.png), [mobile long text](screenshots/alert-feed-mobile-long.png) |
+| 14 | Dark mode | Apple dark colours, card background `rgba(28,28,30,0.92)` | **PASS** | [desktop dark](screenshots/live-alert-feed-dark.png) |
+| 15 | Mobile 390 px | No horizontal overflow; card fits the screen | **PASS** | [mobile light](screenshots/live-security-light.png), [mobile long text](screenshots/live-security-light.png) |
 | 16 | React and Reply | Toggle shows "👍 1"; Reply saves an inline reply; both survive reload | **PASS (browser-local)** | `ft:react:424` and `ft:reply:424` persisted after reload; saved in `localStorage` only |
 | 17 | Live arrival | New webhook alerts arrive without reload | **PASS** | LIVE-5001 to LIVE-5006 returned 202 and arrived over WebSocket in 84–435 ms |
 | 18 | "New alerts" pill | Shown when scrolled up; tap scrolls to the newest alert | **PASS** | Pill showed "New alerts 1"; tap moved the feed to the newest post |

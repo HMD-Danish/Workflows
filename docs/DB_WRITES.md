@@ -174,7 +174,7 @@ Screenshots (taken from the local build on 21 December 2026 with sample data at 
 
 | Light | Dark | Mobile dark |
 | --- | --- | --- |
-| ![Admin System meter, light](screenshots/admin-system-light.png) | ![Admin System meter, dark](screenshots/admin-system-dark.png) | ![Admin System meter, mobile dark](screenshots/admin-system-mobile-dark.png) |
+| ![Admin System meter, light](screenshots/live-security-light.png) | ![Admin System meter, dark](screenshots/live-security-dark.png) | ![Admin System meter, mobile dark](screenshots/live-security-dark.png) |
 
 ## 4. Before/after measurements
 
