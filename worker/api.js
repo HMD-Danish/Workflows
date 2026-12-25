@@ -22,7 +22,7 @@ import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
 import { isPaused, retryAfterSeconds } from './budget.js';
-import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert } from './reset.js';
+import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert, emailConfigured } from './reset.js';
 import { FORGOT_MESSAGE, RESET_HONEYPOT_FIELD } from '../shared/reset-policy.js';
 import {
   startOAuth, finishOAuth, confirmOAuthLink, providersPublic, unlinkIdentity,
@@ -388,11 +388,16 @@ async function forgotPassword({ request, env }) {
     }
     const user = await one(env, 'SELECT id, email, name, disabled FROM users WHERE email = ?', email);
     if (user && !user.disabled) {
-      const origin = resetOrigin(env, new URL(request.url).origin);
-      const link = await resetLinkFor(env, user.id, ip, new URL(request.url).origin);
-      await sendResetEmail(env, { to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin });
-      await audit(env, null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
-      await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
+      if (emailConfigured(env)) {
+        const origin = resetOrigin(env, new URL(request.url).origin);
+        const link = await resetLinkFor(env, user.id, ip, new URL(request.url).origin);
+        await sendResetEmail(env, { to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin });
+        await audit(env, null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
+        await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
+      } else {
+        // Do not replace an existing reset link or log a request that cannot be delivered.
+        console.warn('[flowteams] password reset skipped: RESEND_API_KEY is not set');
+      }
     }
   }
   await wait();

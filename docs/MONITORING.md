@@ -76,7 +76,7 @@ Password reset uses **Resend** over HTTPS: free tier 3,000 transactional emails 
 - `EMAIL_FROM` — verified sender, for example `FlowTeams <no-reply@your-domain>`.
 - `APP_ORIGIN` — public HTTPS origin, for example `https://workflows.freebuff.site`, so reset links use your own domain and `Referrer-Policy: no-referrer` applies.
 
-The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. To email real users, verify a sending domain in Resend first. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
+The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. To email real users, verify a sending domain in Resend first (SPF and DKIM records; check spam, then the Resend Emails log for delivered, bounced or rate-limited messages). Resend's free tier allows 100 emails per day and 3,000 per month; FlowTeams adds no daily email limit of its own and logs `reset email failed with HTTP 429` if Resend rate-limits. When `RESEND_API_KEY` is missing, no email is attempted: the log shows `password reset skipped: RESEND_API_KEY is not set`, and no reset token is created or replaced. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
 
 ## Not yet implemented in this build
 

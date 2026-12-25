@@ -40,7 +40,10 @@ export function resetLinkFor(userId, ip, env, requestOrigin) {
 
 export async function sendResetEmail({ to, url, expiresMinutes, origin, env = process.env }) {
   const key = String(env?.RESEND_API_KEY || '').trim();
-  if (!key) return { sent: false, reason: 'not_configured' };
+  if (!key) {
+    console.warn('[flowteams] reset email skipped: RESEND_API_KEY is not set');
+    return { sent: false, reason: 'not_configured' };
+  }
   const from = String(env?.EMAIL_FROM || RESET_SENDER).trim();
   const logoUrl = `${String(origin || '').replace(/\/+$/, '')}/logo-mark.svg`;
   const mail = passwordResetEmail({ resetUrl: url, logoUrl, expiresMinutes });
