@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
@@ -6,7 +6,37 @@ import { api } from '../lib/api.js';
 import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, Modal, ThemeToggle } from '../components/ui.jsx';
 import LoginAd from '../components/LoginAd.jsx';
+import PasswordStrength from '../components/PasswordStrength.jsx';
 import { Icon } from '../components/Icon.jsx';
+import { passkeySupported, getPasskeyCredential } from '../lib/passkeys.js';
+import { localPasswordProblem, passwordStrength, PASSWORD_MIN_LENGTH } from '../../shared/password-policy.js';
+
+function GoogleMark() {
+  return (
+    <svg className="oauth-mark" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
+    </svg>
+  );
+}
+
+function GitHubMark() {
+  return (
+    <svg className="oauth-mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12.02c0 5.09 3.29 9.4 7.86 10.93.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 2.89-.39c.98 0 1.97.13 2.89.39 2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.53 11.53 0 0 0 23.5 12.02C23.5 5.65 18.35.5 12 .5z" />
+    </svg>
+  );
+}
+
+function PasskeyMark() {
+  return (
+    <svg className="oauth-mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 5a3 3 0 0 1 6 0v2H9V7zm3 6a2 2 0 0 1 1 3.7V18h-2v-1.3A2 2 0 0 1 12 13z" />
+    </svg>
+  );
+}
 
 export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const { status, signIn, signUp, refreshBoot } = useApp();
@@ -14,6 +44,9 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const next = safeNext(searchParams.get('next'));
+  const oauthLinkTicket = searchParams.get('oauthLink') || '';
+  const oauthLinkProvider = searchParams.get('provider') || '';
+  const oauthErrorParam = searchParams.get('oauthError') || '';
 
   const [mode, setMode] = useState('signin');
   const [name, setName] = useState('');
@@ -22,8 +55,13 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const [showPassword, setShowPassword] = useState(false);
   const [totp, setTotp] = useState('');
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(oauthErrorParam || '');
   const [busy, setBusy] = useState(false);
+  const [providers, setProviders] = useState({ google: false, github: false, passkeys: true });
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [linkPassword, setLinkPassword] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState('');
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotStep, setForgotStep] = useState('email');
   const [forgotEmail, setForgotEmail] = useState('');
@@ -34,12 +72,20 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
   const isCreate = mode === 'create';
 
   useEffect(() => {
+    api('/auth/providers').then(setProviders).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (error) errorRef.current?.focus?.({ preventScroll: true });
   }, [error]);
 
   if (status === 'authed' && !joinToken) {
     return <Navigate to={next} replace />;
   }
+
+  const oauthButtons = Boolean(providers.google || providers.github);
+  const canPasskey = passkeySupported();
+  const strength = useMemo(() => passwordStrength(password), [password]);
 
   const switchMode = (nextMode) => {
     if (busy || nextMode === mode) return;
@@ -50,40 +96,71 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
     setTwoFactorRequired(false);
   };
 
+  const startOAuth = (provider) => {
+    if (busy) return;
+    window.location.assign(`/api/auth/oauth/${provider}/start?next=${encodeURIComponent(next)}`);
+  };
+
+  const signInWithPasskey = async () => {
+    if (passkeyBusy || !canPasskey) return;
+    setError('');
+    setPasskeyBusy(true);
+    try {
+      const cleanEmail = email.trim();
+      const optionsResult = await api('/auth/passkey/options', { method: 'POST', body: cleanEmail ? { email: cleanEmail } : {} });
+      const credential = await getPasskeyCredential(optionsResult.options);
+      await api('/auth/passkey/verify', { method: 'POST', body: { challengeId: optionsResult.challengeId, credential } });
+      await refreshBoot();
+      toast('Welcome back.', 'success');
+      navigate(joinToken ? '/app/alerts' : next, { replace: true });
+    } catch (failure) {
+      if (failure?.name === 'NotAllowedError') setError('Passkey sign-in was cancelled or timed out.');
+      else if (failure?.name === 'InvalidStateError') setError('This device has no passkey for FlowTeams yet. Add one in Settings > Security first.');
+      else setError(errorText(failure, 'Passkey sign-in could not be completed.'));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
+  const confirmLink = async (event) => {
+    event.preventDefault();
+    if (linkBusy) return;
+    if (!linkPassword) { setLinkError('Enter your password to link this sign-in method.'); return; }
+    setLinkBusy(true);
+    setLinkError('');
+    try {
+      const result = await api('/auth/oauth/link', { method: 'POST', body: { ticket: oauthLinkTicket, password: linkPassword } });
+      await refreshBoot();
+      toast(`${oauthLinkProvider === 'github' ? 'GitHub' : 'Google'} is linked to your account.`, 'success');
+      navigate(result?.next || next, { replace: true });
+    } catch (failure) {
+      setLinkError(errorText(failure, 'That password is not correct.'));
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (busy) return;
     setError('');
     const cleanEmail = email.trim();
-    if (isCreate && !name.trim()) {
-      setError('Enter your name.');
-      return;
+    if (isCreate && !name.trim()) { setError('Enter your name.'); return; }
+    if (!cleanEmail) { setError('Enter your email address.'); return; }
+    if (!isCreate && !password) { setError('Enter your password.'); return; }
+    if (isCreate) {
+      const problem = localPasswordProblem(password, { email: cleanEmail, name: name.trim() });
+      if (problem) { setError(problem); return; }
     }
-    if (!cleanEmail) {
-      setError('Enter your email address.');
-      return;
-    }
-    if (!isCreate && !password) {
-      setError('Enter your password.');
-      return;
-    }
-    if (isCreate && password.length < 8) {
-      setError('Your password must have at least 8 characters.');
-      return;
-    }
-    if (!isCreate && twoFactorRequired && !/^\d{6}$/.test(totp.trim())) {
-      setError('Enter the 6-digit code from your authenticator app.');
+    if (!isCreate && twoFactorRequired && !/^(\d{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(totp.trim())) {
+      setError('Enter the 6-digit code from your authenticator app or a recovery code.');
       return;
     }
 
     setBusy(true);
     try {
-      if (isCreate) {
-        await signUp(name, cleanEmail, password);
-      } else {
-        await signIn(cleanEmail, password, totp.trim());
-      }
-
+      if (isCreate) await signUp(name, cleanEmail, password);
+      else await signIn(cleanEmail, password, totp.trim());
       if (joinToken) {
         try {
           const result = await api(`/invites/${encodeURIComponent(joinToken)}/accept`, { method: 'POST' });
@@ -173,6 +250,27 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             </button>
           </div>
 
+          {(oauthButtons || (providers.passkeys && canPasskey)) && (
+            <div className="oauth-block" aria-label="Other sign-in options">
+              {providers.google && (
+                <button type="button" className="oauth-btn" onClick={() => startOAuth('google')} disabled={busy}>
+                  <GoogleMark /> <span>Continue with Google</span>
+                </button>
+              )}
+              {providers.github && (
+                <button type="button" className="oauth-btn" onClick={() => startOAuth('github')} disabled={busy}>
+                  <GitHubMark /> <span>Continue with GitHub</span>
+                </button>
+              )}
+              {providers.passkeys && canPasskey && (
+                <button type="button" className="oauth-btn" onClick={signInWithPasskey} disabled={busy || passkeyBusy}>
+                  <PasskeyMark /> <span>{passkeyBusy ? 'Waiting for your device…' : 'Sign in with a passkey'}</span>
+                </button>
+              )}
+              <div className="oauth-divider"><span>or use your email</span></div>
+            </div>
+          )}
+
           <form id="auth-form" className="auth-form" onSubmit={handleSubmit} noValidate aria-labelledby={isCreate ? 'tab-create' : 'tab-signin'}>
             <div className={cx('field-morph', isCreate && 'is-open')} aria-hidden={!isCreate}>
               <div className="field-morph-inner">
@@ -219,7 +317,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             <div className="field">
               <div className="field-label-row">
                 <label className="field-label" htmlFor="auth-password">Password</label>
-                {isCreate && <span className="field-hint">At least 8 characters</span>}
+                {isCreate && <span className="field-hint">At least {PASSWORD_MIN_LENGTH} characters</span>}
               </div>
               <div className="input-shell">
                 <Icon name="Lock" size={17} />
@@ -245,6 +343,9 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                   {showPassword ? <Icon name="EyeOff" size={17} /> : <Icon name="Eye" size={17} />}
                 </button>
               </div>
+              {isCreate && password && (
+                <PasswordStrength password={password} id="auth-password-strength" />
+              )}
             </div>
 
             {!isCreate && (
@@ -258,8 +359,8 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
             {!isCreate && twoFactorRequired && (
               <div className="field">
                 <div className="field-label-row">
-                  <label className="field-label" htmlFor="auth-totp">Authenticator code</label>
-                  <span className="field-hint">6 digits</span>
+                  <label className="field-label" htmlFor="auth-totp">Authenticator or recovery code</label>
+                  <span className="field-hint">6 digits or recovery code</span>
                 </div>
                 <div className="input-shell">
                   <Icon name="Lock" size={17} />
@@ -267,15 +368,14 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
                     id="auth-totp"
                     name="totp"
                     type="text"
-                    inputMode="numeric"
+                    inputMode="text"
                     autoComplete="one-time-code"
-                    pattern="[0-9]*"
                     placeholder="123456"
                     value={totp}
-                    onChange={(event) => { setTotp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
+                    onChange={(event) => { setTotp(event.target.value.replace(/[^A-Za-z0-9-]/g, '').slice(0, 12)); if (error) setError(''); }}
                     disabled={busy}
-                    maxLength={6}
-                    autoCapitalize="none"
+                    maxLength={12}
+                    autoCapitalize="characters"
                     spellCheck="false"
                  />
                 </div>
@@ -314,6 +414,39 @@ export default function LoginPage({ joinToken = '', joinInfo = null }) {
 
         <LoginAd />
       </main>
+
+      <Modal
+        open={Boolean(oauthLinkTicket)}
+        onClose={linkBusy ? undefined : () => navigate('/login', { replace: true })}
+        title={`Link ${oauthLinkProvider === 'github' ? 'GitHub' : 'Google'} to your account`}
+        subtitle="This email already has a FlowTeams account. Confirm your password to link it."
+        size="sm"
+      >
+        <form className="dialog-form" onSubmit={confirmLink} noValidate>
+          <div className="field">
+            <label className="field-label" htmlFor="oauth-link-password">Your FlowTeams password</label>
+            <div className="input-shell">
+              <Icon name="Lock" size={17} />
+              <input
+                id="oauth-link-password"
+                type="password"
+                autoComplete="current-password"
+                value={linkPassword}
+                onChange={(event) => { setLinkPassword(event.target.value); if (linkError) setLinkError(''); }}
+                placeholder="Enter your password"
+                maxLength={200}
+                disabled={linkBusy}
+                autoFocus
+              />
+            </div>
+          </div>
+          {linkError && <div className="form-error" role="alert"><Icon name="AlertCircle" size="sm" /><span>{linkError}</span></div>}
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => navigate('/login', { replace: true })} disabled={linkBusy}>Cancel</Button>
+            <Button type="submit" variant="primary" loading={linkBusy} disabled={!linkPassword}>Link and sign in</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={forgotOpen}

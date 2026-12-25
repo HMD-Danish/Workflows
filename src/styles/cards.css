@@ -388,36 +388,7 @@
 
 /* Mobile */
 
-@media (max-width: 640px) {
-  .ac-wrap .ac-factset-title {
-    display: block;
-    width: 100%;
-    padding-bottom: 0;
-  }
 
-  .ac-wrap .ac-factset-value {
-    display: block;
-    width: 100%;
-    padding: 1px 0 8px;
-  }
-
-  .ac-wrap table.ac-table,
-  .ac-wrap .ac-table {
-    display: block;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
-  .ac-wrap .ac-actionSet {
-    gap: 6px;
-  }
-
-  .ac-wrap .ac-pushButton,
-  .ac-wrap .ac-linkButton {
-    flex: 1 1 auto;
-    min-height: 36px;
-  }
-}
 
 /* ==========================================================================
    Apple refinement: Adaptive Cards type, pill actions and two-column facts
@@ -593,17 +564,7 @@
   word-break: break-word;
 }
 
-@media (max-width: 720px) {
-  .ac-wrap .ac-factset {
-    grid-template-columns: minmax(0, 1fr) !important;
-    column-gap: 0;
-  }
 
-  .ac-wrap .ac-factset > tbody > tr > td:nth-child(2),
-  .ac-wrap .ac-factset > tr > td:nth-child(2) {
-    display: none;
-  }
-}
 
 /* The post heading shows the alert title once; hide the same title inside the card. */
 .ac-wrap .ac-dedupe-title {

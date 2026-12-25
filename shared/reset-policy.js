@@ -11,7 +11,7 @@ export const RESET_SENDER = 'FlowTeams <onboarding@resend.dev>';
 // Same password rules as sign-up, plus a small breached-password list.
 export function resetPasswordProblem(password) {
   const value = String(password ?? '');
-  if (value.length < 8) return 'Your new password must have at least 8 characters.';
+  if (value.length < 12) return 'Your new password must have at least 12 characters.';
   if (value.length > 200) return 'Your password is too long.';
   const lower = value.toLowerCase();
   const breached = ['password', 'qwerty123', 'letmein1', 'welcome1', 'admin1234', 'iloveyou', '123456789', 'flowteams'];

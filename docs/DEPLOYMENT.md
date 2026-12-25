@@ -154,3 +154,14 @@ No paid add-ons, domains or third-party services are used by the current deploym
 - Keep deploy keys and any API tokens in the hosting tool's secret settings, never in the repository, the manifest or chat.
 - Webhook URLs are generated at runtime and stored only in the database. This documentation uses `<WEBHOOK_URL>`.
 - `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), `data/`, `*.db*`, `.tmp/`, `dist/`, `worker-dist/`, logs and test output. Run `git status` before a commit to confirm.
+
+## v1.1.0 deployment notes
+
+- Worker-only features: the new admin delete, OAuth, passkey, 2FA, sessions, privacy, export and self-delete endpoints are in worker/ (the live Cloudflare Worker). The Node/Express server in server/ does not yet implement them.
+- OAuth secrets, set only in Sites > Secrets (never in code or git): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET. Redirect URIs: https://workflows.freebuff.site/api/auth/oauth/google/callback, https://workflows.freebuff.site/api/auth/oauth/github/callback, and the preview equivalents on https://workflows-sl8yp6-preview.freebuff.site. Google: APIs and Services > Credentials > Create OAuth client ID > Web application (https://console.cloud.google.com/apis/credentials). GitHub: Settings > Developer settings > OAuth Apps > New OAuth App (https://github.com/settings/developers). A provider without both values is hidden on the sign-in page. Apple sign-in is skipped (paid Apple Developer account).
+- Passkeys use WebAuthn with the RP ID from the request host; no extra secret is needed. HTTPS is required (preview and production are HTTPS).
+- APP_SECRET encrypts OAuth tokens, TOTP secrets and webhook signing secrets. Set it in Sites > Secrets if it is not already present.
+- CSP keeps require-trusted-types-for 'script' with trusted-types 'allow-duplicates' * because the bundled AdaptiveCards library creates named policies. Scripts are nonced per HTML response.
+- Existing databases migrate automatically (schema version 2026-12-24-security-v3): new columns on users, sessions and workflows, and new tables for OAuth states and identities, passkeys, WebAuthn challenges, known devices and notices.
+- Admin accounts must set up TOTP before any /api/admin/* call (except /api/admin/2fa/*) works.
+

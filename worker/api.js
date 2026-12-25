@@ -1,7 +1,7 @@
-import { one, many, run, parseJson } from './db.js';
+import { one, many, run, parseJson, encryptSecret, decryptSecret } from './db.js';
 import {
   newId, newToken, safeEqual, hashPassword, verifyPassword, normalizeEmail, isValidEmail,
-  cleanName, cleanText, requestIp, isWeakPassword,
+  cleanName, cleanText, requestIp, isWeakPassword, passwordPolicyError, PASSWORD_MIN_LENGTH,
 } from './security.js';
 import {
   teamMembership, isTeamOwner, channelAccess, workflowAccess, alertAccess, visibleChannelsForUser,
@@ -9,10 +9,10 @@ import {
 } from './access.js';
 import { createSession, destroySession, userFromRequest } from './session.js';
 import {
-  MAX_WEBHOOK_BYTES, WEBHOOK_HEADER, buildTestPayload, checkWebhookRate, checkAuthRate, checkWebhookIpRate,
+  MAX_WEBHOOK_BYTES, WEBHOOK_HEADER, SIGNATURE_HEADER, buildTestPayload, checkWebhookRate, checkAuthRate, checkWebhookIpRate,
   newHeaderSecret, newWebhookSecret, noteWebhookAbuse, recordRun, runWebhook, serializeAlertRow, serializeRunRow,
   serializeWorkflow, verifyWebhookHeader, verifyWebhookSecret, webhookIpLocked, checkLoginFailures, noteLoginFailure,
-  clearLoginFailures,
+  clearLoginFailures, parseIpList, ipInAllowList,
 } from './ingest.js';
 import { broadcastTeam, broadcastTeams, roomForUser } from './realtime.js';
 import { checkFeedback, processFeedback as relayFeedback } from './feedback.js';
@@ -24,6 +24,15 @@ import { createRealtimeTicket } from '../freebuff-realtime/server.js';
 import { isPaused, retryAfterSeconds } from './budget.js';
 import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert } from './reset.js';
 import { FORGOT_MESSAGE, RESET_HONEYPOT_FIELD } from '../shared/reset-policy.js';
+import {
+  startOAuth, finishOAuth, confirmOAuthLink, providersPublic, unlinkIdentity,
+} from './oauth.js';
+import {
+  passkeyRegisterOptions, passkeyRegisterVerify, passkeyLoginOptions, passkeyLoginVerify,
+  listPasskeys, removePasskey,
+} from './passkeys.js';
+import * as account from './account.js';
+import * as adminData from './adminData.js';
 
 const errorMessages = {
   internal: 'Something went wrong on our side. Please try again.',
@@ -161,6 +170,15 @@ async function handleWebhook({ request, env, params }) {
     await noteWebhookAbuse(env, ip);
     return json({ error: 'Invalid webhook URL or signature.' }, 401, { 'Cache-Control': 'no-store' });
   }
+  const allowList = parseIpList(workflow.ip_allowlist);
+  if (allowList.length && !ipInAllowList(ip, allowList)) {
+    await noteWebhookAbuse(env, ip);
+    await recordRun(env, workflow.id, {
+      source: 'webhook', method: 'POST', statusCode: 403, payload: '[blocked by IP allow-list]',
+      error: 'This sender address is not on the workflow IP allow-list.',
+    });
+    return json({ error: 'Invalid webhook URL or signature.' }, 403, { 'Cache-Control': 'no-store' });
+  }
 
   const ipRate = await checkWebhookIpRate(env, ip);
   if (!ipRate.allowed) {
@@ -224,6 +242,25 @@ async function handleWebhook({ request, env, params }) {
     if (timer) clearTimeout(timer);
   }
 
+  const signatureHeader = String(request.headers.get(SIGNATURE_HEADER) || '').trim().toLowerCase();
+  if (workflow.signing_secret && (workflow.require_signature || signatureHeader)) {
+    const signingSecret = await decryptSecret(env, workflow.signing_secret);
+    let expected = '';
+    if (signingSecret) {
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(signingSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)));
+      expected = `sha256=${[...mac].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    }
+    if (!expected || !safeEqual(signatureHeader, expected)) {
+      await noteWebhookAbuse(env, ip);
+      await recordRun(env, workflow.id, {
+        source: 'webhook', method: 'POST', statusCode: 401, payload: '[signature rejected]',
+        error: 'Missing or invalid signature header.',
+      });
+      return json({ error: 'Invalid webhook URL or signature.' }, 401, rateHeaders);
+    }
+  }
+
   let result;
   try {
     result = await runWebhook(env, workflow, { raw, source: 'webhook', method: 'POST' });
@@ -262,11 +299,8 @@ async function signup({ request, env }) {
   const password = typeof body?.password === 'string' ? body.password : '';
   if (!name) throw httpError(400, 'Enter your name.');
   if (!isValidEmail(email)) throw httpError(400, 'Enter a valid email address, like name@company.com.');
-  if (password.length < 8) throw httpError(400, 'Your password must have at least 8 characters.');
-  if (password.length > 200) throw httpError(400, 'Your password is too long.');
-  if (isWeakPassword(password, email, name)) {
-    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
-  }
+  const passwordProblem = await passwordPolicyError(password, { email, name });
+  if (passwordProblem) throw httpError(400, passwordProblem);
 
   const existing = await one(env, 'SELECT id FROM users WHERE email = ?', email);
   if (existing) throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
@@ -301,7 +335,9 @@ async function login({ request, env }) {
   const password = typeof body?.password === 'string' ? body.password : '';
   if (!email || !password) throw httpError(400, 'Enter your email and password.');
   const ip = requestIp(request) || 'unknown';
-  if ((await checkLoginFailures(env, ip, email)) >= 5) {
+  const failures = await checkLoginFailures(env, ip, email);
+  if (failures >= 5) {
+    if (failures === 5) await audit(env, null, null, 'auth.lockout', 'user', '', 'Sign-in locked after repeated failures', ip);
     throw httpError(429, 'Too many sign-in attempts. Please wait a few minutes and try again.');
   }
   const user = await one(env, 'SELECT * FROM users WHERE email = ?', email);
@@ -310,20 +346,22 @@ async function login({ request, env }) {
     throw httpError(401, 'Email or password is incorrect.');
   }
   if (user.disabled) throw httpError(403, 'This account has been disabled.');
-  if (user.role === 'admin' && user.totp_enabled) {
-    const totp = typeof body?.totp === 'string' ? body.totp.trim() : '';
-    if (!totp) {
+  if (user.totp_enabled) {
+    const code = typeof body?.totp === 'string' ? body.totp.trim() : (typeof body?.code === 'string' ? body.code.trim() : '');
+    if (!code) {
       return json({ error: 'Enter the 6-digit code from your authenticator app.', twoFactorRequired: true }, 401, { 'Cache-Control': 'no-store' });
     }
-    if (!(await verifyTotp(user.totp_secret, totp))) {
+    const second = await account.consumeSecondFactor(env, user, code);
+    if (!second.ok) {
       await noteLoginFailure(env, ip, email);
-      return json({ error: 'The authenticator code is incorrect.', twoFactorRequired: true }, 401, { 'Cache-Control': 'no-store' });
+      return json({ error: 'The authenticator or recovery code is incorrect.', twoFactorRequired: true }, 401, { 'Cache-Control': 'no-store' });
     }
   }
   await clearLoginFailures(env, ip, email);
   const cookie = await createSession(env, request, user.id, user.role === 'admin' ? 'admin' : 'user');
   await audit(env, null, user, 'auth.signin', 'user', user.id, user.role === 'admin' ? 'Signed in as admin' : 'Signed in', ip);
-  return json({ user: userOut(user) }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+  try { await account.trackDevice(env, request, user); } catch { /* notice never blocks sign-in */ }
+  return json({ user: userOut(user), requiresTwoFactorSetup: user.role === 'admin' && !user.totp_enabled }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
 async function forgotPassword({ request, env }) {
@@ -480,18 +518,19 @@ async function changePassword({ request, env, user }) {
   const current = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
   const next = typeof body?.newPassword === 'string' ? body.newPassword : '';
   if (!current || !next) throw httpError(400, 'Enter your current password and a new password.');
-  if (next.length < 8) throw httpError(400, 'Your new password must have at least 8 characters.');
-  if (next.length > 200) throw httpError(400, 'Your new password is too long.');
-  if (isWeakPassword(next, user.email, user.name)) {
-    throw httpError(400, 'Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.');
-  }
+  const problem = await passwordPolicyError(next, { email: user.email, name: user.name });
+  if (problem) throw httpError(400, problem);
   const row = await one(env, 'SELECT password_hash FROM users WHERE id = ?', user.id);
   if (!row || !(await verifyPassword(current, row.password_hash))) throw httpError(400, 'Your current password is incorrect.');
+  if (await verifyPassword(next, row.password_hash)) throw httpError(400, 'Choose a password you have not used for this account before.');
   const passwordHash = await hashPassword(next);
   await run(env, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
   await run(env, 'DELETE FROM sessions WHERE user_id = ?', user.id);
   const cookie = await createSession(env, request, user.id, user.role === 'admin' ? 'admin' : 'user');
-  return json({ ok: true }, 200, { 'Set-Cookie': cookie });
+  try {
+    await account.notifySecurityEvent(env, user, 'password_changed', 'Password changed', 'Your password was changed. All other sessions were signed out.', request);
+  } catch { /* never block the change */ }
+  return json({ ok: true, message: 'Password changed. Other sessions were signed out.' }, 200, { 'Set-Cookie': cookie });
 }
 
 // ---------------------------------------------------------------------------
@@ -764,7 +803,8 @@ async function createChannel({ request, env, user }) {
   if (body?.createWorkflow) {
     const wfId = newId('wf_');
     const { secret, stored, hash } = await newWebhookSecret(env);
-    await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', wfId, teamId, id, 'Send webhook alerts to a channel', stored, hash, user.id, now, now);
+    const signing = await newWebhookSecret(env);
+    await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, signing_secret, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', wfId, teamId, id, 'Send webhook alerts to a channel', stored, hash, signing.stored, user.id, now, now);
     createdWorkflow = { id: wfId, name: 'Send webhook alerts to a channel', url: `${publicBase(env, request)}/api/hooks/${wfId}/${encodeURIComponent(secret)}` };
   }
   await audit(env, teamId, user, 'channel.created', 'channel', id, `Created ${visibility} channel #${name}${createdWorkflow ? ' with webhook workflow' : ''}`, requestIp(request));
@@ -1006,13 +1046,14 @@ async function createWorkflow({ request, env, user }) {
   const name = cleanName(body?.name, 80) || 'Send webhook alerts to a channel';
   const id = newId('wf_');
   const { secret, stored, hash } = await newWebhookSecret(env);
+  const signing = await newWebhookSecret(env);
   const now = Date.now();
-  await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', id, teamId, channelId, name, stored, hash, user.id, now, now);
+  await run(env, 'INSERT INTO workflows (id, team_id, channel_id, name, secret, secret_hash, signing_secret, active, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)', id, teamId, channelId, name, stored, hash, signing.stored, user.id, now, now);
   await audit(env, teamId, user, 'workflow.created', 'workflow', id, `Created workflow "${name}" for #${access.channel.name}`, requestIp(request));
   const workflow = await workflowWithNames(env, id);
   await broadcastTeam(env, teamId, { type: 'workflow.changed', teamId, channelId, workflowId: id, action: 'created' });
   return json({
-    workflow: serializeWorkflow(workflow, { includeUrl: { canManage: true, url: await workflowUrl(env, request, { id, secret }) } }),
+    workflow: { ...serializeWorkflow(workflow, { includeUrl: { canManage: true, url: await workflowUrl(env, request, { id, secret }) } }), signingSecret: signing.secret, signingHeader: SIGNATURE_HEADER },
   }, 201);
 }
 
@@ -1098,6 +1139,7 @@ async function regenerateWorkflow({ request, env, params, user }) {
   const access = await workflowAccess(env, user.id, params.id);
   if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
   if (!access.isOwner) throw httpError(403, 'Only team Owners can regenerate a webhook link.');
+  await account.verifyReauth(env, user, await readJson(request, 4096));
   const { secret, stored, hash } = await newWebhookSecret(env);
   await run(env, 'UPDATE workflows SET secret = ?, secret_hash = ?, updated_at = ? WHERE id = ?', stored, hash, Date.now(), access.workflow.id);
   await audit(env, access.workflow.team_id, user, 'workflow.url_regenerated', 'workflow', access.workflow.id, `Regenerated the webhook URL for "${access.workflow.name}"`, requestIp(request));
@@ -1178,6 +1220,189 @@ async function realtimeTicket({ request, env, user }) {
 }
 
 // ---------------------------------------------------------------------------
+// Sign in with Google / GitHub / passkeys and account security routes
+// ---------------------------------------------------------------------------
+
+function redirectWith(location, cookie = '') {
+  const headers = { Location: location, 'Cache-Control': 'no-store' };
+  if (cookie) headers['Set-Cookie'] = cookie;
+  return new Response(null, { status: 302, headers });
+}
+
+async function oauthProviders({ env }) {
+  return json(providersPublic(env), 200, { 'Cache-Control': 'no-store' });
+}
+
+async function oauthStart({ request, env, url }) {
+  let user = null;
+  if (url.searchParams.get('mode') === 'link') user = await userFromRequest(env, request, { touch: false });
+  const result = await startOAuth({ request, env, url, user });
+  if (result.redirect) return redirectWith(result.redirect);
+  if (result.error === 401) return redirectWith('/login');
+  return json({ error: result.message || 'Sign-in provider error.' }, result.error || 400, { 'Cache-Control': 'no-store' });
+}
+
+async function oauthCallback({ request, env, url }) {
+  const result = await finishOAuth({ request, env, url });
+  if (result.error) {
+    if (result.linkTicket) {
+      return redirectWith(`/login?oauthLink=${encodeURIComponent(result.linkTicket)}&provider=${encodeURIComponent(result.provider)}`);
+    }
+    return redirectWith(`/login?oauthError=${encodeURIComponent(result.message || 'Sign-in failed.')}`);
+  }
+  if (result.linkTicket) {
+    return redirectWith(`/login?oauthLink=${encodeURIComponent(result.linkTicket)}&provider=${encodeURIComponent(result.provider)}`);
+  }
+  const account = result.account;
+  if (!account) return redirectWith('/login?oauthError=Sign-in+failed.');
+  if (account.role === 'admin' || account.totp_enabled) {
+    return redirectWith(`/login?oauthError=${encodeURIComponent('Use your password and authenticator code to sign in to this account.')}`);
+  }
+  const provider = String(url.pathname.split('/')[4] || '');
+  const ip = requestIp(request) || 'unknown';
+  const cookie = await createSession(env, request, account.id, 'user');
+  if (result.isNew) {
+    await audit(env, null, { id: account.id, name: account.name }, 'auth.signup', 'user', account.id, `Account created with ${provider}`, ip);
+    try { await notifyNewAccount(env, { id: account.id, name: account.name, email: account.email, createdAt: Date.now() }); } catch { /* never block sign-in */ }
+  }
+  await audit(env, null, account, 'auth.oauth_signin', 'user', account.id, `Signed in with ${provider}`, ip);
+  try { await account.trackDevice(env, request, account); } catch { /* notice never blocks sign-in */ }
+  return redirectWith(result.next || '/app/alerts', cookie);
+}
+
+async function oauthLinkConfirm({ request, env, body }) {
+  const result = await confirmOAuthLink({ request, env, body, verifyPassword });
+  if (result.error) return json({ error: result.message }, result.error, { 'Cache-Control': 'no-store' });
+  const accountRow = result.account;
+  if (accountRow.role === 'admin' || accountRow.totp_enabled) {
+    return json({ error: 'Use your password and authenticator code to sign in to this account.' }, 403, { 'Cache-Control': 'no-store' });
+  }
+  const ip = requestIp(request) || 'unknown';
+  const cookie = await createSession(env, request, accountRow.id, 'user');
+  await audit(env, null, accountRow, 'auth.oauth_link', 'user', accountRow.id, `Linked and signed in with ${result.provider}`, ip);
+  try { await account.trackDevice(env, request, accountRow); } catch { /* ignore */ }
+  return json({ user: userOut(accountRow), next: result.next || '/app/alerts' }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+}
+
+async function passkeyOptions({ request, env, body }) {
+  return json(await passkeyLoginOptions({ request, env, body }), 200, { 'Cache-Control': 'no-store' });
+}
+
+async function passkeyLogin({ request, env, body }) {
+  await guardAuthRate(env, request, 'login');
+  let outcome;
+  try {
+    outcome = await passkeyLoginVerify({ request, env, body });
+  } catch (error) {
+    if (error?.expose) return json({ error: error.message }, error.status || 401, { 'Cache-Control': 'no-store' });
+    throw error;
+  }
+  const accountRow = outcome.account;
+  if (accountRow.role === 'admin' || accountRow.totp_enabled) {
+    return json({ error: 'Use your password and authenticator code to sign in to this account.' }, 403, { 'Cache-Control': 'no-store' });
+  }
+  const ip = requestIp(request) || 'unknown';
+  const cookie = await createSession(env, request, accountRow.id, 'user');
+  await audit(env, null, accountRow, 'auth.passkey_signin', 'user', accountRow.id, 'Signed in with a passkey', ip);
+  try { await account.trackDevice(env, request, accountRow); } catch { /* ignore */ }
+  return json({ user: userOut(accountRow) }, 200, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+}
+
+async function passkeyOptionsForUser({ request, env, user, body }) {
+  await account.verifyReauth(env, user, body);
+  return json(await passkeyRegisterOptions({ request, env, user }), 200, { 'Cache-Control': 'no-store' });
+}
+
+async function passkeyCreate({ request, env, user, body }) {
+  const result = await passkeyRegisterVerify({ request, env, user, body });
+  await account.notifySecurityEvent(env, user, 'passkey_added', 'New passkey added', `A passkey named "${body?.name || 'Passkey'}" was added to your account.`, request);
+  return json(result, 201, { 'Cache-Control': 'no-store' });
+}
+
+async function passkeyRemove({ request, env, params, user, body }) {
+  await account.verifyReauth(env, user, body);
+  const result = await removePasskey({ env, user, id: params.id, passwordCheck: true });
+  if (result.error) throw httpError(result.error, result.message);
+  await account.notifySecurityEvent(env, user, 'passkey_removed', 'Passkey removed', 'A passkey was removed from your account.', request);
+  return json(result);
+}
+
+async function listPasskeysForUser({ env, user }) {
+  return json({ passkeys: await listPasskeys(env, user.id) }, 200, { 'Cache-Control': 'no-store' });
+}
+
+async function unlinkOAuth({ request, env, params, user, body }) {
+  await account.verifyReauth(env, user, body);
+  const result = await unlinkIdentity({ env, user, provider: params.provider });
+  if (result.error) throw httpError(result.error, result.message);
+  await account.notifySecurityEvent(env, user, 'signin_method_removed', 'Sign-in method removed', `The ${params.provider} sign-in method was unlinked from your account.`, request);
+  return json({ ok: true });
+}
+
+async function revokeSession({ request, env, params, user }) {
+  const result = await account.revokeSession(env, user, params.id);
+  await audit(env, null, user, 'security.session_revoked', 'user', user.id, result.current ? 'Signed out current session' : 'Signed out a device session', requestIp(request));
+  const headers = { 'Cache-Control': 'no-store' };
+  if (result.current) headers['Set-Cookie'] = await destroySession(env, request);
+  return json(result, 200, headers);
+}
+
+async function signOutAll({ request, env, user }) {
+  const result = await account.signOutEverywhere(env, user);
+  await audit(env, null, user, 'security.signout_everywhere', 'user', user.id, `Signed out ${result.removed} session(s) everywhere`, requestIp(request));
+  return json(result, 200, { 'Cache-Control': 'no-store', 'Set-Cookie': await destroySession(env, request) });
+}
+
+async function exportMe({ request, env, user }) {
+  const payload = await account.exportAccountData({ request, env, user });
+  return new Response(JSON.stringify(payload, null, 2), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="flowteams-my-data.json"',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function deleteMe({ request, env, user, body }) {
+  const result = await account.deleteOwnAccount({ request, env, user, body });
+  return json({ ok: true }, 200, { 'Set-Cookie': result.cookie, 'Cache-Control': 'no-store' });
+}
+
+async function rotateSigningSecret({ request, env, params, user }) {
+  const access = await workflowAccess(env, user.id, params.id);
+  if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
+  if (!access.isOwner) throw httpError(403, 'Only team Owners can change webhook security.');
+  const body = await readJson(request, 4096);
+  await account.verifyReauth(env, user, body);
+  const { secret, stored } = await newWebhookSecret(env);
+  await run(env, 'UPDATE workflows SET signing_secret = ?, require_signature = 1, updated_at = ? WHERE id = ?', stored, Date.now(), access.workflow.id);
+  await audit(env, access.workflow.team_id, user, 'workflow.signing_secret_rotated', 'workflow', access.workflow.id, `Rotated the webhook signing secret for "${access.workflow.name}"`, requestIp(request));
+  return json({ ok: true, secret, header: SIGNATURE_HEADER, algorithm: 'HMAC-SHA256' }, 200, { 'Cache-Control': 'no-store' });
+}
+
+async function updateIpAllowlist({ request, env, params, user }) {
+  const access = await workflowAccess(env, user.id, params.id);
+  if (!access) throw httpError(404, 'Workflow not found, or you do not have access.');
+  if (!access.isOwner) throw httpError(403, 'Only team Owners can change webhook security.');
+  const body = await readJson(request, 4096);
+  const input = Array.isArray(body?.ips) ? body.ips : [];
+  const ips = [];
+  for (const item of input.slice(0, 20)) {
+    const text = String(item || '').trim();
+    if (!text) continue;
+    if (!/^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(text) && !/^[0-9a-fA-F:]{2,45}$/.test(text)) {
+      throw httpError(400, 'Enter IP addresses such as 203.0.113.10 or ranges such as 203.0.113.0/24.');
+    }
+    if (!ips.includes(text)) ips.push(text);
+  }
+  await run(env, 'UPDATE workflows SET ip_allowlist = ?, updated_at = ? WHERE id = ?', JSON.stringify(ips), Date.now(), access.workflow.id);
+  await audit(env, access.workflow.team_id, user, 'workflow.ip_allowlist_updated', 'workflow', access.workflow.id, ips.length ? `Set an IP allow-list with ${ips.length} entr${ips.length === 1 ? 'y' : 'ies'} for "${access.workflow.name}"` : `Removed the IP allow-list for "${access.workflow.name}"`, requestIp(request));
+  return json({ ok: true, ips });
+}
+
+// ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
 
@@ -1191,6 +1416,11 @@ function compile(pattern) {
 }
 
 const routes = [];
+// Handlers written as ({ ..., body }) read the JSON request body once through this wrapper.
+const withBody = (handler) => async (ctx) => handler({
+  ...ctx,
+  body: ['POST', 'PATCH', 'PUT', 'DELETE'].includes(ctx.request.method.toUpperCase()) ? await readJson(ctx.request) : {},
+});
 function route(method, pattern, handler, { auth = true } = {}) {
   const { regex, keys } = compile(pattern);
   routes.push({ method, pattern, regex, keys, handler, auth });
@@ -1203,6 +1433,9 @@ function adminRoute(handler, { danger = false } = {}) {
     const { request, env, user } = ctx;
     if (!user || user.role !== 'admin') {
       return json({ error: 'You do not have permission to do that.' }, 403, { 'Cache-Control': 'no-store' });
+    }
+    if (!user.twoFactorEnabled && !/^\/api\/admin\/2fa\//.test(new URL(request.url).pathname)) {
+      return json({ error: 'Two-factor authentication is required for admins. Set it up in Security first.', code: 'two_factor_setup_required' }, 403, { 'Cache-Control': 'no-store' });
     }
     const limit = danger
       ? (Number(env.ADMIN_DANGER_RATE_LIMIT) > 0 ? Number(env.ADMIN_DANGER_RATE_LIMIT) : 20)
@@ -1263,10 +1496,40 @@ route('GET', '/api/admin/feedback.csv', adminRoute(async (ctx) => {
   });
 }));
 route('GET', '/api/admin/audit', adminRoute(adminApi.listAudit));
-route('GET', '/api/admin/2fa/status', adminRoute(adminApi.twoFactorStatus));
-route('POST', '/api/admin/2fa/setup', adminRoute(adminApi.twoFactorSetup));
-route('POST', '/api/admin/2fa/enable', adminRoute(adminApi.twoFactorEnable));
-route('POST', '/api/admin/2fa/disable', adminRoute(adminApi.twoFactorDisable));
+route('GET', '/api/admin/data/:type', adminRoute(adminData.listAdminData));
+route('POST', '/api/admin/delete/preview', adminRoute(adminData.previewAdminDelete));
+route('POST', '/api/admin/delete', adminRoute(adminData.runAdminDelete, { danger: true }));
+route('GET', '/api/admin/2fa/status', adminRoute(account.twoFactorStatus));
+route('POST', '/api/admin/2fa/setup', adminRoute(account.twoFactorSetup));
+route('POST', '/api/admin/2fa/enable', adminRoute(account.twoFactorEnable));
+route('POST', '/api/admin/2fa/disable', adminRoute(account.twoFactorDisable));
+route('GET', '/api/auth/providers', oauthProviders, { auth: false });
+route('GET', '/api/auth/oauth/:provider/start', oauthStart, { auth: false });
+route('GET', '/api/auth/oauth/:provider/callback', oauthCallback, { auth: false });
+route('POST', '/api/auth/oauth/link', withBody(oauthLinkConfirm), { auth: false });
+route('POST', '/api/auth/passkey/options', withBody(passkeyOptions), { auth: false });
+route('POST', '/api/auth/passkey/verify', withBody(passkeyLogin), { auth: false });
+route('GET', '/api/me/security', async ({ request, env, user }) => json(await account.getSecurityStatus({ env, request, user }), 200, { 'Cache-Control': 'no-store' }));
+route('GET', '/api/me/passkeys', listPasskeysForUser);
+route('POST', '/api/me/passkeys/options', withBody(passkeyOptionsForUser));
+route('POST', '/api/me/passkeys', withBody(passkeyCreate));
+route('DELETE', '/api/me/passkeys/:id', withBody(passkeyRemove));
+route('POST', '/api/me/oauth/:provider/unlink', withBody(unlinkOAuth));
+route('GET', '/api/me/sessions', async ({ request, env, user }) => json({ sessions: await account.listSessions(env, request, user) }, 200, { 'Cache-Control': 'no-store' }));
+route('POST', '/api/me/sessions/signout-all', signOutAll);
+route('DELETE', '/api/me/sessions/:id', revokeSession);
+route('GET', '/api/me/notices', account.listNotices);
+route('POST', '/api/me/notices/read', account.markNoticesRead);
+route('GET', '/api/me/export', exportMe);
+route('POST', '/api/me/email', withBody(account.changeEmail));
+route('POST', '/api/me/delete', withBody(deleteMe));
+route('GET', '/api/me/2fa/status', account.twoFactorStatus);
+route('POST', '/api/me/2fa/setup', withBody(account.twoFactorSetup));
+route('POST', '/api/me/2fa/enable', withBody(account.twoFactorEnable));
+route('POST', '/api/me/2fa/disable', withBody(account.twoFactorDisable));
+route('POST', '/api/me/2fa/recovery', withBody(account.regenerateRecovery));
+route('POST', '/api/workflows/:id/signing-secret', rotateSigningSecret);
+route('POST', '/api/workflows/:id/ip-allowlist', updateIpAllowlist);
 
 route('POST', '/api/feedback', submitFeedback, { auth: false });
 route('POST', '/api/auth/signup', signup, { auth: false });
@@ -1398,11 +1661,14 @@ export async function handleApi(request, env) {
     return json({ error: 'This API route does not exist.' }, 404);
   }
 
-  const user = await userFromRequest(env, request);
+  const readOnly = pathname === '/api/admin/dashboard' || pathname === '/api/health';
+  const user = await userFromRequest(env, request, { touch: !readOnly });
   if (matched.auth && !user) {
     return json({ error: errorMessages.auth }, 401);
   }
-  return matched.handler({ request, env, params, user, url });
+  const result = await matched.handler({ request, env, params, user, url });
+  if (result instanceof Response) return result;
+  return json(result, 200, { 'Cache-Control': 'no-store' });
 }
 
 export { errorMessages };

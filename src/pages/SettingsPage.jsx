@@ -9,6 +9,8 @@ import {
   Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Spinner,
 } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
+import PasswordStrength from '../components/PasswordStrength.jsx';
+import { localPasswordProblem } from '../../shared/password-policy.js';
 
 function NoTeamsSettings({ onCreateTeam, user }) {
   const navigate = useNavigate();
@@ -242,7 +244,8 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
   const savePassword = async (event) => {
     event.preventDefault();
     if (!currentPassword || !newPassword) { setPasswordError('Enter your current password and a new password.'); return; }
-    if (newPassword.length < 8) { setPasswordError('Your new password must have at least 8 characters.'); return; }
+    const problem = localPasswordProblem(newPassword, { email: user?.email || '', name: user?.name || '' });
+    if (problem) { setPasswordError(problem); return; }
     if (passwordSaving) return;
     setPasswordSaving(true);
     setPasswordError('');
@@ -313,6 +316,25 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             </button>
           </section>
         )}
+        <section className="settings-card glass" aria-labelledby="settings-security-title">
+          <div className="settings-card-head">
+            <span className="settings-card-icon"><Icon name="ShieldCheck" size={19} /></span>
+            <div>
+              <h2 id="settings-security-title">Security</h2>
+              <p>Passkeys, two-factor authentication, devices and sign-in methods.</p>
+            </div>
+          </div>
+          <div className="settings-quick-links">
+            <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/security')}>
+              <span>Open Security</span>
+              <Icon name="ChevronRight" size={17} />
+            </button>
+            <button type="button" className="admin-entry-btn" onClick={() => navigate('/app/settings/privacy')}>
+              <span>Privacy and data</span>
+              <Icon name="ChevronRight" size={17} />
+            </button>
+          </div>
+        </section>
         <section className="settings-card glass" aria-labelledby="settings-team-title">
           <div className="settings-card-head">
             <span className="settings-card-icon"><Icon name="Users" size={19} /></span>
@@ -535,9 +557,10 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
                 </div>
               </div>
             </div>
+            {newPassword && <PasswordStrength password={newPassword} />}
             {passwordError && <div className="form-error" role="alert"><span>{passwordError}</span></div>}
             <div className="settings-password-actions">
-              <span className="field-note">At least 8 characters. Changing it signs out your other sessions.</span>
+              <span className="field-note">At least 12 characters. Changing it signs out your other sessions.</span>
               <Button type="submit" variant="secondary" icon='KeyRound' loading={passwordSaving} disabled={!currentPassword || !newPassword}>
                 Change password
               </Button>

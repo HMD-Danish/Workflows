@@ -4,100 +4,52 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.0.0` (23 December 2026)
+- **Release:** `v1.1.0` (25 December 2026)
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current production bundle:** `assets/index-NBSeQpes.js` / `assets/index-D5pgodxU.css`
+- **Current build:** preview bundle from the `v1.1.0` branch; production is updated after the pull request is reviewed.
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
-## Release v1.0.0 highlights
+## Release v1.1.0 highlights (25 December 2026)
 
-- **Payload-only alert posts:** an Adaptive Card post shows the sender line, the time, an optional `New` pill, one bordered payload card and the React/Reply row. FlowTeams adds no Source, Incident Number, Message, Sent At, ID chip, footer or status badge inside the card.
-- **Faithful Adaptive Cards:** the official `adaptivecards` renderer keeps every TextBlock in payload order, including empty values such as `Override User:`. Weight, size, spacing, FactSet, ColumnSet, Container, Image (HTTPS only), Table, inputs, Markdown and Actions work from the payload. Plain text, MessageCard and generic JSON remain fallbacks.
-- **Shared step flow:** Send test alert, Run now, Resubmit, Retry delivery, workflow save and feedback use one shared `StepFlowPanel`. Steps run from real backend stages, tick only on success, drain the bottom line during the final hold, close about 1.2 seconds after success, pause on hover/focus, and stay open with a red failed step and Retry on failure.
-- **Release checks:** production API suite 80/80, phase 3/4 suite 27/27, local admin 65/65 and local feedback 23/23. See [docs/TESTING.md](docs/TESTING.md).
+- **Admin System pages per tab:** Overview, Performance, Database, Storage, Network, Security, Limits and Alerts each have their own URL under `/app/settings/admin/system/<tab>`, their own loading, empty and "Last updated" state, and only their own real measurements. Missing metrics say "Not available on this plan" with the reason. A tab never shows a card that belongs to another tab.
+- **Delete Anything (admin only):** every admin list has row checkboxes, "Select all on this page", a bulk Delete bar, a trash icon and the word "Delete". Logs use a period (30/60/90 days) or a custom date range. A mandatory Preview shows exactly how many rows and what will be removed before anything changes. Deletes need the admin password; users, teams, channels and workflows also need the typed name (`DELETE N` for several). Protections: no self-delete, no last-admin delete, no deleting a sole owner of a shared team, audit log never deletable, deleted users' feedback is anonymised, feedback offers "Export first (CSV)". Deletes run in small batches inside the daily write budget and are recorded in the audit log. Deletion is permanent; a soft-delete copy would add writes, so no 7-day undo is offered.
+- **Google, GitHub and passkeys:** OAuth authorisation code flow with PKCE, state, nonce, exact redirect URIs and server-side token checks. Unconfigured providers are hidden. OAuth identities link to an existing account only after the provider confirms a verified email and the user confirms their password or active session. OAuth and passkeys never create admins or sign in accounts that use 2FA. Passkeys use WebAuthn ("Sign in with a passkey", "Add a passkey"). Settings > Security > Sign-in methods lists linked methods with Unlink/Remove and refuses to remove the last method. Apple sign-in is skipped because it needs a paid Apple Developer account.
+- **Apple-style security:** minimum password length 12 with no composition tricks, breached-password check (Have I Been Pwned k-anonymity), visible strength meter. TOTP 2FA with 10 one-time recovery codes shown once and stored hashed, required for admins. Re-authentication before sensitive actions. Devices and sessions with per-device Sign out and Sign out everywhere; 12-hour idle timeout, 30-day absolute expiry, rotation on privilege change, HttpOnly/Secure/SameSite cookies, CSRF guard, revocation on password change and reset. Per-workflow HMAC-SHA256 signing secret (optional `x-flowteams-signature: sha256=<hex>` header), IP allow-list and one-click rotate; secrets are shown once. Nonced Content-Security-Policy, HSTS with preload, frame-ancestors none, Referrer-Policy no-referrer, Permissions-Policy, COOP, CORP, Trusted Types where supported. New "Privacy and data" page with JSON export and "Delete my account".
+- **PC only:** mobile and tablet layouts, mobile tab bars, the mobile Teams and channels sheet, touch-only media queries and mobile breakpoints are removed. Below 1024 px the app shows a full-page glass notice: "FlowTeams is designed for desktop. Please open it on a PC or laptop." Webhooks and the API keep working on any device.
+- **Test data:** every test uses `ZZ-TEST` names and deletes what it creates. See [docs/TESTING.md](docs/TESTING.md) for counts and for what could not be tested (live admin flows need a production admin session; Google/GitHub sign-in needs the OAuth apps).
 
-## Screenshots from the live site (v1.0.0)
+## Screenshots from the live preview (v1.1.0, 1440 px wide)
 
-All screenshots below were captured on 23 December 2026 from `https://workflows.freebuff.site/` with demo data. The demo team, channel, workflow and alerts were deleted after capture. E-mails, webhook URLs and signatures are redacted or use placeholders.
+All screenshots below were captured on 25 December 2026 from `https://workflows-sl8yp6-preview.freebuff.site/` at 1440 px wide with light and dark system themes, using a `ZZ-TEST` demo account, team, channel and workflow. The demo data was deleted after capture. Session cookies, webhook URLs and signing secrets are not shown.
 
-| Sign in with LoginAd, light | Sign in with LoginAd, dark |
+| Sign in, light | Sign in, dark |
 | --- | --- |
-| ![Sign-in page with the FlowTeams logo and LoginAd video player, light mode](docs/screenshots/live-login-video-light.png) | ![Sign-in page with the FlowTeams logo and LoginAd video player, dark mode](docs/screenshots/live-login-video-dark.png) |
+| ![Sign-in page with passkey button and LoginAd panel, light mode](docs/screenshots/live-login-light.png) | ![Sign-in page with passkey button and LoginAd panel, dark mode](docs/screenshots/live-login-dark.png) |
 
-| Alert feed with Splunk On-Call payload, light | Alert feed with Splunk On-Call payload, dark |
+| Create account with password strength meter | PC-only notice (below 1024 px) |
 | --- | --- |
-| ![Channel alert feed showing the five-line Splunk On-Call Adaptive Card in light mode](docs/screenshots/live-alert-feed-splunk-light.png) | ![Channel alert feed showing the five-line Splunk On-Call Adaptive Card in dark mode](docs/screenshots/live-alert-feed-splunk-dark.png) |
+| ![Create account form with the password strength meter](docs/screenshots/live-signup-strength-dark.png) | ![Full-page PC-only notice with the FlowTeams logo](docs/screenshots/live-pc-only-notice.png) |
 
-| Splunk On-Call post, light | Splunk On-Call post, dark |
+| Alert feed, light | Alert feed, dark |
 | --- | --- |
-| ![Single Splunk On-Call alert post with sender line, bordered card and reactions, light mode](docs/screenshots/live-splunk-alert-light.png) | ![Single Splunk On-Call alert post with sender line, bordered card and reactions, dark mode](docs/screenshots/live-splunk-alert-dark.png) |
+| ![Channel alert feed with signed ZZ-TEST alerts, light mode](docs/screenshots/live-alert-feed-light.png) | ![Channel alert feed with signed ZZ-TEST alerts, dark mode](docs/screenshots/live-alert-feed-dark.png) |
 
-| Mobile alert feed, light | Mobile side menu, light |
+| Workflows, dark | Channel with alert card, dark |
 | --- | --- |
-| ![Mobile channel alert feed with the Splunk On-Call card](docs/screenshots/live-alert-feed-splunk-mobile-light.png) | ![Mobile Teams and channels side sheet](docs/screenshots/live-mobile-side-menu-light.png) |
+| ![Workflows page, dark mode](docs/screenshots/live-workflows-dark.png) | ![Channel feed with alert cards, dark mode](docs/screenshots/live-channel-dark.png) |
 
-| Workflow setup | Workflow details with masked webhook URL |
+| Security settings, light | Security settings, dark |
 | --- | --- |
-| ![Set up workflow dialog with team and channel selected](docs/screenshots/live-workflow-setup-light.png) | ![Workflow details dialog with the webhook URL replaced by a placeholder](docs/screenshots/live-workflow-webhook-light.png) |
+| ![Settings Security page: safety check, password, 2FA, passkeys, methods and devices, light mode](docs/screenshots/live-security-light.png) | ![Settings Security page: safety check, password, 2FA, passkeys, methods and devices, dark mode](docs/screenshots/live-security-dark.png) |
 
-| Send test alert complete | Feedback sheet |
-| --- | --- |
-| ![Send test alert panel with three green steps and the draining bottom line](docs/screenshots/live-send-test-alert-complete.png) | ![Give feedback sheet with rating stars, redacted e-mail and Send button](docs/screenshots/live-feedback-sheet-light.png) |
+| Privacy and data |
+| --- |
+| ![Privacy and data page with stored data list, JSON export and account deletion](docs/screenshots/live-privacy-light.png) |
 
-| Profile menu, light | Profile menu, dark | Mobile profile menu, dark |
-| --- | --- | --- |
-| ![Profile menu in light mode with redacted demo account](docs/screenshots/live-profile-menu-light.png) | ![Profile menu in dark mode with redacted demo account](docs/screenshots/live-profile-menu-dark.png) | ![Mobile profile menu in dark mode](docs/screenshots/live-mobile-profile-menu-dark.png) |
-
-Earlier admin screenshots from the previous release are kept in `docs/screenshots/phase5/`. Fresh live admin captures were not possible in this release workspace because it has no production admin session; see [docs/TESTING.md](docs/TESTING.md).
-
-## Brand and logo
-
-The FlowTeams logo is the video logo from `LoginAd`: a rounded square (23% radius, Apple-style continuous curve) with the app accent gradient and a white S-shaped flow line (`M18 30h34a14 14 0 0 1 0 28H34a14 14 0 0 0 0 28h48`, stroke 9, round caps and joins). Light mode uses `#007aff → #0071e3`; dark mode uses `#0a84ff → #007aff`. Both stops use the app accent tokens, so the video logo and the app logo are identical.
-
-One source of truth is used everywhere:
-
-- [`src/lib/brand.js`](src/lib/brand.js): path, viewBox, corner radius, stroke widths and gradient stops.
-- [`src/components/Logo.jsx`](src/components/Logo.jsx): `LogoMark` (`color`, `mark` and `mono` variants, 9 px stroke, 11 px at 20 px and below, optional draw-on and glow) and `Logo` (mark plus the FlowTeams wordmark, optional `to` home link with hover lift). `ui.jsx` re-exports both.
-- Master SVG files generated from the same values by `node scripts/generate-brand-assets.mjs`:
-  - [`public/logo.svg`](public/logo.svg) (full colour)
-  - [`public/logo-mark.svg`](public/logo-mark.svg) (line only, `currentColor`)
-  - [`public/logo-mono.svg`](public/logo-mono.svg) (single-colour square with the line cut out)
-  - [`public/favicon.svg`](public/favicon.svg) (stroke 11 for small sizes)
-- App icons: [`public/icons/favicon-16x16.png`](public/icons/favicon-16x16.png), [`public/icons/favicon-32x32.png`](public/icons/favicon-32x32.png), [`public/apple-touch-icon.png`](public/apple-touch-icon.png) (180×180, opaque full bleed), [`public/icons/icon-192.png`](public/icons/icon-192.png), [`public/icons/icon-512.png`](public/icons/icon-512.png), and [`public/icons/icon-maskable-512.png`](public/icons/icon-maskable-512.png) (full-bleed background, line scaled to 72% so it stays inside the 40% safe circle). The web app manifest is [`public/site.webmanifest`](public/site.webmanifest) with app theme colours.
-- Share images: [`public/og-image.png`](public/og-image.png) (1200×630 Open Graph / Twitter card, also used by the LinkedIn share preview), [`docs/brand/readme-banner.png`](docs/brand/readme-banner.png) (1600×400) and [`docs/brand/github-social-preview.png`](docs/brand/github-social-preview.png) (1280×640).
-
-Logo usage: the 72 px hero mark above the sign-in card draws once with a soft glow (still on reduced motion), the header/rail lockup links to the home screen with a spring lift on hover, and loading, error and empty states use `LogoMark`. Alt text is "FlowTeams logo" where the mark is informative; marks beside a visible name are `aria-hidden`. The GitHub repository social preview image is generated at `docs/brand/github-social-preview.png` and must be uploaded once in the repository settings (Settings → Social preview); git cannot set it.
-
-## Screenshots
-
-| Sign in and LoginAd, light | Create account, light |
-| --- | --- |
-| ![Sign-in page with the 72 px logo above the card and the same logo in the video player](docs/screenshots/logo-login-light.png) | ![Create account page with the new logo and the LoginAd player](docs/screenshots/logo-signup-light.png) |
-
-| Workspace alerts, light | Workspace alerts, dark |
-| --- | --- |
-| ![Alert feed with the FlowTeams lockup in the left rail, light mode](docs/screenshots/logo-workspace-alerts-light.png) | ![Alert feed with the FlowTeams lockup in the left rail, dark mode](docs/screenshots/logo-workspace-alerts-dark.png) |
-
-| Sign in, dark | Reduced motion still mark |
-| --- | --- |
-| ![Sign-in page in dark mode with the app accent gradient logo](docs/screenshots/logo-login-dark.png) | ![Reduced-motion sign-in page with the finished logo and no drawing animation](docs/screenshots/logo-login-reduced.png) |
-
-| Empty state: no teams | Empty state: workflows |
-| --- | --- |
-| ![Create your first team empty state with the logo mark](docs/screenshots/logo-empty-teams.png) | ![Workflows empty state with the logo mark](docs/screenshots/logo-empty-workflows.png) |
-
-| Loading screen | Boot error page |
-| --- | --- |
-| ![Loading screen with the drawing FlowTeams logo](docs/screenshots/logo-loading.png) | ![Boot error card with the FlowTeams logo](docs/screenshots/logo-error-boot.png) |
-
-| Mobile workspace header | Empty alert feed |
-| --- | --- |
-| ![Mobile workspace with the compact logo mark in the header](docs/screenshots/logo-workspace-alerts-mobile.png) | ![Empty channel feed with the logo mark](docs/screenshots/logo-empty-channel.png) |
-
-Screenshots were taken on 21 December 2026 from the new-logo build on the live preview. They show test data only. Earlier compact-alert checks are in [docs/TESTING.md](docs/TESTING.md).
+Not captured: the eight Admin System tabs, Admin Users with Delete, logs delete with period and preview, and the Admin feedback list. Capture needs a signed-in admin account with 2FA, and this workspace had no production admin session. See [docs/TESTING.md](docs/TESTING.md) for how to retake them.
 
 ## Features
 

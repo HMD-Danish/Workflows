@@ -8,8 +8,8 @@ import { Icon } from '../components/Icon.jsx';
 function strengthOf(password) {
   const value = String(password || '');
   let score = 0;
-  if (value.length >= 8) score += 1;
   if (value.length >= 12) score += 1;
+  if (value.length >= 16) score += 1;
   if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
   if (/[0-9]/.test(value)) score += 1;
   if (/[^A-Za-z0-9]/.test(value)) score += 1;
@@ -36,7 +36,7 @@ export default function ResetPasswordPage() {
     if (busy) return;
     setError('');
     if (!token) { setError('This reset link is invalid or has expired. Request a new link.'); return; }
-    if (password.length < 8) { setError('Your new password must have at least 8 characters.'); return; }
+    if (password.length < 12) { setError('Your new password must have at least 12 characters.'); return; }
     if (password !== confirm) { setError('The passwords do not match.'); return; }
     setBusy(true);
     try {

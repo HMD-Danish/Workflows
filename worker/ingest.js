@@ -12,6 +12,45 @@ export const MAX_WEBHOOK_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_DEPTH = 20;
 export const MAX_WEBHOOK_NODES = 1000;
 export const WEBHOOK_HEADER = 'x-flowteams-token';
+export const SIGNATURE_HEADER = 'x-flowteams-signature';
+
+export function parseIpList(value) {
+  try {
+    const parsed = Array.isArray(value) ? value : JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function ipInAllowList(ip, allowList) {
+  const value = String(ip || '').trim();
+  if (!value) return false;
+  const ipv4ToInt = (text) => {
+    const parts = String(text).split('.');
+    if (parts.length !== 4) return null;
+    let out = 0;
+    for (const part of parts) {
+      const n = Number(part);
+      if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+      out = (out * 256) + n;
+    }
+    return out >>> 0;
+  };
+  for (const entry of allowList) {
+    if (entry === value) return true;
+    if (entry.includes('/')) {
+      const [base, bitsText] = entry.split('/');
+      const bits = Number(bitsText);
+      const a = ipv4ToInt(base);
+      const b = ipv4ToInt(value);
+      if (a == null || b == null || !Number.isInteger(bits) || bits < 0 || bits > 32) continue;
+      const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+      if ((a & mask) === (b & mask)) return true;
+    }
+  }
+  return false;
+}
 
 // JSON shape limits: depth and total field count. Stops deeply nested or huge payloads.
 export function validateWebhookJson(payload) {
@@ -295,6 +334,8 @@ export function serializeWorkflow(workflow, { includeUrl = null } = {}) {
     channelName: workflow.channel_name || '',
     channelVisibility: workflow.channel_visibility || '',
     canManage: !!includeUrl?.canManage,
+    requireSignature: !!workflow.require_signature,
+    ipAllowlist: parseIpList(workflow.ip_allowlist),
   };
   if (includeUrl?.url) out.url = includeUrl.url;
   return out;

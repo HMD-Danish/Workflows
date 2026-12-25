@@ -19,42 +19,29 @@ import TeamsSidebar from '../components/TeamsSidebar.jsx';
 import ChannelPage from './ChannelPage.jsx';
 import WorkflowsPage from './WorkflowsPage.jsx';
 import SettingsPage from './SettingsPage.jsx';
+import SecuritySettingsPage from './SecuritySettingsPage.jsx';
+import PrivacyPage from './PrivacyPage.jsx';
 import AdminPage from './AdminPage.jsx';
 
 
-// Admins without 2FA see a strong prompt after sign-in (once per browser session).
+// Admins must set up 2FA before they can use admin pages.
 function AdminTwoFactorPrompt() {
   const { user } = useApp();
   const navigate = useNavigate();
-  const [dismissed, setDismissed] = useState(() => {
-    try { return sessionStorage.getItem('ft_admin_2fa_prompt') === '1'; } catch { return false; }
-  });
-  const visible = user?.role === 'admin' && !user.twoFactorEnabled && !dismissed;
+  const location = useLocation();
+  const visible = user?.role === 'admin' && !user.twoFactorEnabled && !location.pathname.startsWith('/app/settings/security');
   if (!visible) return null;
-  const dismiss = () => {
-    try { sessionStorage.setItem('ft_admin_2fa_prompt', '1'); } catch { /* private mode */ }
-    setDismissed(true);
-  };
-  const setup = () => {
-    try { sessionStorage.setItem('ft_admin_2fa_prompt', '1'); } catch { /* private mode */ }
-    setDismissed(true);
-    navigate('/app/settings/admin?tab=security');
-  };
+  const setup = () => navigate('/app/settings/security?required=1');
   return (
     <Modal
       open
-      onClose={dismiss}
-      title="Protect your admin account"
-      subtitle="Two-factor authentication is strongly recommended for admins."
+      onClose={() => {}}
+      title="Two-factor authentication is required for admins"
+      subtitle="Set up an authenticator app to open the Admin area."
       size="sm"
-      footer={(
-        <>
-          <Button variant="secondary" onClick={dismiss}>Not now</Button>
-          <Button variant="primary" onClick={setup}>Set up 2FA</Button>
-        </>
-      )}
+      footer={<Button variant="primary" onClick={setup}>Set up 2FA in Security</Button>}
     >
-      <p className="admin-2fa-prompt-text">Add a 6-digit code from an authenticator app when you sign in. This keeps the Admin area safe even if your password is exposed.</p>
+      <p className="admin-2fa-prompt-text">Add a 6-digit code from an authenticator app when you sign in. Admin routes stay locked until two-factor authentication is on.</p>
     </Modal>
   );
 }
@@ -250,98 +237,6 @@ function ChannelUnavailable() {
 }
 
 // ---------------------------------------------------------------------------
-// Mobile teams and channels sheet
-// ---------------------------------------------------------------------------
-
-function MobileChannelsSheet({
-  open, onClose, teams, activeTeam, activeChannelId, unread, onSelectTeam, onOpenChannel, onShowChannel,
-  onCreateChannel, onCreateTeam,
-}) {
-  const hidden = activeTeam ? activeTeam.channels.filter((channel) => channel.hidden) : [];
-  const visible = activeTeam ? activeTeam.channels.filter((channel) => !channel.hidden) : [];
-
-  return (
-    <Modal open={open} onClose={onClose} title="Teams and channels" subtitle={activeTeam ? activeTeam.name : 'Choose a team'} size="md">
-      <div className="sheet">
-        {teams.length === 0 ? (
-          <div className="sheet-empty">
-            <p>Create a team to start using channels and workflows.</p>
-            <Button variant="primary" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
-          </div>
-        ) : (
-          <>
-            <div className="sheet-teams" role="tablist" aria-label="Teams">
-              {teams.map((team) => (
-                <button
-                  key={team.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={team.id === activeTeam?.id}
-                  className={cx('sheet-team-chip', team.id === activeTeam?.id && 'is-active')}
-                  onClick={() => onSelectTeam(team.id)}
-                >
-                  <Icon name="Users" size={14} /> {team.name}
-                </button>
-              ))}
-            </div>
-
-            {activeTeam && (
-              <>
-                <div className="sheet-section-head">
-                  <h3>Channels</h3>
-                  <Button variant="secondary" size="sm" icon='Plus' onClick={onCreateChannel}>New channel</Button>
-                </div>
-                {visible.length === 0 ? (
-                  <p className="sheet-empty-text">No visible channels in {activeTeam.name} yet.</p>
-                ) : (
-                  <div className="sheet-list">
-                    {visible.map((channel) => (
-                      <button
-                        key={channel.id}
-                        type="button"
-                        className={cx('sheet-channel', channel.id === activeChannelId && 'is-active')}
-                        onClick={() => onOpenChannel(channel.id)}
-                      >
-                        <span className="sheet-channel-icon">
-                          {channel.visibility === 'private' ? <Icon name="Lock" size={16} /> : <Icon name="Hash" size={17} />}
-                        </span>
-                        <span className="sheet-channel-name">{channel.name}</span>
-                        {channel.muted && <Icon name="BellOff" size={14} className="sheet-muted" label="Muted" />}
-                        {unread[channel.id] > 0 && <span className="unread-badge">{unread[channel.id] > 99 ? '99+' : unread[channel.id]}</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {hidden.length > 0 && (
-                  <div className="sheet-hidden">
-                    <h3><Icon name="EyeOff" size={14} /> Hidden channels</h3>
-                    {hidden.map((channel) => (
-                      <div key={channel.id} className="sheet-hidden-row">
-                        <button type="button" className="sheet-hidden-name" onClick={() => onOpenChannel(channel.id)}>
-                          {channel.visibility === 'private' ? <Icon name="Lock" size={14} /> : <Icon name="Hash" size={15} />}
-                          <span>{channel.name}</span>
-                        </button>
-                        <Button variant="secondary" size="sm" icon='Eye' onClick={() => onShowChannel(channel.id)}>Show</Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="sheet-actions">
-                  <Button variant="secondary" icon='Plus' onClick={onCreateTeam}>Create a team</Button>
-                  <Button variant="primary" icon='Hash' onClick={onCreateChannel}>Create a channel</Button>
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Workspace shell
 // ---------------------------------------------------------------------------
 
@@ -364,7 +259,6 @@ export default function Workspace() {
   });
   const [unread, setUnread] = useState({});
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -573,11 +467,6 @@ export default function Workspace() {
     },
   ];
 
-  const mobileItems = [
-    { key: 'alerts', label: 'Alerts', icon: 'Bell', active: onAlerts, onClick: () => navigate(alertsTarget) },
-    { key: 'workflows', label: 'Workflows', icon: 'Workflow', active: onWorkflows, onClick: () => navigate('/app/workflows') },
-    { key: 'settings', label: 'Settings', icon: 'Settings', active: onSettings, onClick: () => navigate('/app/settings') },
-  ];
 
   return (
     <div className="app-shell">
@@ -615,15 +504,7 @@ export default function Workspace() {
         </div>
       </aside>
 
-      <header className="mobile-top glass">
-        <Logo compact to="/app/alerts" size={30} />
-        <button type="button" className="mobile-team-btn" onClick={() => setSheetOpen(true)} aria-label="Open teams and channels">
-          <Icon name="Menu" size={17} />
-          <span>{activeTeam?.name || 'Menu'}</span>
-          <Icon name="ChevronDown" size={15} />
-        </button>
-        <ThemeToggle />
-      </header>
+
 
       <main className="main-area">
         <div className="route-stage" key={location.pathname}>
@@ -679,30 +560,17 @@ export default function Workspace() {
               />
             )}
          />
+                    <Route path="settings/security" element={<SecuritySettingsPage />} />
+          <Route path="settings/privacy" element={<PrivacyPage />} />
           <Route
-            path="settings/admin"
+            path="settings/admin/*"
             element={user?.role === 'admin' ? <AdminPage /> : <Navigate to="/app/settings" replace />}
-         />
+          />
           <Route path="*" element={<Navigate to="/app/alerts" replace  />} />
         </Routes>
         </div>
       </main>
 
-      <GlideNav items={mobileItems} orientation="horizontal" className="mobile-tabs glass" label="Mobile navigation" />
-
-      <MobileChannelsSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        teams={teams}
-        activeTeam={activeTeam}
-        activeChannelId={activeChannelId}
-        unread={unread}
-        onSelectTeam={(teamId) => { setActiveTeamId(teamId); }}
-        onOpenChannel={(channelId) => { setSheetOpen(false); navigate(`/app/channels/${channelId}`); }}
-        onShowChannel={showChannel}
-        onCreateChannel={openCreateChannel}
-        onCreateTeam={openCreateTeam}
-     />
 
       <ProfileMenu
         user={user}

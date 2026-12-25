@@ -524,22 +524,9 @@
   }
 }
 
-@media (pointer: coarse) {
-  .fta-ctrl {
-    width: 44px;
-    height: 44px;
-  }
 
-  .fta-replay {
-    min-height: 44px;
-  }
-}
 
-@media (max-width: 960px) {
-  .fta-frame {
-    order: -1;
-  }
-}
+
 
 /* Reduced motion: final scene as a still image, no animations */
 

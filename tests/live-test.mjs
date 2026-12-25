@@ -108,7 +108,7 @@ async function main() {
   }
   {
     const r = await anon.post('/api/auth/signup', { name: 'Weak', email: `weak-${RUN_ID}@example.com`, password: 'short' });
-    check('Short password is rejected', 'HTTP 400 + readable error', `HTTP ${r.status} ${r.json?.error}`, r.status === 400 && /8 characters/i.test(r.json?.error || ''));
+    check('Short password is rejected', 'HTTP 400 + readable error', `HTTP ${r.status} ${r.json?.error}`, r.status === 400 && /at least 12 characters/i.test(r.json?.error || ''));
   }
   {
     const r = await anon.post('/api/auth/login', { email: ownerEmail, password: 'WrongPassword-123' });
@@ -116,7 +116,7 @@ async function main() {
   }
   {
     const weak = await anon.post('/api/auth/signup', { name: 'Weak Two', email: `weak2-${RUN_ID}@example.com`, password: 'password123' });
-    check('Common password is rejected', 'HTTP 400 + stronger password error', `HTTP ${weak.status} ${weak.json?.error}`, weak.status === 400 && /stronger password/i.test(weak.json?.error || ''));
+    check('Common password is rejected', 'HTTP 400 + stronger password error', `HTTP ${weak.status} ${weak.json?.error}`, weak.status === 400 && /common-password list|data breach|stronger password/i.test(weak.json?.error || ''));
   }
   {
     // Failed-login lockout: five bad attempts, then 429 for the same IP + e-mail.

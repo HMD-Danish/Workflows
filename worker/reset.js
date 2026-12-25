@@ -1,5 +1,5 @@
 import { one, many, run } from './db.js';
-import { newId, newToken, sha256, hashPassword, verifyPassword, isWeakPassword } from './security.js';
+import { newId, newToken, sha256, hashPassword, verifyPassword, isWeakPassword, passwordPolicyError } from './security.js';
 import { runWebhook } from './ingest.js';
 import { audit } from './access.js';
 import {
@@ -108,8 +108,12 @@ export async function applyPasswordReset(env, token, newPassword, ip = '', now =
   if (problem) throw Object.assign(new Error(problem), { expose: true, status: 400 });
   const reused = await verifyPassword(newPassword, row.password_hash);
   if (reused) throw Object.assign(new Error('Choose a password you have not used for this account before.'), { expose: true, status: 400 });
+  const policyProblem = await passwordPolicyError(newPassword, { email: row.email, name: row.name });
+  if (policyProblem && !isWeakPassword(newPassword, row.email, row.name)) {
+    throw Object.assign(new Error(policyProblem), { expose: true, status: 400 });
+  }
   if (isWeakPassword(newPassword, row.email, row.name)) {
-    throw Object.assign(new Error('Choose a stronger password with letters and numbers. Do not use common words or your name or e-mail.'), { expose: true, status: 400 });
+    throw Object.assign(new Error('Choose a stronger password. Use at least 12 characters and do not use common words, your name or your e-mail.'), { expose: true, status: 400 });
   }
   const passwordHash = await hashPassword(newPassword);
   await run(env, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, row.user_id);
