@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { cx } from '../lib/utils.js';
 import { Avatar, MenuItem, PopMenu } from './ui.jsx';
 import { Icon } from './Icon.jsx';
@@ -10,6 +11,7 @@ import { LINKEDIN_PROFILE_URL } from '../lib/site.js';
  * to the button when a sheet opened from the menu closes.
  */
 export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, signingOut = false }) {
+  const navigate = useNavigate();
   const buttonRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -84,6 +86,9 @@ export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, sign
                 <span>{user?.email}</span>
               </div>
             </div>
+            <MenuItem icon="Settings" onClick={() => select(() => navigate('/app/settings'))}>Settings</MenuItem>
+            <MenuItem icon="ShieldCheck" onClick={() => select(() => navigate('/app/settings/security'))}>Security</MenuItem>
+            <MenuItem icon="Lock" onClick={() => select(() => navigate('/app/settings/privacy'))}>Privacy and data</MenuItem>
             <div className="menu-sep" role="separator" />
             <MenuItem icon="MessageSquareHeart" onClick={() => { returnFocus.current = true; close(); onFeedback?.(); }}>Give feedback</MenuItem>
             <a

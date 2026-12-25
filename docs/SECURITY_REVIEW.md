@@ -155,3 +155,20 @@ Suite checks now include: generic duplicate sign-up error, weak password rejecti
 - **Legacy host:** `workflow.freebuff.site` still serves an old build without the current CSP/card fixes. Retire or redirect it.
 - **Repository settings:** description, topics and social preview image were not set from this workspace (no GitHub settings API/token). Set them manually; the social preview asset is `docs/brand/github-social-preview.png`.
 - **Test data:** a demo account and test-suite accounts remain on production because the API has no account self-delete and no admin credentials are available. Delete them from Admin → Users. The demo team and its data were deleted (404 confirmed).
+
+## Round 2 — OWASP Top 10 and ASVS L2 (live preview, 25 December 2026)
+
+Scope: the preview Worker at https://workflows-sl8yp6-preview.freebuff.site. Evidence comes from tests/security-live.mjs, header checks and browser console checks.
+
+| ID | Severity | Finding | Evidence | Fix | Retest |
+| --- | --- | --- | --- | --- | --- |
+| R1 | High | The request body was not passed to account, OAuth and passkey handlers (empty body), so 2FA, passkey add and self-delete failed. | Preview: 2FA setup 500 or 403, self-delete 400. | Added a withBody wrapper and JSON fallback in the API dispatcher. | Fixed and retested: 2FA setup/enable, passkey options and delete 200; suite 34/34. |
+| R2 | Medium | The Trusted Types policy list broke AdaptiveCards, which creates named policies, and the app did not mount. | Browser console: creating a TrustedTypePolicy was blocked. | CSP allows named policies (trusted-types 'allow-duplicates' *) while keeping require-trusted-types-for 'script'. | Fixed and retested: login renders at 1440 px. |
+| R3 | Low | Self-service delete left rows in oauth_identities, passkeys, notices and known_devices. | Code review of deleteOwnAccount. | Added those deletes to the account-deletion batch. | Fixed in code; not retested on live. |
+| R4 | Info | The session cookie is a bearer token, so XSS would matter. | Cookie flags HttpOnly, Secure and SameSite=Lax verified. | Nonced CSP, no unsafe-inline scripts, Trusted Types, React escaping. | Headers and cookie flags verified. |
+| R5 | Info | Cloudflare injects an analytics beacon script that the CSP blocks. | Browser network log shows the blocked beacon. | Accepted; no app feature depends on it. | Not applicable. |
+
+Checked and passed on the live preview: password policy and breached check, no composition rules, account-enumeration-safe sign-in, lockout (429), CSRF header requirement, security headers and nonce, HMAC signature accept and reject, IP allow-list, password re-auth for URL regenerate and signing-secret rotate, 2FA flow with TOTP and one-time recovery codes, session list, sign-out everywhere, data export without secrets, deletion with password, self-delete.
+
+Not tested here: live Google/GitHub OAuth (apps not configured yet), a real passkey ceremony (no authenticator in the browser runner; server options verified), admin 2FA gate and admin delete flows on the live site (no admin session), email sending via Resend (no RESEND_API_KEY), TLS expiry and bandwidth metrics (not exposed by the host), and Node/Express server parity for the new endpoints.
+

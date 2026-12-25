@@ -1,7 +1,11 @@
+import { localPasswordProblem, PASSWORD_MIN_LENGTH } from '../shared/password-policy.js';
+
 const enc = new TextEncoder();
 
 export const SESSION_COOKIE = 'ft_session';
 export const SESSION_DAYS = 30;
+export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+export { PASSWORD_MIN_LENGTH };
 
 export function newId(prefix = '') {
   return prefix + crypto.randomUUID();
@@ -108,28 +112,51 @@ export function isHttpUrl(value) {
   }
 }
 
-const COMMON_PASSWORDS = new Set([
-  'password', 'password1', 'password12', 'password123', 'password1234', 'passw0rd', 'p@ssw0rd',
-  '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', 'qwerty123',
-  'qwertyuiop', 'letmein123', 'welcome123', 'admin123', 'iloveyou', 'abc12345', 'changeme',
-  'flowteams', 'flowteams1', 'flowteams123', 'letmein1', 'welcome1', 'admin1234',
-]);
-
-// Weak password check: length, common passwords, repeated or sequential characters,
-// and passwords that contain the e-mail local part or the user name.
+// Weak password check: minimum length (12), common passwords, repeated or sequential
+// characters, and passwords that contain the e-mail local part or the user name.
+// There are no composition rules (no required symbols or capital letters).
 export function isWeakPassword(password, email = '', name = '') {
+  return localPasswordProblem(password, { email, name }) !== '';
+}
+
+// Breached-password check through the Have I Been Pwned k-anonymity range API.
+// Only the first 5 characters of the SHA-1 hash leave the server. On a network
+// error the local policy still applies and the check is reported as skipped.
+export async function breachedPassword(password) {
   const raw = String(password || '');
-  const lower = raw.toLowerCase();
-  if (raw.length < 8) return true;
-  if (COMMON_PASSWORDS.has(lower)) return true;
-  if (/^(.)\1{7,}$/.test(raw)) return true;
-  if (/^(01234567|12345678|87654321|abcdefgh)/i.test(raw)) return true;
-  if (!/[a-zA-Z]/.test(raw) || !/[0-9]/.test(raw)) return true;
-  const local = String(email || '').split('@')[0].toLowerCase();
-  if (local.length >= 4 && lower.includes(local)) return true;
-  const cleanName = String(name || '').toLowerCase().replace(/\s+/g, '');
-  if (cleanName.length >= 4 && lower.includes(cleanName)) return true;
-  return false;
+  if (!raw) return { breached: false, checked: false };
+  try {
+    const digest = await crypto.subtle.digest('SHA-1', enc.encode(raw));
+    const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const prefix = hex.slice(0, 5);
+    const suffix = hex.slice(5);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    let response;
+    try {
+      response = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        headers: { 'Add-Padding': 'true', 'User-Agent': 'FlowTeams' },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) return { breached: false, checked: false };
+    const text = await response.text();
+    const hit = text.split('\n').find((line) => line.split(':')[0].trim().toUpperCase() === suffix);
+    return { breached: Boolean(hit), checked: true };
+  } catch {
+    return { breached: false, checked: false };
+  }
+}
+
+/** Local policy first, then the breached-password check. Returns a readable error or ''. */
+export async function passwordPolicyError(password, { email = '', name = '' } = {}) {
+  const local = localPasswordProblem(password, { email, name });
+  if (local) return local;
+  const result = await breachedPassword(password);
+  if (result.breached) return 'This password has appeared in a data breach. Choose a different password.';
+  return '';
 }
 
 export function requestIp(request) {

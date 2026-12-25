@@ -11,14 +11,20 @@ const SCHEMA = [
     disabled INTEGER NOT NULL DEFAULT 0,
     totp_secret TEXT NOT NULL DEFAULT '',
     totp_pending TEXT NOT NULL DEFAULT '',
-    totp_enabled INTEGER NOT NULL DEFAULT 0
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_recovery TEXT NOT NULL DEFAULT '[]'
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL DEFAULT 'user',
     created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    ip TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    last_seen_at INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS teams (
     id TEXT PRIMARY KEY,
@@ -81,6 +87,9 @@ const SCHEMA = [
     secret_hash TEXT NOT NULL DEFAULT '',
     require_header INTEGER NOT NULL DEFAULT 0,
     header_secret_hash TEXT NOT NULL DEFAULT '',
+    signing_secret TEXT NOT NULL DEFAULT '',
+    require_signature INTEGER NOT NULL DEFAULT 0,
+    ip_allowlist TEXT NOT NULL DEFAULT '[]',
     active INTEGER NOT NULL DEFAULT 1,
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL,
@@ -375,7 +384,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-22-monitoring-v2';
+const SCHEMA_VERSION = '2026-12-24-security-v3';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -385,6 +394,68 @@ const OBSOLETE_INDEXES = [
   'idx_runs_alert', 'idx_card_submissions_alert', 'idx_audits_team_id', 'idx_feedback_pending',
 ];
 const EXTRA_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS oauth_states (
+    state_hash TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    verifier TEXT NOT NULL DEFAULT '',
+    nonce TEXT NOT NULL DEFAULT '',
+    mode TEXT NOT NULL DEFAULT 'login',
+    user_id TEXT NOT NULL DEFAULT '',
+    next TEXT NOT NULL DEFAULT '/app/alerts',
+    payload TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_identities (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    provider_user_id TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    access_token TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(provider, provider_user_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS passkeys (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT 'Passkey',
+    backed_up INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS webauthn_challenges (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS known_devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    UNIQUE(user_id, fingerprint)
+  )`,
+  `CREATE TABLE IF NOT EXISTS notices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'security',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    read_at INTEGER
+  )`,
   `CREATE TABLE IF NOT EXISTS auth_rate (
     key TEXT PRIMARY KEY,
     window_start INTEGER NOT NULL,
@@ -491,6 +562,22 @@ async function migrateFeatureColumns(env) {
   await addCols('teams', [['description', "TEXT NOT NULL DEFAULT ''"], ['privacy', "TEXT NOT NULL DEFAULT 'private'"], ['avatar_color', "TEXT NOT NULL DEFAULT ''"]]);
   await addCols('channels', [['post_permission', "TEXT NOT NULL DEFAULT 'everyone'"], ['archived', 'INTEGER NOT NULL DEFAULT 0']]);
   await addCols('channel_prefs', [['notification_level', "TEXT NOT NULL DEFAULT 'all'"]]);
+  await addCols('users', [['totp_recovery', "TEXT NOT NULL DEFAULT '[]'"]]);
+  await addCols('sessions', [
+    ['ip', "TEXT NOT NULL DEFAULT ''"], ['user_agent', "TEXT NOT NULL DEFAULT ''"],
+    ['city', "TEXT NOT NULL DEFAULT ''"], ['country', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ]);
+  await addCols('workflows', [
+    ['signing_secret', "TEXT NOT NULL DEFAULT ''"], ['require_signature', 'INTEGER NOT NULL DEFAULT 0'],
+    ['ip_allowlist', "TEXT NOT NULL DEFAULT '[]'"],
+  ]);
+  // New tables for OAuth, passkeys, devices and notices (also on existing databases).
+  for (const statement of EXTRA_SCHEMA) {
+    if (!/CREATE TABLE IF NOT EXISTS (oauth_|passkeys|webauthn_challenges|known_devices|notices)/.test(statement)) continue;
+    try { await env.DB.prepare(statement).run(); } catch (error) {
+      if (!/already exists/i.test(String(error?.message || ''))) throw error;
+    }
+  }
 }
 
 async function coreSchemaReady(env) {
@@ -501,11 +588,11 @@ async function coreSchemaReady(env) {
     if ((tableRow?.n || 0) < CORE_TABLES.length) return false;
     const cols = async (table) => new Set(((await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results || []).map((c) => c.name));
     const workflowCols = await cols('workflows');
-    if (!['secret_hash', 'require_header', 'header_secret_hash'].every((name) => workflowCols.has(name))) return false;
+    if (!['secret_hash', 'require_header', 'header_secret_hash', 'signing_secret', 'require_signature', 'ip_allowlist'].every((name) => workflowCols.has(name))) return false;
     const userCols = await cols('users');
-    if (!['role', 'disabled', 'totp_secret', 'totp_pending', 'totp_enabled'].every((name) => userCols.has(name))) return false;
+    if (!['role', 'disabled', 'totp_secret', 'totp_pending', 'totp_enabled', 'totp_recovery'].every((name) => userCols.has(name))) return false;
     const sessionCols = await cols('sessions');
-    if (!sessionCols.has('role')) return false;
+    if (!['role', 'ip', 'user_agent', 'city', 'country', 'last_seen_at'].every((name) => sessionCols.has(name))) return false;
     return true;
   } catch {
     return false;
@@ -543,6 +630,7 @@ export function ensureSchema(env) {
         return;
       }
       await env.DB.batch(SCHEMA.map((statement) => env.DB.prepare(statement)));
+      await env.DB.batch(EXTRA_SCHEMA.map((statement) => env.DB.prepare(statement)));
       await migrateAdmin(env);
       await migrateSecurity(env);
       await migrateFeatureColumns(env);

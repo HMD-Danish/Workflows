@@ -152,3 +152,16 @@ Release commit `2aaa2c6` plus documentation commit; tag `v1.0.0`. Production bun
 - Updated `.env.example` with placeholder values, including `HOST` and `APP_ORIGIN`.
 - Added redacted screenshots in `docs/screenshots/` (7 PNG files).
 - No app code changed in this commit. The Apple restyle and compact alert changes remain uncommitted in the working tree.
+
+## v1.1.0 — 25 December 2026
+
+- Admin System is now eight real pages with URLs (/app/settings/admin/system/overview|performance|database|storage|network|security|limits|alerts), each with only its own real metrics, own loading and empty states, and its own "Last updated" time. Unavailable metrics say "Not available on this plan" with the reason.
+- Admin Delete Anything: checkboxes, "Select all on this page", bulk Delete bar, mandatory Preview, password plus typed name or phrase confirmation, small batches inside the daily write budget, audit entries, protections (self, last admin, sole owner of a shared team, audit log), feedback "Export first (CSV)" and anonymisation of deleted users. The Data tab covers alerts, channels, teams, reset links, sessions and ZZ-TEST test data; logs take 30/60/90 days or a custom range.
+- Google and GitHub OAuth (PKCE, state, nonce, exact redirect URIs, server-side token checks, verified-email linking after password or session confirmation, never admin) and passkeys (WebAuthn). Settings > Security > Sign-in methods can unlink or remove methods, but never the last one. Apple sign-in is skipped (paid developer account).
+- Passwords: minimum 12, no composition rules, Have I Been Pwned k-anonymity check, strength meter. TOTP 2FA with 10 one-time recovery codes, required for admins. Re-authentication before sensitive actions.
+- Devices and sessions: device list, Sign out and Sign out everywhere, idle timeout, 12 h and 30 d limits, rotation on privilege change, revocation on password change or reset. Notices for new device, password, passkey and 2FA changes.
+- Webhooks: per-workflow HMAC-SHA256 signing secret (shown once), optional x-flowteams-signature header, IP allow-list and rotate.
+- Browser protections: nonced CSP, Trusted Types, HSTS preload, frame-ancestors none, no-referrer, Permissions-Policy, COOP, CORP. New Privacy and data page with JSON export and self-service account deletion.
+- PC only: mobile layouts, tab bar and channel sheet removed; full-page notice below 1024 px; meta tags updated.
+- Tests: new tests/security-live.mjs (34/34 on preview) with ZZ-TEST data and cleanup; password expectations in tests/live-test.mjs updated. Node server parity for the new endpoints is not done; the Worker is the live backend.
+

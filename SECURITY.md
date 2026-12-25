@@ -65,3 +65,15 @@ Out of scope:
 - Fresh live screenshots use demo data; e-mails, webhook URLs and signatures are redacted. The demo team was deleted.
 
 See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the full review, findings table, retest results and threat model.
+
+## v1.1.0 security controls
+
+- Passwords: minimum 12 characters, no composition rules, common-password list and Have I Been Pwned k-anonymity breach check. Strength meter in the UI.
+- Two-factor authentication: TOTP with 10 one-time recovery codes (shown once, stored as SHA-256 hashes). Required for admin accounts.
+- Re-authentication (password or 2FA/recovery code) before deleting data, changing roles, email or password, adding or removing sign-in methods, regenerating webhook URLs and rotating signing secrets.
+- Sessions: 12-hour idle timeout, 30-day absolute expiry, rotation on privilege change, HttpOnly/Secure/SameSite=Lax cookies, CSRF header guard, revocation on password change/reset, device list with Sign out and Sign out everywhere.
+- OAuth: authorisation code flow with PKCE, state and nonce, exact redirect URIs, server-side ID token or verified-email checks, encrypted tokens, no admin creation. Passkeys: WebAuthn with origin, RP ID, challenge and signature-counter checks. Removing the last sign-in method is refused.
+- Webhooks: optional per-workflow HMAC-SHA256 signature header (x-flowteams-signature: sha256=<hex>) and IP allow-list. Signing secrets are shown once and stored encrypted.
+- Headers: nonced Content-Security-Policy, require-trusted-types-for script, HSTS with preload, frame-ancestors none, Referrer-Policy no-referrer, Permissions-Policy, COOP, CORP, nosniff.
+- Account enumeration: sign-in and sign-up return the same messages for unknown accounts. Lockout after 5 failed attempts per IP and email (429).
+- Privacy: Privacy and data page, JSON export, self-service account deletion with password confirmation. Deleted users feedback is anonymised.

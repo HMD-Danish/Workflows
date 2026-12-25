@@ -768,32 +768,7 @@
 
 /* --------------------------------------------------------- responsive */
 
-@media (max-width: 720px) {
-  .admin-page { padding: 14px 12px 36px; }
-  .admin-head { padding: 16px; border-radius: 20px; }
-  .admin-head-icon { width: 42px; height: 42px; border-radius: 13px; }
-  .admin-sheet-backdrop { align-items: flex-end; }
-  .admin-sheet {
-    width: 100%;
-    height: auto;
-    max-height: 88vh;
-    border-left: 0;
-    border-top: 1px solid var(--stroke);
-    border-radius: 24px 24px 0 0;
-    box-shadow: 0 -24px 70px color-mix(in srgb, var(--black) 24%, transparent);
-    padding: 10px 18px 24px;
-    animation: admin-sheet-up 0.5s var(--spring-soft) both;
-  }
-  .admin-sheet-grab {
-    display: block;
-    width: 40px;
-    height: 5px;
-    border-radius: 999px;
-    background: var(--stroke-2);
-    margin: 0 auto 4px;
-  }
-  .admin-toolbar-end { margin-left: 0; width: 100%; justify-content: space-between; }
-}
+
 @keyframes admin-sheet-up {
   from { opacity: 0; transform: translateY(48px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -998,10 +973,7 @@
   50% { box-shadow: 0 16px 54px color-mix(in srgb, var(--amber) 26%, transparent), var(--shadow-sm); }
 }
 
-@media (max-width: 640px) {
-  .sys-meter { grid-template-columns: 1fr; justify-items: stretch; }
-  .sys-ring-wrap { max-width: 176px; }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
   .sys-meter.is-warning { animation: none !important; }
@@ -1349,16 +1321,8 @@
   100% { opacity: 1; transform: scale(1) rotate(0); }
 }
 
-@media (max-width: 900px) {
-  .ret-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 640px) {
-  .ret-ring-item { grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 10px; }
-  .ret-ring-wrap { width: 92px; height: 92px; }
-  .ret-ring-center strong { font-size: 1rem; }
-  .ret-preview-stats { grid-template-columns: 1fr; }
-  .ret-toggle-row { align-items: flex-start; }
-}
+
+
 
 @media (prefers-reduced-motion: reduce) {
   .ret-toggle,
@@ -1416,9 +1380,7 @@
 .usage-meter-bottom span { font-size: 0.7rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .usage-meter-bottom em { font-style: normal; font-size: 0.64rem; font-weight: 680; color: var(--text-2); }
 .usage-meter small { font-size: 0.66rem; color: var(--text-3); line-height: 1.35; }
-@media (max-width: 560px) {
-  .usage-grid { grid-template-columns: 1fr; }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .usage-bar i { transition: none; }
 }
@@ -1770,14 +1732,7 @@
   color: var(--text);
 }
 
-@media (max-width: 560px) {
-  .logs-type { align-items: flex-start; }
-  .logs-type-icon { display: none; }
-  .logs-type-count { min-width: 36px; }
-  .logs-period .segmented { width: 100%; }
-  .logs-period .segmented-btn { flex: 1; padding: 0 8px; }
-  .logs-actions .btn { flex: 1 1 auto; justify-content: center; }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
   .admin-table tbody tr.is-melting {

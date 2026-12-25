@@ -8,6 +8,7 @@ import { budgetSnapshot } from './budget.js';
 import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 import { resetLinkFor, notifySecurityAlert, emailConfigured } from './reset.js';
+import { decryptTotp } from './account.js';
 import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
 import { noteDbLatency, getMonitoringSeries, getStorageProjection, getHealthHistory, runOutsideInCheck } from './metrics.js';
 import {
@@ -341,7 +342,8 @@ export async function createResetLink({ request, env, params, user, body }) {
   const admin = await verifyAdminPassword(env, user, body);
   if (admin.totp_enabled) {
     const totp = typeof body?.totp === 'string' ? body.totp.trim() : '';
-    if (!(await verifyTotp(admin.totp_secret, totp))) throw adminError(400, 'The authenticator code is incorrect.');
+    const secret = await decryptTotp(env, admin.totp_secret);
+    if (!(await verifyTotp(secret, totp))) throw adminError(400, 'The authenticator code is incorrect.');
   }
   const target = await one(env, 'SELECT id, email, name, disabled FROM users WHERE id = ?', String(params.id || ''));
   if (!target) throw adminError(404, 'User not found.');
@@ -680,6 +682,13 @@ export async function getDashboard({ env, user }) {
   const signinFailed = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE '%signin_fail%' AND created_at >= ?", d1);
   const resetsCompleted = await count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.password_reset' AND created_at >= ?", d1);
   const newAccounts = await count('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', d1);
+  const lockouts = await count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.lockout' AND created_at >= ?", d1);
+  const passkeySignins = await count("SELECT COUNT(*) AS n FROM audits WHERE action = 'auth.passkey_signin' AND created_at >= ?", d1);
+  const oauthSignins = await count("SELECT COUNT(*) AS n FROM audits WHERE action IN ('auth.oauth_signin', 'auth.oauth_link') AND created_at >= ?", d1);
+  const adminActions = await count("SELECT COUNT(*) AS n FROM audits WHERE action LIKE 'admin.%' AND created_at >= ?", d1);
+  const incidentEvents = await many(env, "SELECT id, action, detail, created_at FROM audits WHERE action LIKE '%alert%' OR action = 'auth.lockout' ORDER BY id DESC LIMIT 15").catch(() => []);
+  const statusByRoute = await many(env, 'SELECT source, status_code AS statusCode, COUNT(*) AS count FROM runs WHERE created_at >= ? GROUP BY source, status_code ORDER BY count DESC LIMIT 20', d1).catch(() => []);
+  const logSettings = await getLogSettings(env);
   const activeSessions = await count('SELECT COUNT(*) AS n FROM sessions WHERE expires_at >= ?', now);
   const feedback = await one(env, 'SELECT COUNT(*) AS count, AVG(rating) AS avgRating FROM feedback').catch(() => null);
   const alertCounts = await many(env, 'SELECT channel_id AS channelId, COUNT(*) AS count FROM alerts WHERE created_at >= ? GROUP BY channel_id ORDER BY count DESC LIMIT 10', d1).catch(() => []);
@@ -734,26 +743,49 @@ export async function getDashboard({ env, user }) {
       rowCounts, rowsWrittenToday: budget.rowsWritten, dailyWriteLimit: budget.limit,
       topWriters: writers,
       growth,
+      perTableBytes: null,
+      perTableBytesReason: 'Per-table storage size is not available on this plan (D1 does not expose page-level table sizes). Row counts per table are shown instead.',
       note: 'p50, p95, slow queries and failed queries are measured from the read queries of this dashboard load (slow means 10 ms or more). Engine values come from SQLite PRAGMAs when the host allows them. Historical query timings are not kept.',
     },
     storage: {
       available: cleanup.storage?.available ?? false, usedBytes: cleanup.storage?.usedBytes ?? null, limitBytes: cleanup.storage?.limitBytes ?? null,
       usedPercent: cleanup.storage?.percent ?? cleanup.storage?.usedPercent ?? null, files: cleanup.storage?.files ?? null, reason: cleanup.storage?.note || (cleanup.storage?.available ? '' : 'File storage size is not exposed on this plan.'),
       largestTables: rowCounts.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0)).slice(0, 5),
-      cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
+      assets: { available: false, reason: 'Asset storage size is not available on this plan. Static assets are served from the hosting build.' },
+      retention: { alertDays: Number(env?.ALERT_RETENTION_DAYS) > 0 ? Number(env.ALERT_RETENTION_DAYS) : 30, logPeriodDays: logSettings.periodDays, logTypes: logSettings.types, weeklyAuto: logSettings.weeklyAuto },
+      cleanup: { lastRun: cleanup.recentRuns?.[0] || null, nextRun: null, nextRunNote: 'The daily cleanup job runs on the next alert delivery or API request after 00:00 UTC.', lastState: cleanup.lastState, killSwitchOn: cleanup.settings?.enabled !== false, budget: cleanup.cleanupBudget },
     },
     network: {
       healthAvailable: true, outsideIn, tlsExpiry: null, tlsReason: 'TLS certificate expiry is managed by the host and not exposed on this plan.',
       bandwidth: null, bandwidthReason: 'Bandwidth is not exposed on this plan.', rateLimitHits: null,
       blockedIps: [], topIps, statusCodes: { failedWebhook401_403_413_429: webhookFailed, failedWebhook24h: failedRuns },
+      statusCodesByRoute: statusByRoute.map((row) => ({ route: row.source, statusCode: row.statusCode, count: row.count })),
+      statusByRouteReason: 'Only webhook run routes are recorded per route. Other API routes are not broken down on this plan.',
+      rateLimitReason: 'Rate-limit hits are counted per worker instance and are not aggregated across instances.',
     },
     security: {
       newAccounts24h: newAccounts, signinSuccess24h: signinSuccess, signinFailed24h: signinFailed, passwordResets24h: resetsCompleted,
+      lockouts24h: lockouts, passkeySignins24h: passkeySignins, oauthSignins24h: oauthSignins, adminActions24h: adminActions,
+      blockedRequests24h: null, blockedReason: 'Blocked requests (CSRF, IP allow-list and rate limits) are rejected without a database write, so a cross-instance count is not available on this plan.',
       activeSessions, alertsPerChannel24h: alertCounts, failedWebhook24h: webhookFailed, retryQueueSize: null,
       retryReason: 'The retry queue is processed immediately and is not persisted.', destinations: alertView.destinations, lastAlertDelivery: alertView.lastDelivery,
       feedbackCount: feedback?.count ?? null, feedbackAvgRating: feedback?.avgRating != null ? Math.round(feedback.avgRating * 10) / 10 : null,
     },
-    limits: { meters: freebuff.meters, mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent, resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.' },
-    alerts: alertView,
+    limits: {
+      meters: freebuff.meters.map((meter) => ({
+        ...meter,
+        resetAt: meter.scope === 'daily' ? freebuff.resetAt : meter.scope === 'monthly' ? new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1)).toISOString() : null,
+        resetLabel: meter.scope === 'daily' ? 'Resets at 00:00 UTC' : meter.scope === 'monthly' ? 'Resets on the 1st at 00:00 UTC' : 'No reset (storage)',
+      })),
+      mode: freebuff.mode, warning: freebuff.warning, lowUsage: freebuff.lowUsage, paused: freebuff.paused, maxPercent: freebuff.maxPercent,
+      resetAt: freebuff.resetAt, monthlyResetAt: new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1)).toISOString(),
+      resetNote: 'Daily meters reset at 00:00 UTC; monthly meters reset at the start of each UTC month.',
+    },
+    alerts: {
+      ...alertView,
+      recentIncidents: incidentEvents.map((row) => ({ id: row.id, action: row.action, detail: row.detail, createdAt: row.created_at })),
+      firedCount: incidentEvents.filter((row) => /fired|triggered|opened/.test(String(row.action))).length,
+      recoveredCount: incidentEvents.filter((row) => /recover/.test(String(row.action))).length,
+    },
   };
 }

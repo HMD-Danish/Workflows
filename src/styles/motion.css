@@ -69,11 +69,7 @@
   animation-play-state: paused !important;
 }
 
-@media (max-width: 640px) {
-  .auth-blob {
-    filter: blur(46px);
-  }
-}
+
 
 /* --------------------------------------------------------------------------
    1. Spring buttons + ripple + copy -> check morph
@@ -300,12 +296,7 @@
   opacity: 0.95;
 }
 
-@media (hover: none) {
-  .liquid-tilt,
-  .liquid-tilt:hover {
-    transform: none !important;
-  }
-}
+
 
 /* --------------------------------------------------------------------------
    5. Menu bloom + staggered items + rising sheet with grab handle
@@ -353,24 +344,7 @@
   display: block;
 }
 
-@media (max-width: 640px) {
-  .modal-grab {
-    display: block;
-  }
 
-  .modal-panel,
-  .modal-sm,
-  .modal-md,
-  .modal-lg,
-  .modal-xl {
-    animation: sheet-up 0.65s var(--spring) both;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-
-  .modal-head {
-    padding-top: 12px;
-  }
-}
 
 @keyframes sheet-up {
   from { opacity: 0.5; transform: translateY(105%) scale(0.98); filter: blur(6px); }
@@ -680,35 +654,7 @@
    Small screens: 44 px touch targets
    -------------------------------------------------------------------------- */
 
-@media (pointer: coarse) {
-  .btn,
-  .btn-sm,
-  .btn-md {
-    min-height: 44px;
-  }
 
-  .btn-icon,
-  .icon-btn.btn-sm,
-  .fb-close,
-  .admin-sheet-close,
-  .modal-close {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .run-id .copy-wrap .btn {
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
-
-  .admin-tab,
-  .segmented-btn,
-  .menu-item,
-  .glide-item {
-    min-height: 44px;
-  }
-}
 
 /* --------------------------------------------------------------------------
    Reduced motion: simple fades, no tilt, blob drift or shimmer

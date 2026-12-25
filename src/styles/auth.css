@@ -585,69 +585,9 @@
    Responsive auth
    -------------------------------------------------------------------------- */
 
-@media (max-width: 960px) {
-  .auth-layout {
-    grid-template-columns: minmax(0, 560px);
-    align-items: start;
-    gap: 16px;
-    padding-top: 2px;
-  }
 
-  .auth-card {
-    order: 0;
-  }
 
-  .auth-page {
-    padding-top: 14px;
-  }
 
-  .auth-card h1 {
-    font-size: 30px;
-  }
-
-  .auth-lede {
-    max-width: none;
-  }
-}
-
-@media (max-width: 560px) {
-  .auth-page {
-    padding: 12px 12px 14px;
-  }
-
-  .auth-top {
-    margin-bottom: 6px;
-    padding: 0 4px;
-  }
-
-  .auth-layout {
-    gap: 12px;
-    padding-bottom: 14px;
-  }
-
-  .auth-card {
-    padding: 22px 18px 20px;
-    border-radius: 26px;
-  }
-
-  .auth-card h1 {
-    font-size: 28px;
-  }
-
-  .auth-lede {
-    margin-bottom: 16px;
-    font-size: 13.5px;
-  }
-
-  .auth-toggle {
-    margin-bottom: 16px;
-  }
-
-  .join-card {
-    border-radius: 24px;
-    padding: 24px 18px;
-  }
-}
 
 /* ==========================================================================
    Apple refinement: soft white/black stage, glass card, Apple type
@@ -826,22 +766,9 @@
   letter-spacing: -0.03em;
 }
 
-@media (max-width: 960px) {
-  .auth-card h1 {
-    font-size: clamp(32px, 6vw, 40px);
-  }
-}
 
-@media (max-width: 560px) {
-  .auth-card h1 {
-    font-size: 32px;
-  }
 
-  .auth-lede {
-    font-size: 15px;
-  }
 
-}
 
 /* Forgot password + reset page */
 .forgot-row { display: flex; justify-content: flex-end; margin-top: 6px; }

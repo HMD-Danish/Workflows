@@ -428,3 +428,14 @@ history, and never print secrets in chat.
 UI: keep Apple Liquid Glass and the Apple font, light and dark mode following the
 system, and reduced motion respected, in any screens touched while capturing or fixing.
 ```
+
+## v1.1.0 prompt set
+
+1. "Make every Admin System tab its own page with its own URL, real data, loading and empty states, and Last updated time; show Not available on this plan with the reason instead of inventing numbers."
+2. "Add admin Delete Anything with checkboxes, Select all on this page, bulk Delete bar, mandatory Preview, period or custom range for logs, password plus typed name, protections for self, last admin, sole owner and audit log, CSV export first for feedback, small batches in the daily write budget and audit entries."
+3. "Add Continue with Google and Continue with GitHub (authorisation code, PKCE, state, nonce, exact redirect URIs, server-side ID token checks, verified-email linking after password or session confirmation, never admin) and WebAuthn passkeys; hide unconfigured providers; list linked methods with Unlink and Remove and never allow removing the last one."
+4. "Apply Apple-style security: 12-character minimum with no composition rules, breached-password check, strength meter, TOTP 2FA with 10 one-time recovery codes required for admins, re-auth before sensitive actions, device and session list with sign out everywhere, notices for new device, password, passkey and 2FA, per-workflow signing secret, IP allow-list and rotate, strict nonced CSP, HSTS preload, no-referrer, Permissions-Policy, COOP, CORP, Trusted Types, rate limits and lockouts, encrypted secrets, Privacy and data page with JSON export and Delete my account."
+5. "Make the layout PC only: delete mobile and tablet layouts, tab bar, drawers and touch-only CSS; show the glass notice 'FlowTeams is designed for desktop. Please open it on a PC or laptop.' below 1024 px; keep webhooks and API working; update meta tags and docs."
+6. "Delete every old screenshot and commit that first. Capture new 1440 px light and dark screenshots from the live site with ZZ-TEST demo data, redact sensitive values, delete the demo data, and update the docs."
+7. "Test each new flow on the live preview with ZZ-TEST data, delete everything the tests create, verify counts, and report pass or fail with evidence and what was not tested."
+

@@ -6,30 +6,54 @@ import { notifySystemHealth } from './newAccount.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
 import { noteHttpRequest, flushHourlySummary } from './metrics.js';
 
-const CSP = [
-  "default-src 'self'",
-  "base-uri 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' https:",
-  "font-src 'self' data:",
-  "connect-src 'self' ws: wss:",
-  "frame-ancestors 'none'",
-  "form-action 'self'",
-  "object-src 'none'",
-  "media-src 'self'",
-].join('; ');
+function buildCsp(nonce = '') {
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    nonce ? `script-src 'self' 'nonce-${nonce}'` : "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' https: data:",
+    "font-src 'self' data:",
+    "connect-src 'self' ws: wss:",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "media-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "require-trusted-types-for 'script'",
+    "trusted-types 'allow-duplicates' *",
+  ].join('; ');
+}
 
-function applySecurityHeaders(headers) {
-  headers.set('Content-Security-Policy', CSP);
-  headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+function applySecurityHeaders(headers, nonce = '') {
+  headers.set('Content-Security-Policy', buildCsp(nonce));
+  headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
   headers.set('Cross-Origin-Resource-Policy', 'same-origin');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   headers.delete('X-Powered-By');
+}
+
+const TRUSTED_TYPES_POLICY = "if(window.trustedTypes&&window.trustedTypes.createPolicy){try{window.trustedTypes.createPolicy('default',{createHTML:s=>s,createScriptURL:s=>s,createScript:s=>s});}catch(e){}}";
+
+function injectNonce(html, nonce) {
+  // Trusted Types default policy (nonced), then a nonce on every script tag.
+  let out = String(html).replace(/<script(\s|>)/g, `<script nonce="${nonce}"$1`);
+  const policy = `<script nonce="${nonce}">${TRUSTED_TYPES_POLICY}</script>`;
+  out = out.includes('</head>') ? out.replace('</head>', `${policy}</head>`) : `${policy}${out}`;
+  return out;
+}
+
+function newNonce() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/=+$/, '');
 }
 
 function jsonError(status, message, extraHeaders = {}) {
@@ -55,11 +79,22 @@ async function serveStatic(request, env, url) {
     if (fallback.ok) response = fallback;
   }
   const headers = new Headers(response.headers);
-  applySecurityHeaders(headers);
   const contentType = headers.get('content-type') || '';
-  if (url.pathname === '/' || url.pathname === '/index.html' || contentType.includes('text/html')) {
+  const isHtml = contentType.includes('text/html');
+  if (url.pathname === '/' || url.pathname === '/index.html' || isHtml) {
+    const nonce = newNonce();
+    applySecurityHeaders(headers, nonce);
     headers.set('Cache-Control', 'no-cache');
-  } else if (url.pathname.startsWith('/assets/')) {
+    const html = await response.text();
+    headers.delete('content-length');
+    return new Response(method === 'HEAD' ? null : injectNonce(html, nonce), {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+  applySecurityHeaders(headers);
+  if (url.pathname.startsWith('/assets/')) {
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   } else if (response.ok) {
     // Logo, icons, manifest and OG image: cache for a week instead of re-fetching.

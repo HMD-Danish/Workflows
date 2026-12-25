@@ -94,3 +94,15 @@ Verified by variable names only (values never read into logs or docs):
 - **Not set in production:** `RESEND_API_KEY`, `EMAIL_FROM`, `APP_ORIGIN`, `ALERT_WEBHOOK_URLS`, `HEALTH_REPORT_TOKEN`, `HEALTH_CHECK_URL`, and any Slack/Splunk On-Call/ntfy-specific variables. The app does not use Slack, Splunk or ntfy API keys directly: alerts arrive through a FlowTeams workflow webhook URL, and optional grouped monitoring alerts can be forwarded to comma-separated HTTPS URLs in `ALERT_WEBHOOK_URLS`.
 - **Effect:** forgot-password e-mail delivery and external multi-destination forwarding are inactive until those optional variables are set; the in-app admin reset link and all in-app alert channels work without them. Splunk On-Call and Slack/ntfy webhooks are configured by creating a workflow and pasting its FlowTeams URL into the destination service (see [SPLUNK_ONCALL.md](SPLUNK_ONCALL.md)).
 - **Uptime monitor settings:** point an external HTTPS monitor at `GET /api/health`, expecting HTTP 200 and `{"status":"ok","db":"ok"}`. To feed outside-in history into Admin → System → Network, have the monitor POST its result to `/api/health/report` with the `HEALTH_REPORT_TOKEN` header. Check interval 60–300 s, timeout 10 s, alert after 2–3 failures.
+
+## Per-tab System pages (v1.1.0)
+
+- /app/settings/admin/system/overview shows the status banner, process uptime, outside-in availability, version and deploy time, and last incidents.
+- performance shows webhook delivery p50/p95/p99 and success rate, request/error/live-connection cards that say "Not available on this plan" with the reason when the host does not report them, and hourly/daily trend sparklines from summary rows.
+- database shows reachability, query latency (SELECT 1 plus p50/p95 of timed reads), slow queries on this load, failed queries, rows written today against the limit, growth projection, rows per table, top writing routes and SQLite engine values.
+- storage shows database size against its limit, asset storage availability, cleanup kill switch, last cleanup, retention and write budget, largest tables by rows, and size-per-table availability.
+- network shows webhook endpoint availability, outside-in check history with a run button, status codes per route in 24 h, TLS expiry, rate-limit and bandwidth availability, blocked and top IPs.
+- security shows sign-in successes and failures, lockouts, resets, passkey and OAuth sign-ins, blocked-request availability, admin actions, active sessions, failed webhook attempts and alerts per channel.
+- limits lists every hosting allowance with usage, limit, percentage bar and reset time. alerts edits rules, evaluates now, and lists fired and recovered incidents plus tools.
+- Each tab loads the read-only cached dashboard payload, refreshes every 30 s while visible, has its own "Last updated" time and writes nothing.
+

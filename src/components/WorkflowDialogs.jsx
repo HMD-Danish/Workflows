@@ -450,6 +450,13 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [regeneratePassword, setRegeneratePassword] = useState('');
+  const [rotateOpen, setRotateOpen] = useState(false);
+  const [rotatePassword, setRotatePassword] = useState('');
+  const [rotating, setRotating] = useState(false);
+  const [ipText, setIpText] = useState('');
+  const [ipDirty, setIpDirty] = useState(false);
+  const [savingIps, setSavingIps] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -467,7 +474,9 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
     if (!silent) setLoading((current) => (workflowRef.current ? current : true));
     try {
       const data = await api(`/workflows/${workflowId}`);
-      setWorkflow(data.workflow);
+      setWorkflow((current) => (current?.signingSecret && current.id === data.workflow.id
+        ? { ...data.workflow, signingSecret: current.signingSecret, signingHeader: current.signingHeader }
+        : data.workflow));
       setRuns((current) => {
         // Keep already-loaded older runs when this is a silent refresh triggered by a live event.
         if (!silent) return data.runs;
@@ -506,6 +515,19 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
     setWorkflow((current) => (current ? current : initialWorkflow));
   }, [initialWorkflow]);
 
+  useEffect(() => {
+    if (!ipDirty) setIpText((workflow?.ipAllowlist || []).join('\n'));
+  }, [workflow?.id, workflow?.ipAllowlist, ipDirty]);
+
+  useEffect(() => {
+    if (!workflowId) return;
+    setIpDirty(false);
+    setRegeneratePassword('');
+    setRotatePassword('');
+    setRotateOpen(false);
+    setConfirmRegenerate(false);
+  }, [workflowId]);
+
   const loadOlderRuns = async () => {
     if (loadingRuns || !runsHasMore || runs.length === 0) return;
     setLoadingRuns(true);
@@ -538,16 +560,58 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
 
   const handleRegenerate = async () => {
     if (regenerating) return;
+    if (!regeneratePassword) {
+      toast('Enter your password to regenerate the webhook link.', 'error');
+      return;
+    }
     setRegenerating(true);
     try {
-      const data = await api(`/workflows/${workflow.id}/regenerate`, { method: 'POST' });
+      const data = await api(`/workflows/${workflow.id}/regenerate`, { method: 'POST', body: { password: regeneratePassword } });
       setWorkflow((current) => ({ ...current, url: data.url }));
       setConfirmRegenerate(false);
+      setRegeneratePassword('');
       toast('New webhook link ready. The old link no longer works.', 'success');
     } catch (failure) {
       toast(errorText(failure, 'Could not regenerate the webhook link.'), 'error');
     } finally {
       setRegenerating(false);
+    }
+  };
+
+  const handleRotateSecret = async () => {
+    if (rotating) return;
+    if (!rotatePassword) {
+      toast('Enter your password to rotate the signing secret.', 'error');
+      return;
+    }
+    setRotating(true);
+    try {
+      const data = await api(`/workflows/${workflow.id}/signing-secret`, { method: 'POST', body: { password: rotatePassword } });
+      setWorkflow((current) => ({ ...current, signingSecret: data.secret, signingHeader: data.header, requireSignature: true }));
+      setRotateOpen(false);
+      setRotatePassword('');
+      toast('Signing secret rotated. Copy it now — it is shown once.', 'success');
+    } catch (failure) {
+      toast(errorText(failure, 'Could not rotate the signing secret.'), 'error');
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const handleSaveIps = async () => {
+    if (savingIps) return;
+    setSavingIps(true);
+    try {
+      const ips = ipText.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
+      const data = await api(`/workflows/${workflow.id}/ip-allowlist`, { method: 'POST', body: { ips } });
+      setWorkflow((current) => ({ ...current, ipAllowlist: data.ips }));
+      setIpText((data.ips || []).join('\n'));
+      setIpDirty(false);
+      toast(data.ips.length ? `IP allow-list saved (${data.ips.length} entr${data.ips.length === 1 ? 'y' : 'ies'}).` : 'IP allow-list removed.', 'success');
+    } catch (failure) {
+      toast(errorText(failure, 'Could not save the IP allow-list.'), 'error');
+    } finally {
+      setSavingIps(false);
     }
   };
 
@@ -720,10 +784,55 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
               variant="ghost"
               size="sm"
               icon='RefreshCw'
-              onClick={(event) => { setDialogOrigin(pointerOrigin(event)); setConfirmRegenerate(true); }}
+              onClick={(event) => { setDialogOrigin(pointerOrigin(event)); setRegeneratePassword(''); setConfirmRegenerate(true); }}
             >
               Regenerate link
             </Button>
+          </div>
+        </section>
+      )}
+
+      {canManage && (
+        <section className="wd-section wh-security-box" aria-labelledby="wh-security-title">
+          <div className="wh-url-head">
+            <h4 id="wh-security-title"><Icon name="ShieldCheck" size={15} /> Webhook security</h4>
+            <span className="owner-tag">Owners only</span>
+          </div>
+          <p className="how-note">
+            Signature: <strong>{workflow.requireSignature ? 'Required' : 'Optional'}</strong>. FlowTeams signs the raw request body with HMAC-SHA256 and checks the <code>{workflow.signingHeader || 'x-flowteams-signature'}</code> header as <code>sha256=&lt;hex&gt;</code>. When a header is present it is always checked.
+          </p>
+          {workflow.signingSecret && (
+            <div className="wh-secret-once" role="status">
+              <strong>Signing secret — shown once</strong>
+              <div className="wh-url-row">
+                <code className="wh-url wh-secret-value" data-testid="signing-secret">{workflow.signingSecret}</code>
+                <CopyButton value={workflow.signingSecret} label="Copy signing secret" copiedLabel="Copied to clipboard" variant="secondary" size="sm" className="wh-copy" />
+              </div>
+              <span>Copy it now. FlowTeams will not show it again; it is stored encrypted so the server can verify signatures.</span>
+            </div>
+          )}
+          <div className="wh-url-foot">
+            <span>Rotating replaces the old secret at once and turns on required signatures.</span>
+            <Button variant="ghost" size="sm" icon="KeyRound" onClick={() => { setRotatePassword(''); setRotateOpen(true); }}>
+              Rotate signing secret
+            </Button>
+          </div>
+          <div className="wh-ip-box">
+            <label htmlFor="wh-ip-list">IP allow-list (optional)</label>
+            <textarea
+              id="wh-ip-list"
+              className="wh-ip-input"
+              rows={3}
+              value={ipText}
+              onChange={(event) => { setIpText(event.target.value); setIpDirty(true); }}
+              placeholder={'203.0.113.10\n198.51.100.0/24'}
+              spellCheck="false"
+              disabled={savingIps}
+            />
+            <div className="wh-url-foot">
+              <span>One IP address or CIDR range per line. Leave empty to accept any IP. Requests from other IPs get a 403.</span>
+              <Button variant="secondary" size="sm" icon="ShieldCheck" loading={savingIps} disabled={!ipDirty} onClick={handleSaveIps}>Save allow-list</Button>
+            </div>
           </div>
         </section>
       )}
@@ -785,17 +894,32 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
         loading={deleting}
         origin={dialogOrigin}
      />
-      <ConfirmDialog
-        open={confirmRegenerate}
-        title="Regenerate the webhook link?"
-        message="The current URL will stop working immediately. Copy the new URL into every app that sends alerts to this workflow."
-        confirmLabel="Regenerate link"
-        tone="primary"
-        onCancel={() => setConfirmRegenerate(false)}
-        onConfirm={handleRegenerate}
-        loading={regenerating}
-        origin={dialogOrigin}
-     />
+      <Modal open={confirmRegenerate} onClose={() => { if (!regenerating) { setConfirmRegenerate(false); setRegeneratePassword(''); } }} title="Regenerate the webhook link?" size="sm" origin={dialogOrigin}>
+        <div className="dialog-form">
+          <p className="ret-sheet-note">The current URL will stop working immediately. Copy the new URL into every app that sends alerts to this workflow. Confirm your identity first.</p>
+          <label className="admin-field">
+            <span>Your password</span>
+            <input type="password" autoComplete="current-password" value={regeneratePassword} onChange={(event) => setRegeneratePassword(event.target.value)} placeholder="Enter your password" disabled={regenerating} maxLength={200} />
+          </label>
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => { setConfirmRegenerate(false); setRegeneratePassword(''); }} disabled={regenerating}>Cancel</Button>
+            <Button variant="primary" loading={regenerating} disabled={!regeneratePassword} onClick={handleRegenerate}>Regenerate link</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={rotateOpen} onClose={() => { if (!rotating) { setRotateOpen(false); setRotatePassword(''); } }} title="Rotate the signing secret?" size="sm">
+        <div className="dialog-form">
+          <p className="ret-sheet-note">The old secret stops working immediately. The new secret is shown once — copy it into your sending app.</p>
+          <label className="admin-field">
+            <span>Your password</span>
+            <input type="password" autoComplete="current-password" value={rotatePassword} onChange={(event) => setRotatePassword(event.target.value)} placeholder="Enter your password" disabled={rotating} maxLength={200} />
+          </label>
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => { setRotateOpen(false); setRotatePassword(''); }} disabled={rotating}>Cancel</Button>
+            <Button variant="primary" loading={rotating} disabled={!rotatePassword} onClick={handleRotateSecret}>Rotate secret</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

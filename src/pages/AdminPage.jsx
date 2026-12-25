@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
-import AdminDashboard from '../components/AdminDashboard.jsx';
+import AdminDashboard, { SYSTEM_TABS } from '../components/AdminDashboard.jsx';
+import { BulkDeleteBar, CheckCell, DeleteDialog, DataPanel, SelectAllCell } from '../components/AdminDelete.jsx';
 import { useToast } from '../lib/context.jsx';
 import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
@@ -15,6 +16,7 @@ const TABS = [
   { key: 'users', label: 'Users', icon: 'Users' },
   { key: 'workflows', label: 'Workflows', icon: 'Workflow' },
   { key: 'feedback', label: 'Feedback', icon: 'MessageSquare' },
+  { key: 'data', label: 'Delete data', icon: 'Trash2' },
   { key: 'audit', label: 'Audit log', icon: 'ScrollText' },
   { key: 'security', label: 'Security', icon: 'ShieldCheck' },
 ];
@@ -109,6 +111,9 @@ function LogsCleanupCard() {
   const [error, setError] = useState('');
   const [periodDays, setPeriodDays] = useState(30);
   const [selectedTypes, setSelectedTypes] = useState(null);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const customRange = Boolean(fromDate && toDate);
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -175,12 +180,30 @@ function LogsCleanupCard() {
     }
   };
 
+  const customTimes = () => ({
+    from: new Date(`${fromDate}T00:00:00`).getTime(),
+    to: new Date(`${toDate}T23:59:59.999`).getTime(),
+  });
+
   const openPreview = async () => {
     setPreviewing(true);
     setError('');
     try {
-      const data = await api('/admin/logs/preview', { method: 'POST', body: { periodDays, types: activeSelection } });
-      setPreview(data);
+      if (customRange) {
+        const times = customTimes();
+        const data = await api('/admin/delete/preview', { method: 'POST', body: { type: 'logs', types: activeSelection, ...times } });
+        setPreview({
+          totalRows: data.total,
+          types: data.rows.map((row) => ({ key: row.key, label: row.label, count: row.count, description: '', present: true, tables: [] })),
+          cutoff: times.to,
+          note: data.note,
+          dateRange: { from: times.from, to: times.to },
+          custom: true,
+        });
+      } else {
+        const data = await api('/admin/logs/preview', { method: 'POST', body: { periodDays, types: activeSelection } });
+        setPreview(data);
+      }
       setPreviewOpen(true);
     } catch (failure) {
       const text = errorText(failure, 'Could not preview the log deletion.');
@@ -199,6 +222,9 @@ function LogsCleanupCard() {
       types: [...activeSelection],
       totalRows: count,
       dateRange: source?.dateRange || null,
+      custom: Boolean(source?.custom),
+      from: source?.custom ? source.dateRange?.from : null,
+      to: source?.custom ? source.dateRange?.to : null,
     });
     setPreviewOpen(false);
     setPassword('');
@@ -214,16 +240,30 @@ function LogsCleanupCard() {
     setDeleting(true);
     setSheetError('');
     try {
-      const data = await api('/admin/logs/delete', {
-        method: 'POST',
-        body: { periodDays: pendingDelete.periodDays, types: pendingDelete.types, password, confirm: true },
-      });
-      setResult(data.result);
-      applyOverview(data.overview);
+      let nextResult;
+      if (pendingDelete.custom) {
+        const data = await api('/admin/delete', {
+          method: 'POST',
+          body: { type: 'logs', from: pendingDelete.from, to: pendingDelete.to, types: pendingDelete.types, password, confirm: true },
+        });
+        nextResult = {
+          rowsDeleted: Number(data.deleted || 0), durationMs: 0, periodDays: pendingDelete.periodDays, customRange: true,
+          remaining: Number(data.remaining || 0), stoppedByBudget: Number(data.remaining || 0) > 0, rowsDeletedByType: [], dateRange: pendingDelete.dateRange,
+        };
+        setResult(nextResult);
+      } else {
+        const data = await api('/admin/logs/delete', {
+          method: 'POST',
+          body: { periodDays: pendingDelete.periodDays, types: pendingDelete.types, password, confirm: true },
+        });
+        nextResult = data.result;
+        setResult(nextResult);
+        applyOverview(data.overview);
+      }
       setConfirmOpen(false);
       setPassword('');
       setConfirmed(false);
-      toast(`Deleted ${Number(data.result?.rowsDeleted || 0).toLocaleString()} log row(s).`, 'success');
+      toast(`Deleted ${Number(nextResult?.rowsDeleted || 0).toLocaleString()} log row(s).`, 'success');
       await load(pendingDelete.periodDays);
     } catch (failure) {
       setSheetError(errorText(failure, 'Could not delete the logs.'));
@@ -253,17 +293,34 @@ function LogsCleanupCard() {
           <Segmented
             label="Log deletion period"
             value={periodDays}
-            onChange={(value) => { setPeriodDays(Number(value)); setResult(null); }}
+            onChange={(value) => { setPeriodDays(Number(value)); setFromDate(''); setToDate(''); setResult(null); }}
             options={[
               { value: 30, label: '30 days' },
               { value: 60, label: '60 days' },
               { value: 90, label: '90 days' },
             ]}
           />
+          <span className="logs-period-label">or custom range</span>
+          <label className="logs-date"><span>From</span><input type="date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setResult(null); }} aria-label="Custom range start date" /></label>
+          <label className="logs-date"><span>To</span><input type="date" value={toDate} onChange={(event) => { setToDate(event.target.value); setResult(null); }} aria-label="Custom range end date" /></label>
         </div>
         {loading && !overview ? (
           <div className="admin-loading" role="status"><Spinner size={17} /> Loading log counts…</div>
         ) : (
+          <>
+          <div className="logs-select-all">
+            <label className="admin-select-all">
+              <input
+                type="checkbox"
+                checked={types.length > 0 && activeSelection.length === types.length}
+                onChange={(event) => setSelectedTypes(event.target.checked ? types.map((type) => type.key) : [])}
+                disabled={deleting}
+                aria-label="Select all log types on this page"
+              />
+              <span aria-hidden="true"><Icon name="Check" size={12} /></span>
+              <em>Select all on this page</em>
+            </label>
+          </div>
           <div className="logs-types" role="group" aria-label="Log types">
             {types.map((type) => {
               const checked = activeSelection.includes(type.key);
@@ -281,8 +338,9 @@ function LogsCleanupCard() {
               );
             })}
           </div>
+          </>
         )}
-        <p className="logs-cutoff"><Icon name="Clock" size={14} /> Rows older than <strong>{cutoff}</strong> are eligible. Newer rows stay.</p>
+        <p className="logs-cutoff"><Icon name="Clock" size={14} /> {customRange ? <>Rows in the custom range are eligible. Rows outside it stay.</> : <>Rows older than <strong>{cutoff}</strong> are eligible. Newer rows stay.</>}</p>
         <div className="ret-actions logs-actions">
           <Button variant="secondary" icon="Search" onClick={openPreview} loading={previewing} disabled={!activeSelection.length || deleting || saving}>
             Preview
@@ -342,7 +400,7 @@ function LogsCleanupCard() {
             <div>
               <strong>Deleted {Number(result.rowsDeleted || 0).toLocaleString()} log row(s) in {formatDuration(result.durationMs)}</strong>
               <span>
-                Period: older than {result.periodDays} days. {result.stoppedByBudget
+                Range: {result.customRange ? 'custom date range' : `older than ${result.periodDays} days`}. {result.stoppedByBudget
                   ? `Stopped at the daily write budget. ${Number(result.remaining || 0).toLocaleString()} row(s) are left and continue on the next run or after the UTC reset.`
                   : `Remaining eligible rows: ${Number(result.remaining || 0).toLocaleString()}.`}
               </span>
@@ -1033,12 +1091,15 @@ function UsersPanel() {
   const [rowMenuAnchor, setRowMenuAnchor] = useState(null);
   const [deleteEmail, setDeleteEmail] = useState('');
   const [meltId, setMeltId] = useState('');
+  const [selected, setSelected] = useState([]);
+  const [deleteDialog, setDeleteDialog] = useState(null);
 
   const load = useCallback(async (search) => {
     setError('');
     try {
       const result = await api(`/admin/users?limit=100&q=${encodeURIComponent(search)}`);
       setData(result);
+      setSelected([]);
     } catch (failure) {
       setError(errorText(failure, 'Could not load users.'));
     } finally {
@@ -1169,11 +1230,24 @@ function UsersPanel() {
         </label>
         <span className="admin-count">{data.total} user{data.total === 1 ? '' : 's'}</span>
       </div>
+      <BulkDeleteBar
+        count={selected.length}
+        onClear={() => setSelected([])}
+        onDelete={() => setDeleteDialog({ type: 'users', ids: selected, title: 'Delete selected users' })}
+        note="Your password and a typed confirmation are required. The last admin, your own account and sole owners of shared teams are blocked."
+      />
       {error && <LoadError message={error} onRetry={() => load(q.trim())} />}
       <div className="admin-table-wrap glass">
         <table className="admin-table">
           <thead>
             <tr>
+              <th className="admin-col-check">
+                <SelectAllCell
+                  checked={data.users.length > 0 && data.users.every((row) => selected.includes(row.id))}
+                  onChange={(checked) => setSelected(checked ? data.users.map((row) => row.id) : [])}
+                  count={data.users.length}
+                />
+              </th>
               <th>User</th>
               <th>Role</th>
               <th>Status</th>
@@ -1184,11 +1258,18 @@ function UsersPanel() {
           </thead>
           <tbody>
             {loading && data.users.length === 0 ? (
-              <EmptyRow colSpan={6}><span className="admin-loading"><Spinner size={17} /> Loading users…</span></EmptyRow>
+              <EmptyRow colSpan={7}><span className="admin-loading"><Spinner size={17} /> Loading users…</span></EmptyRow>
             ) : data.users.length === 0 ? (
-              <EmptyRow colSpan={6}>No users match this search.</EmptyRow>
+              <EmptyRow colSpan={7}>No users match this search.</EmptyRow>
             ) : data.users.map((row) => (
               <tr key={row.id} className={cx(meltId === row.id && 'is-melting')}>
+                <td className="admin-col-check">
+                  <CheckCell
+                    checked={selected.includes(row.id)}
+                    onChange={(checked) => setSelected((prev) => (checked ? [...new Set([...prev, row.id])] : prev.filter((id) => id !== row.id)))}
+                    label={`Select ${row.name}`}
+                  />
+                </td>
                 <td>
                   <div className="admin-user-cell">
                     <strong>{row.name}</strong>
@@ -1244,6 +1325,13 @@ function UsersPanel() {
           </>
         )}
       </PopMenu>
+      <DeleteDialog
+        open={Boolean(deleteDialog)}
+        request={deleteDialog}
+        onClose={() => setDeleteDialog(null)}
+        onDone={() => { setDeleteDialog(null); load(q.trim()); }}
+        exportHref="/api/admin/feedback.csv"
+      />
       <p className="admin-note"><Icon name="Lock" size={14} /> Role changes, disabling, sign-out and deleting a user need your password again. An admin cannot delete themselves or the last remaining admin.</p>
 
       <Sheet
@@ -1395,11 +1483,14 @@ function WorkflowsPanel() {
   const [sheetBusy, setSheetBusy] = useState(false);
   const [sheetError, setSheetError] = useState('');
   const [done, setDone] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [deleteDialog, setDeleteDialog] = useState(null);
 
   const load = useCallback(async (search) => {
     setError('');
     try {
       setData(await api(`/admin/workflows?limit=100&q=${encodeURIComponent(search)}`));
+      setSelected([]);
     } catch (failure) {
       setError(errorText(failure, 'Could not load workflows.'));
     } finally {
@@ -1469,11 +1560,24 @@ function WorkflowsPanel() {
         </label>
         <span className="admin-count">{data.total} workflow{data.total === 1 ? '' : 's'}</span>
       </div>
+      <BulkDeleteBar
+        count={selected.length}
+        onClear={() => setSelected([])}
+        onDelete={() => setDeleteDialog({ type: 'workflows', ids: selected, title: 'Delete selected workflows' })}
+        note="Your password and a typed confirmation are required. Deleting a workflow stops its webhook URL at once."
+      />
       {error && <LoadError message={error} onRetry={() => load(q.trim())} />}
       <div className="admin-table-wrap glass">
         <table className="admin-table">
           <thead>
             <tr>
+              <th className="admin-col-check">
+                <SelectAllCell
+                  checked={data.workflows.length > 0 && data.workflows.every((row) => selected.includes(row.id))}
+                  onChange={(checked) => setSelected(checked ? data.workflows.map((row) => row.id) : [])}
+                  count={data.workflows.length}
+                />
+              </th>
               <th>Workflow</th>
               <th>Team / channel</th>
               <th>Status</th>
@@ -1484,11 +1588,18 @@ function WorkflowsPanel() {
           </thead>
           <tbody>
             {loading && data.workflows.length === 0 ? (
-              <EmptyRow colSpan={6}><span className="admin-loading"><Spinner size={17} /> Loading workflows…</span></EmptyRow>
+              <EmptyRow colSpan={7}><span className="admin-loading"><Spinner size={17} /> Loading workflows…</span></EmptyRow>
             ) : data.workflows.length === 0 ? (
-              <EmptyRow colSpan={6}>No workflows match this search.</EmptyRow>
+              <EmptyRow colSpan={7}>No workflows match this search.</EmptyRow>
             ) : data.workflows.map((workflow) => (
               <tr key={workflow.id}>
+                <td className="admin-col-check">
+                  <CheckCell
+                    checked={selected.includes(workflow.id)}
+                    onChange={(checked) => setSelected((prev) => (checked ? [...new Set([...prev, workflow.id])] : prev.filter((id) => id !== workflow.id)))}
+                    label={`Select ${workflow.name}`}
+                  />
+                </td>
                 <td>
                   <div className="admin-user-cell">
                     <strong>{workflow.name}</strong>
@@ -1521,6 +1632,9 @@ function WorkflowsPanel() {
                   <div className="admin-row-actions">
                     <button type="button" className="admin-action-btn is-danger" onClick={() => openRegenerate(workflow)}>
                       <Icon name="RefreshCw" size={14} /> Regenerate URL
+                    </button>
+                    <button type="button" className="admin-action-btn is-danger" onClick={() => setDeleteDialog({ type: 'workflows', ids: [workflow.id], title: `Delete workflow "${workflow.name}"` })}>
+                      <Icon name="Trash2" size={14} /> Delete
                     </button>
                   </div>
                 </td>
@@ -1564,6 +1678,12 @@ function WorkflowsPanel() {
           </div>
         )}
       </Sheet>
+      <DeleteDialog
+        open={Boolean(deleteDialog)}
+        request={deleteDialog}
+        onClose={() => setDeleteDialog(null)}
+        onDone={() => { setDeleteDialog(null); load(q.trim()); }}
+      />
     </div>
   );
 }
@@ -1581,6 +1701,8 @@ function FeedbackPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [deleteDialog, setDeleteDialog] = useState(null);
 
   const queryString = useCallback(() => {
     const params = new URLSearchParams();
@@ -1595,6 +1717,7 @@ function FeedbackPanel() {
     setError('');
     try {
       setData(await api(`/admin/feedback?limit=100&${qs}`));
+      setSelected([]);
     } catch (failure) {
       setError(errorText(failure, 'Could not load feedback.'));
     } finally {
@@ -1664,25 +1787,46 @@ function FeedbackPanel() {
           <Button variant="secondary" size="sm" icon='Download' loading={exporting} onClick={exportCsv}>Export CSV</Button>
         </div>
       </div>
+      <BulkDeleteBar
+        count={selected.length}
+        onClear={() => setSelected([])}
+        onDelete={() => setDeleteDialog({ type: 'feedback', ids: selected, title: 'Delete selected feedback' })}
+        note="Feedback is deleted permanently. Export the CSV first if you need a copy."
+      />
       {error && <LoadError message={error} onRetry={() => load(queryString())} />}
       <div className="admin-table-wrap glass">
         <table className="admin-table">
           <thead>
             <tr>
+              <th className="admin-col-check">
+                <SelectAllCell
+                  checked={data.feedback.length > 0 && data.feedback.every((row) => selected.includes(row.id))}
+                  onChange={(checked) => setSelected(checked ? data.feedback.map((row) => row.id) : [])}
+                  count={data.feedback.length}
+                />
+              </th>
               <th>Rating</th>
               <th>Email</th>
               <th>Comment</th>
               <th>Time</th>
               <th>Delivery</th>
+              <th className="admin-col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
             {loading && data.feedback.length === 0 ? (
-              <EmptyRow colSpan={5}><span className="admin-loading"><Spinner size={17} /> Loading feedback…</span></EmptyRow>
+              <EmptyRow colSpan={7}><span className="admin-loading"><Spinner size={17} /> Loading feedback…</span></EmptyRow>
             ) : data.feedback.length === 0 ? (
-              <EmptyRow colSpan={5}>No feedback matches these filters.</EmptyRow>
+              <EmptyRow colSpan={7}>No feedback matches these filters.</EmptyRow>
             ) : data.feedback.map((entry) => (
               <tr key={entry.id}>
+                <td className="admin-col-check">
+                  <CheckCell
+                    checked={selected.includes(entry.id)}
+                    onChange={(checked) => setSelected((prev) => (checked ? [...new Set([...prev, entry.id])] : prev.filter((id) => id !== entry.id)))}
+                    label={`Select feedback ${entry.id}`}
+                  />
+                </td>
                 <td>
                   <span className="admin-stars" aria-label={`${entry.rating} out of 5 stars`}>
                     <Icon name="Star" size={14} />
@@ -1693,11 +1837,23 @@ function FeedbackPanel() {
                 <td className="admin-comment-cell">{entry.comment || <span className="admin-muted">No comment</span>}</td>
                 <td className="admin-nowrap">{formatDateTime(entry.createdAt)}</td>
                 <td><span className={cx('admin-pill', entry.delivered ? 'is-on' : 'is-warn')}>{entry.delivered ? 'Delivered' : 'Not delivered'}</span></td>
+                <td className="admin-col-actions">
+                  <button type="button" className="admin-action-btn is-danger" onClick={() => setDeleteDialog({ type: 'feedback', ids: [entry.id], title: 'Delete feedback' })}>
+                    <Icon name="Trash2" size={14} /> Delete
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <DeleteDialog
+        open={Boolean(deleteDialog)}
+        request={deleteDialog}
+        onClose={() => setDeleteDialog(null)}
+        onDone={() => { setDeleteDialog(null); load(queryString()); }}
+        exportHref={`/api/admin/feedback.csv${queryString() ? `?${queryString()}` : ''}`}
+      />
       <p className="admin-note"><Icon name="ShieldCheck" size={14} /> Viewing and exporting feedback is recorded in the audit log. Use this content only to follow up on feedback.</p>
     </div>
   );
@@ -2011,17 +2167,26 @@ function SecurityPanel() {
 
 export default function AdminPage() {
   const { user } = useApp();
-  const [params, setParams] = useSearchParams();
-  const requested = params.get('tab');
-  const tab = TABS.some((item) => item.key === requested) ? requested : 'overview';
-  const adminTabsRef = useDropletTabs(tab);
-
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   if (user?.role !== 'admin') return <Navigate to="/app/settings" replace />;
 
-  const setTab = (key) => {
-    const next = new URLSearchParams(params);
-    next.set('tab', key);
-    setParams(next, { replace: true });
+  const path = location.pathname.replace(/\/+$/, '');
+  const systemMatch = path.match(/^\/app\/settings\/admin\/system\/([a-z-]+)$/);
+  const sectionMatch = path.match(/^\/app\/settings\/admin\/system$/);
+  const tabMatch = path.match(/^\/app\/settings\/admin\/([a-z-]+)$/);
+  let tab = 'overview';
+  if (systemMatch || sectionMatch) tab = 'system';
+  else if (tabMatch && TABS.some((item) => item.key === tabMatch[1] && item.key !== 'system')) tab = tabMatch[1];
+  else if (params.get('tab') && TABS.some((item) => item.key === params.get('tab'))) tab = params.get('tab');
+  const systemSection = systemMatch && SYSTEM_TABS.some(([key]) => key === systemMatch[1]) ? systemMatch[1] : 'overview';
+  const adminTabsRef = useDropletTabs(tab);
+
+  const goTab = (key) => {
+    if (key === 'overview') navigate('/app/settings/admin');
+    else if (key === 'system') navigate(`/app/settings/admin/system/${systemSection}`);
+    else navigate(`/app/settings/admin/${key}`);
   };
 
   return (
@@ -2043,7 +2208,7 @@ export default function AdminPage() {
             role="tab"
             aria-selected={tab === key}
             className={cx('admin-tab', tab === key && 'is-active')}
-            onClick={() => setTab(key)}
+            onClick={() => goTab(key)}
           >
             <Icon name={icon} size="sm" />
             <span>{label}</span>
@@ -2053,10 +2218,11 @@ export default function AdminPage() {
 
       <div className="admin-panel" role="tabpanel">
         {tab === 'overview' && <OverviewPanel />}
-        {tab === 'system' && <><AdminDashboard /><SystemPanel /></>}
+        {tab === 'system' && <><AdminDashboard section={systemSection} /><SystemPanel /></>}
         {tab === 'users' && <UsersPanel />}
         {tab === 'workflows' && <WorkflowsPanel />}
         {tab === 'feedback' && <FeedbackPanel />}
+        {tab === 'data' && <DataPanel />}
         {tab === 'audit' && <AuditPanel />}
         {tab === 'security' && <SecurityPanel />}
       </div>

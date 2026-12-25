@@ -177,3 +177,11 @@ The old compact card overrides in `cards.css` (forced 13 px text, hidden fact va
 - **Accessibility:** `prefers-contrast: more` strengthens text, borders and status colours for light and dark separately. `prefers-reduced-transparency: reduce` replaces glass blur with solid elevated surfaces. Reduced-motion rules disable spring and shrink animations (the test-alert panel fades only).
 - **Layout:** More section at the bottom of the rail/drawer; login ends with the sign-in card and video; alert cards use a roomy 16–20 px padded layout with two-column facts and full-width long values; Send test alert success panel closes after about 1.2 s, pauses on hover/focus, and stays open with a red failed step and Retry on error.
 - **Teams list:** `src/components/TeamsSidebar.jsx` provides team rows with hover "..." menus, indented channels, unread bold, private lock, "See all channels", spring expand/collapse and remembered open state.
+
+## PC-only layout and security surfaces (v1.1.0)
+
+- The desktop layout has a minimum supported width of 1024 px. Mobile and tablet breakpoints, the mobile top bar, the mobile tab bar and the mobile Teams and channels sheet are deleted. Below 1024 px the app renders one frosted card with the FlowTeams logo and the text "FlowTeams is designed for desktop. Please open it on a PC or laptop." Nothing on that notice is interactive. Webhooks and the API are unaffected.
+- Keyboard, mouse and trackpad remain the input model: hover states, focus rings, context menus and shortcuts (search, new message, Esc) are unchanged.
+- Security UI uses the same Liquid Glass language: frosted cards, spring easing, segmented controls, sheets that bloom from their button, buttons that squish and ripple, and reduced-motion fallbacks. The new styles live in src/styles/security.css.
+- Password strength uses a four-step meter under the password field. Sign-in methods, devices, notices and recovery codes use list rows inside glass cards. Admin delete uses a preview sheet with a permanent-delete warning and an animated result line.
+
