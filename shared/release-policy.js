@@ -68,6 +68,39 @@ export function validateReleaseInput(body) {
   };
 }
 
+// User-facing release notes must never mention admin-only or platform-internal
+// topics. These terms trigger a warning in the editor and must be edited or
+// explicitly confirmed as user-facing before publishing.
+export const RELEASE_INTERNAL_TERMS = [
+  'admin', 'admins', 'audit', 'audits', 'secret', 'secrets', 'token', 'tokens',
+  'database', 'databases', 'd1', 'server', 'servers', 'hosting', 'limit', 'limits',
+  'role', 'roles', 'permission', 'permissions', 'vulnerability', 'vulnerabilities',
+  'moderation', 'monitoring', 'infrastructure', 'internal', 'cleanup', 'audit log',
+];
+
+// Returns the internal terms found in one line of release text.
+export function lintReleaseLine(value) {
+  const text = String(value ?? '');
+  if (!text.trim()) return [];
+  const found = [];
+  for (const term of RELEASE_INTERNAL_TERMS) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`, 'i');
+    if (pattern.test(text)) found.push(term);
+  }
+  return found;
+}
+
+// Returns items whose line or description mentions an internal term.
+export function lintReleaseItems(items = []) {
+  const flagged = [];
+  (items || []).forEach((item, index) => {
+    const terms = [...new Set([...lintReleaseLine(item?.text), ...lintReleaseLine(item?.description)])];
+    if (terms.length > 0) flagged.push({ index, terms });
+  });
+  return flagged;
+}
+
 export function compareVersions(a, b) {
   const pa = String(a || '0.0.0').split('.').map((n) => Number.parseInt(n, 10) || 0);
   const pb = String(b || '0.0.0').split('.').map((n) => Number.parseInt(n, 10) || 0);

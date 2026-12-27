@@ -3,7 +3,7 @@ import { newId, requestIp } from './security.js';
 import { audit } from './access.js';
 import { verifyAdminReauth } from './admin.js';
 import { resetOrigin } from './reset.js';
-import { validateReleaseInput, suggestNextVersion, RELEASE_VERSION_PATTERN } from '../shared/release-policy.js';
+import { validateReleaseInput, suggestNextVersion, lintReleaseItems, RELEASE_VERSION_PATTERN } from '../shared/release-policy.js';
 import { notifyReleasePublished } from './subscribers.js';
 import { postSystemHealthEvent } from './maintenance.js';
 import { getDailyUsage, dailyEmailCap } from './mailer.js';
@@ -172,6 +172,10 @@ export async function publishReleaseAdmin({ env, user, params, body, request }) 
   if (row.status !== 'approved' && row.status !== 'published') throw httpError(400, 'Approve this release before publishing.');
   const confirmVersion = String(body?.confirmVersion || '').trim();
   if (confirmVersion !== row.version) throw httpError(400, `Type the release version ${row.version} to confirm publishing.`);
+  const lintFlagged = lintReleaseItems(await itemsFor(env, row.id));
+  if (lintFlagged.length > 0 && body?.confirmUserFacing !== true) {
+    throw httpError(400, 'Some lines mention admin-only or internal topics. Edit them or confirm they are user-facing before publishing.');
+  }
   const now = Date.now();
   await run(env, "UPDATE releases SET status = 'published', hidden = 0, published_at = ?, updated_at = ?, published_by = ? WHERE id = ?", now, now, user?.name || 'admin', row.id);
   await audit(env, null, user, 'admin.release.published', 'release', row.id, `Published v${row.version} "${row.title}"`, requestIp(request));

@@ -3,12 +3,13 @@ import { newId, newToken, sha256, hashPassword, verifyPassword, isWeakPassword, 
 import { runWebhook } from './ingest.js';
 import { audit } from './access.js';
 import {
-  RESET_TTL_MS, RESET_TTL_MINUTES, RESET_GENERIC_ERROR, RESET_RATE_LIMIT, RESET_RATE_WINDOW_MS, RESET_SENDER,
+  RESET_TTL_MS, RESET_TTL_MINUTES, RESET_GENERIC_ERROR, RESET_RATE_LIMIT, RESET_RATE_WINDOW_MS,
   normalizeResetOrigin, buildResetUrl, passwordResetEmail, resetPasswordProblem,
 } from '../shared/reset-policy.js';
+import { emailConfigured as emailProviderConfigured, sendProviderEmail } from '../shared/email-provider.js';
 
 export function emailConfigured(env = process.env) {
-  return Boolean(String(env?.RESEND_API_KEY || '').trim());
+  return emailProviderConfigured(env);
 }
 
 export function resetOrigin(env, requestOrigin = '') {
@@ -39,30 +40,13 @@ export function resetLinkFor(userId, ip, env, requestOrigin) {
 }
 
 export async function sendResetEmail({ to, url, expiresMinutes, origin, env = process.env }) {
-  const key = String(env?.RESEND_API_KEY || '').trim();
-  if (!key) {
-    console.warn('[flowteams] reset email skipped: RESEND_API_KEY is not set');
+  if (!emailConfigured(env)) {
+    console.warn('[flowteams] reset email skipped: no email provider key is set');
     return { sent: false, reason: 'not_configured' };
   }
-  const from = String(env?.EMAIL_FROM || RESET_SENDER).trim();
   const logoUrl = `${String(origin || '').replace(/\/+$/, '')}/logo-mark.svg`;
   const mail = passwordResetEmail({ resetUrl: url, logoUrl, expiresMinutes });
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject: mail.subject, html: mail.html, text: mail.text }),
-    });
-    if (!response.ok) {
-      // Never log the recipient, token, URL or response body.
-      console.warn(`[flowteams] reset email failed with HTTP ${response.status}`);
-      return { sent: false, reason: 'send_failed' };
-    }
-    return { sent: true };
-  } catch {
-    console.warn('[flowteams] reset email failed: network error');
-    return { sent: false, reason: 'send_failed' };
-  }
+  return sendProviderEmail(env, { to, subject: mail.subject, html: mail.html, text: mail.text });
 }
 
 export function checkResetRate(kind, key, now = Date.now()) {

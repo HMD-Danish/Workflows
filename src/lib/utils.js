@@ -76,8 +76,8 @@ export function truncateMiddle(value, max = 20) {
 }
 
 export function safeNext(next) {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/app/alerts';
-  if (next.startsWith('/login') || next.startsWith('/api')) return '/app/alerts';
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/app/home';
+  if (next.startsWith('/login') || next.startsWith('/api')) return '/app/home';
   return next;
 }
 

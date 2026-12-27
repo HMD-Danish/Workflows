@@ -7,7 +7,7 @@ import {
 import { generateTotpSecret, verifyTotp, otpauthUrl } from './totp.js';
 import { audit } from './access.js';
 import { emailConfigured } from './reset.js';
-import { RESET_SENDER } from '../shared/reset-policy.js';
+import { sendProviderEmail } from '../shared/email-provider.js';
 import { parseCookies, sessionSid, destroySession } from './session.js';
 import { SESSION_COOKIE } from './security.js';
 import { passkeyCount, listPasskeys } from './passkeys.js';
@@ -126,19 +126,9 @@ export function parseDevice(userAgent) {
 }
 
 export async function sendAccountEmail(env, user, subject, text) {
-  const key = String(env?.RESEND_API_KEY || '').trim();
-  if (!key || !user?.email) return { sent: false };
-  const from = String(env?.EMAIL_FROM || RESET_SENDER || 'FlowTeams <onboarding@resend.dev>').trim();
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [user.email], subject, text }),
-    });
-    return { sent: response.ok };
-  } catch {
-    return { sent: false };
-  }
+  if (!user?.email || !emailConfigured(env)) return { sent: false };
+  const result = await sendProviderEmail(env, { to: user.email, subject, text });
+  return { sent: Boolean(result.sent), provider: result.provider };
 }
 
 export async function addNotice(env, userId, { kind = 'security', title, body = '' }) {

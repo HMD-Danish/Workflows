@@ -62,7 +62,7 @@ function AdminEntry() {
   if (status === 'maintenance') return <MaintenanceScreen state={maintenanceState} onAvailable={() => refreshBoot()} showAdminLink={false} />;
   if (status === 'guest') return <LoginPage adminEntry />;
   if (user?.role === 'admin') return <Navigate to="/app/settings/admin/system/maintenance" replace />;
-  return <Navigate to="/app/alerts" replace />;
+  return <Navigate to="/app/home" replace />;
 }
 
 function RootRedirect() {
@@ -71,7 +71,7 @@ function RootRedirect() {
   if (status === 'error') return <BootError message={bootError} onRetry={() => refreshBoot()} />;
   if (status === 'maintenance') return <MaintenanceScreen state={maintenanceState} onAvailable={() => refreshBoot()} />;
   if (status === 'guest') return <Navigate to="/login" replace />;
-  return <Navigate to="/app/alerts" replace />;
+  return <Navigate to="/app/home" replace />;
 }
 
 export default function App() {

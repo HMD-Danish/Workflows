@@ -606,7 +606,7 @@ app.post('/api/auth/forgot', authLimiter, async (req, res) => {
         notifySecurityAlert('reset_requested', 'A password reset was requested for an account.');
       } else {
         // Do not replace an existing reset link or log a request that cannot be delivered.
-        console.warn('[flowteams] password reset skipped: RESEND_API_KEY is not set');
+        console.warn('[flowteams] password reset skipped: no email provider key is set');
       }
     }
   }

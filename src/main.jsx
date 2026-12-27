@@ -16,6 +16,7 @@ import './styles/motion.css';
 import './styles/alert-card.css';
 import './styles/security.css';
 import './styles/releases.css';
+import './styles/home.css';
 
 // True spring easing from the motion kit; keeps the CSS bezier as a fallback.
 if (typeof document !== 'undefined' && typeof CSS !== 'undefined' && CSS.supports?.('transition-timing-function', 'linear(0,1)')) {

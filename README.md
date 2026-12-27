@@ -4,17 +4,28 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.2.0` (Maintenance mode, Subscribe for updates, Release notes) is published and live in production. `v1.1.0` is the previous release.
+- **Release:** `v1.3.0` (Home dashboard, Back button and What's new) is published and live in production. `v1.2.0` is the previous release.
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current build:** the clean `v1.2.0` build on both production and preview. Pull request #4 is open for review.
+- **Current build:** the clean `v1.3.0` build on both production and preview (temporary test route removed).
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
+## Release v1.3.0 highlights (27 December 2026, published)
+
+- **Home dashboard:** after sign-in you land on Home, with a welcome message, time-of-day greeting, date and a system status chip from live health data. Cards show only your own alerts (today, 24 hours, 7 days, sparkline, status counts, latest five), workflows (total, active, turned off, failed in 24 hours, recent runs, Send test alert), channels and teams, webhook health, a recent activity timeline and the latest What's new release. Admins also see a compact summary row linking admin pages.
+- **Apple Liquid Glass on Home only:** layered frosted cards with a hairline highlight, pointer-following specular edge, depth shadow over drifting accent blobs, glass icon tiles, Apple system font, large semibold welcome and tabular numbers. Motion is limited to the first Home visit per session and respects reduced motion, reduced transparency and increased contrast. Styles are scoped under `.home-dashboard` / `.home-*`; every other screen keeps the existing app look.
+- **Quick actions on Home:** New channel, New workflow, Send test alert and Open latest alert. Home refreshes every 30 seconds only while the tab is visible and shows "Last updated".
+- **Back button on every page except Home:** returns to the previous in-app screen or Home after a direct load, never leaves the app. Alt+Left also goes back. Esc closes sheets first; forms with unsaved changes ask "Discard changes?" first.
+- **What's new button:** sparkle button in the top bar with a small dot when a release is unseen, plus a What's new card on Home. It opens the published release notes sheet. Drafts and hidden releases are never visible.
+- **Release note guard:** Admin > Releases warns when a line mentions admin-only or internal topics and blocks approve/publish until you edit it or tick "This line is user-facing" for that line. The backend enforces the same rule.
+- **Release notes (published in What's new):** New: Home dashboard with a welcome message, your alerts, workflows and webhook health at a glance. New: Back button on every page. New: "What's new" button to see the latest updates. Improved: A clearer, glass-style look on the Home screen.
+- **Also in this build (internal):** maintenance mode on/off and schedule no longer need an authenticator code (other sensitive actions still do), and transactional email uses Brevo first with Resend fallback (see [docs/MONITORING.md](docs/MONITORING.md)).
+
 ## Release v1.2.0 highlights (25 December 2026, published)
 
-- **Maintenance mode:** Admin > System > Maintenance has a master switch with a live preview, title, message, optional estimated end with a friendly countdown, status line, optional schedule and webhook choice. Non-admins get a static, cached glass maintenance page with logo, gentle animation and Subscribe for updates. Admins keep access through `/admin` or an admin session and see a banner with Turn off. Turning it on or off needs re-authentication, writes an audit entry and posts to system-health. Health checks stay OK; non-admin API calls get 503 JSON. Pause webhooks returns 503 with Retry-After. `MAINTENANCE_KILL_SWITCH=1` keeps maintenance off even if the database is slow.
+- **Maintenance mode:** Admin > System > Maintenance has a master switch with a live preview, title, message, optional estimated end with a friendly countdown, status line, optional schedule and webhook choice. Non-admins get a static, cached glass maintenance page with logo, gentle animation and Subscribe for updates. Admins keep access through `/admin` or an admin session and see a banner with Turn off. Turning it on shows a simple confirmation sheet and turning it off is one click; maintenance mode needs only a signed-in admin session, not an authenticator code. Every change writes an audit entry and posts to system-health. Health checks stay OK; non-admin API calls get 503 JSON. Pause webhooks returns 503 with Retry-After. `MAINTENANCE_KILL_SWITCH=1` keeps maintenance off even if the database is slow.
 - **Subscribe for updates:** double opt-in email from the maintenance screen with a confirmation link, one-click unsubscribe page and unsubscribe link in every email. Admin > Subscribers has counts, confirmed vs pending, search, Export CSV, resend confirmations, queued email send and Delete with preview. Per-IP and per-email limits, honeypot, identical responses for known and unknown emails, configurable maximum subscribers, daily email cap (current Resend free limit: 100/day, batches of 10) and unconfirmed addresses deleted after 3 days. Subscriptions are saved when email is not configured or the cap is reached, with a clear explanation.
 - **Release notes:** Admin > Releases with Draft, Approved and Published states, grouped New/Improved/Fixed/Security items, live preview, reorder and edit, optional Needs maintenance, Approve and publish with re-authentication and typed version confirmation, corrections for published releases, unpublish, audit entries, optional subscriber email and system-health post. Users get What's new in the profile menu with an unseen dot, a glass sheet with Got it, and a single first-sign-in popup per release. Seen state lives in the browser so no database writes happen on page loads.
 - **Process rule:** see [docs/RELEASES.md](docs/RELEASES.md). Every future change starts as a release draft and waits for user approval before publishing, deploying user-visible changes, or changing maintenance mode.
@@ -60,6 +71,8 @@ Not captured: the eight Admin System tabs, Admin Users with Delete, logs delete 
 
 ## Features
 
+- **Home dashboard:** per-user landing page with welcome header, system status chip, alert/workflow/channel/webhook/activity cards, admin summary row for admins, quick actions, friendly empty states and "Last updated". Served by read-only `GET /api/home/dashboard` (`private, max-age=30`, `Vary: Cookie`, one browser request per 30 seconds while visible). The scoped Liquid Glass style lives in `src/styles/home.css`.
+- **Back and What's new:** global top bar has Back (except Home) with in-app history, unsaved-changes prompt and Alt+Left; a sparkle What's new button with an unseen dot opens published release notes. See [docs/DESIGN.md](docs/DESIGN.md).
 - **Accounts:** sign up, sign in, sign out, 30-day sessions, hashed passwords, teams with Owner and Member roles, 7-day invite links.
 - **Channels:** public or private. Create, rename, delete, manage members. Channel menu: Workflows, Manage channel, Copy link, Mute, Hide.
 - **Workflows:** one template ("Send webhook alerts to a channel"), type-to-search Team and Channel selectors, public webhook URL with a long random signature, turn on/off, edit, delete, regenerate link (Owners only), Run now, run history with payload, rendered card, error and Resubmit.
@@ -69,7 +82,7 @@ Not captured: the eight Admin System tabs, Admin Users with Delete, logs delete 
 - **Adaptive Cards:** official `adaptivecards` v3 library with faithful payload rendering: TextBlock (size, weight, colour, subtle, wrap, alignment), FactSet, ColumnSet/Column, Container, Image (HTTPS only), Table, inputs, Markdown, and Actions (OpenUrl, ShowCard, ToggleVisibility, Submit). Unknown elements are skipped safely. All text is escaped, links allow only HTTP/HTTPS, and malformed or oversized cards show a safe message instead of crashing.
 - **Login page:** soft gradient with drifting colour blobs, frosted Sign in / Create account card, and a self-contained glass 16:9 LoginAd player (scoped styles, container-scaled type, app accent colours, captions, Pause/Play and Replay, autoplay only while visible, pausing when hidden or off-screen, and a still final scene with reduced motion; no external media or requests).
 - **Feedback and credits:** credits footer with LinkedIn link and share, an Apple-style feedback sheet (star rating, e-mail, optional comment), public `POST /api/feedback` with validation, honeypot, rate limits, database storage, retry and Adaptive Card delivery to the configured `FEEDBACK_WEBHOOK_URL`.
-- **Admin area (admins only):** Settings → Admin for Overview, System write-budget meter, Users, Workflows, Feedback and Audit log, plus TOTP 2FA. Roles are stored in the database and checked on the server; non-admins get a generic 403. See [docs/ADMIN.md](docs/ADMIN.md) and [docs/DB_WRITES.md](docs/DB_WRITES.md).
+- **Admin area (admins only):** Settings → Admin for Overview, System write-budget meter, Users, Workflows, Feedback, Releases, Subscribers and Audit log, plus TOTP 2FA. Releases has Draft / Published / Hidden states, safe Markdown live preview, corrections, optional subscriber email and system-health post, re-authentication on publish, and a user-facing-only lint rule that warns on internal terms and requires per-line confirmation or editing. Roles are stored in the database and checked on the server; non-admins get a generic 403. See [docs/ADMIN.md](docs/ADMIN.md), [docs/RELEASES.md](docs/RELEASES.md) and [docs/DB_WRITES.md](docs/DB_WRITES.md).
 - **Apple design:** system Apple font everywhere, iOS/macOS colours, glass materials, specular edges that follow the pointer, spring motion, light and dark mode, reduced-motion support, floating glass tab bar on mobile. See [docs/DESIGN.md](docs/DESIGN.md).
 - **Security:** hardened webhook endpoint (hashed secrets, constant-time compare, JSON-only with size/depth limits, per-workflow and per-IP rate limits with lockout, optional secret header), sanitised card content with escaped text, only `http`/`https` links and HTTPS-only images (`img-src 'self' https:`), strict CSP and security headers, scrypt/PBKDF2 password hashing with weak-password checks, login/sign-up lockout, session rotation, CSRF guard, back-end authorisation, audit log, daily batched 30-day retention, write budget with low-write and paused modes, `/api/health` read-only health check, indexed schema, pagination and code-split bundles. See [SECURITY.md](SECURITY.md) and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
@@ -91,7 +104,7 @@ The interface uses the Aurora motion kit, bound to FlowTeams tokens and colours 
 
 ## Scope
 
-The left rail has only **Alerts**, **Workflows** and **Settings**. There is no chat, calendar, calls, file storage, apps, Copilot or AI, and no Microsoft logos. "Microsoft 365" appears only as plain text in the login ad.
+The left rail has **Home** first, then **Alerts**, **Workflows** and **Settings** pinned at the bottom-left. There is no chat, calendar, calls, file storage, apps, Copilot or AI, and no Microsoft logos. "Microsoft 365" appears only as plain text in the login ad.
 
 ## Tech stack
 
@@ -139,7 +152,7 @@ On Freebuff Sites, D1 (`DB`), static assets (`ASSETS`) and realtime (`REALTIME`)
 
 All environment variable names used by the app and tests (values are never stored in the repository):
 
-`PORT`, `HOST`, `NODE_ENV`, `DATA_DIR`, `PUBLIC_URL`, `APP_ORIGIN`, `APP_SECRET`, `APP_VERSION`, `TRUST_PROXY`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `ADMIN_RATE_LIMIT`, `ADMIN_DANGER_RATE_LIMIT`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_DAILY_CAP`, `MAX_SUBSCRIBERS`, `MAINTENANCE_KILL_SWITCH`, `FEEDBACK_WEBHOOK_URL`, `FEEDBACK_RETRY_MS`, `HEALTH_CHECK_URL`, `HEALTH_REPORT_TOKEN`, `ALERT_WEBHOOK_URLS`, `WRITE_DAILY_LIMIT`, `WRITE_BUDGET_FLUSH_MS`, `CLEANUP_WRITE_BUDGET`, `LOG_CLEANUP_WRITE_BUDGET`, `DB_STORAGE_LIMIT_BYTES`, `DEPLOYED_AT`, `RENDER_EXTERNAL_URL`, `ADMIN_PROMOTE_TOKEN`. See `.env.example` for placeholders.
+`PORT`, `HOST`, `NODE_ENV`, `DATA_DIR`, `PUBLIC_URL`, `APP_ORIGIN`, `APP_SECRET`, `APP_VERSION`, `TRUST_PROXY`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `ADMIN_RATE_LIMIT`, `ADMIN_DANGER_RATE_LIMIT`, `BREVO_API_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_DAILY_CAP`, `MAX_SUBSCRIBERS`, `MAINTENANCE_KILL_SWITCH`, `FEEDBACK_WEBHOOK_URL`, `FEEDBACK_RETRY_MS`, `HEALTH_CHECK_URL`, `HEALTH_REPORT_TOKEN`, `ALERT_WEBHOOK_URLS`, `WRITE_DAILY_LIMIT`, `WRITE_BUDGET_FLUSH_MS`, `CLEANUP_WRITE_BUDGET`, `LOG_CLEANUP_WRITE_BUDGET`, `DB_STORAGE_LIMIT_BYTES`, `DEPLOYED_AT`, `RENDER_EXTERNAL_URL`, `ADMIN_PROMOTE_TOKEN`. See `.env.example` for placeholders.
 
 ## Project structure
 
@@ -156,18 +169,23 @@ server/                 Node back end (Express + SQLite + ws)
 worker/                 Cloudflare Worker back end (D1 + Freebuff Sites realtime rooms)
   index.js              Fetch handler: API routes, security headers, static assets, SPA fallback
   api.js                Same API and webhook routes as server/index.js, backed by D1
+  dashboard.js          Read-only per-user Home dashboard endpoint
+  releases.js           Release notes, publish guards and corrections
   db.js                 D1 schema, indexes, query helpers
   cards.js, ingest.js, access.js, session.js, security.js, realtime.js
 src/                    React front end
-  pages/                LoginPage, JoinPage, Workspace, ChannelPage, WorkflowsPage, SettingsPage
-  components/           ui, Logo, LoginAd, AlertCard, AdaptiveCardView, StepFlow, WorkflowDialogs, ChannelDialogs, FeedbackSheet, ProfileMenu
-  styles/               base.css, auth.css, login-ad.css, app.css, cards.css
-  lib/                  api client, auth context, theme/toast context, event bus, brand geometry, utilities
+  pages/                LoginPage, JoinPage, Workspace, HomePage, ChannelPage, WorkflowsPage, SettingsPage
+  components/           ui, Logo, LoginAd, AlertCard, AdaptiveCardView, StepFlow, WorkflowDialogs, ChannelDialogs, FeedbackSheet, ProfileMenu, AdminReleases, WhatsNew
+  styles/               base.css, auth.css, login-ad.css, app.css, cards.css, home.css (scoped Home glass), releases.css
+  lib/                  api client, auth context, theme/toast context, event bus, brand geometry, unsaved changes, utilities
 freebuff-realtime/      Browser and server helpers for Freebuff Sites realtime rooms
 scripts/                generate-brand-assets.mjs (builds the master logo SVGs from src/lib/brand.js)
 public/                 logo.svg, logo-mark.svg, logo-mono.svg, favicon.svg, site.webmanifest, og-image.png, apple-touch-icon.png, icons/
+shared/                 Code shared by the Node server and the Worker (release policy, email provider)
 tests/
   live-test.mjs         API and webhook test suite (Node built-ins only)
+  home-dashboard-local.mjs        Local Worker checks for the Home dashboard (36 checks)
+  maintenance-releases-local.mjs  Local Worker checks for maintenance and releases (85 checks)
 docs/                   Documentation and screenshots (this folder)
 site.json               Freebuff Sites site and environment IDs
 sites.manifest.json     Freebuff Sites deploy manifest

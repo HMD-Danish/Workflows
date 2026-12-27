@@ -68,7 +68,7 @@ See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) for the full review, find
 
 ## v1.2.0 security controls (release)
 
-- **Re-authentication:** turning maintenance on or off, saving a maintenance schedule, publishing, unpublishing and deleting releases, and deleting subscribers require the admin password plus the current TOTP code. Admin routes still require an admin session and 2FA.
+- **Re-authentication:** publishing, unpublishing and deleting releases, and deleting subscribers require the admin password plus the current TOTP code. Maintenance mode (on, off, schedule and webhook mode) needs only a signed-in admin session and a confirmation: turning it on shows a simple confirmation sheet and turning it off is one click. Admin routes still require an admin session and 2FA.
 - **Publishing rule:** only an admin can publish. Draft and approved releases never appear in the public list. Published releases cannot be edited, only corrected through a new draft or hidden with unpublish. Every create, edit, approve, publish, unpublish and delete is written to the audit log.
 - **Subscriber data:** the database stores only the email, status, created time, confirmed time, release opt-in flag, and SHA-256 hashes of the confirm and unsubscribe tokens. Unsubscribe tokens are derived from the subscriber id and the server key; the raw token is never stored. Unconfirmed addresses are deleted after 3 days.
 - **Subscribe abuse protection:** per-IP (10/hour) and per-email (3/hour) rate limits, a honeypot field, identical responses for known and unknown emails, email validation, a configurable maximum subscriber count and a daily email cap. Unsubscribe links are one-click and included in every email with `List-Unsubscribe` and `List-Unsubscribe-Post` headers.
