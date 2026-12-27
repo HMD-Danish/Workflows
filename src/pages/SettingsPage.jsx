@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
-import { useToast } from '../lib/context.jsx';
+import { useTheme, useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
 import { useUnsavedChanges } from '../lib/unsaved.js';
 import { useDropletTabs } from '../lib/motion.js';
@@ -51,7 +51,9 @@ function NoTeamsSettings({ onCreateTeam, user }) {
 export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refreshBoot, onCreateTeam }) {
   const { user } = useApp();
   const { toast } = useToast();
+  const { pref: themePref, mode: themeMode, setPref: setThemePref } = useTheme();
   const navigate = useNavigate();
+  const [themeBusy, setThemeBusy] = useState(false);
   const teamTabsRef = useDropletTabs(activeTeam?.id || '');
 
   const [settings, setSettings] = useState(null);
@@ -269,6 +271,22 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
     }
   };
 
+  const useSystemTheme = async () => {
+    if (themeBusy) return;
+    const previous = themePref;
+    setThemeBusy(true);
+    setThemePref('system');
+    try {
+      await api('/me/preferences', { method: 'PATCH', body: { theme: 'system' } });
+      toast('Dark mode now follows your system setting.', 'success');
+    } catch (failure) {
+      setThemePref(previous);
+      toast(errorText(failure, 'Could not save the theme setting.'), 'error');
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
   const myMembership = members.find((member) => member.id === user?.id);
   const canLeave = Boolean(myMembership && !(myMembership.role === 'Owner' && owners.length <= 1));
 
@@ -324,6 +342,24 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
             </button>
           </section>
         )}
+        <section className="settings-card glass settings-appearance" aria-labelledby="settings-appearance-title">
+          <div className="settings-card-head">
+            <span className="settings-card-icon"><Icon name={themeMode === 'dark' ? 'Moon' : 'Sun'} size={19} /></span>
+            <div>
+              <h2 id="settings-appearance-title">Appearance</h2>
+              <p>
+                {themePref === 'system'
+                  ? `Following your system setting (${themeMode}).`
+                  : `${themePref === 'dark' ? 'Dark' : 'Light'} mode, remembered for this account.`}
+              </p>
+            </div>
+          </div>
+          <div className="settings-inline-row">
+            <Button variant="secondary" icon="Monitor" loading={themeBusy} disabled={themePref === 'system'} onClick={useSystemTheme}>
+              Use system setting
+            </Button>
+          </div>
+        </section>
         <section className="settings-card glass" aria-labelledby="settings-security-title">
           <div className="settings-card-head">
             <span className="settings-card-icon"><Icon name="ShieldCheck" size={19} /></span>

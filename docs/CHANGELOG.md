@@ -2,6 +2,25 @@
 
 All changes to FlowTeams, in order. Dates are 19 December 2026 – 27 December 2026.
 
+## v1.4.0 — draft, awaiting approval (27 December 2026)
+
+Status: **draft only**. Not published, and not deployed to production. Production stays on v1.3.0. Preview runs the clean v1.4.0 build; ZZ-TEST data was deleted (see [TESTING.md](TESTING.md#v140-results-27-december-2026-preview-draft)). The release draft with the three user-facing lines below was shown for approval.
+
+### User-facing release notes (draft in What's new)
+
+#### New
+
+- Emoji reactions on alerts
+- Alert notifications at the top of the screen with reply
+- Notification and dark mode switches in the side menu
+
+### Internal changes (not shown in user-facing release notes)
+
+- **Database:** added `alert_reactions` (primary key alert, user, emoji) and `alert_replies`, plus per-user columns `notifications_enabled` (default 1) and `theme_preference` (default `system`). Schema version `2026-12-27-social-preferences-v1`; both tables and columns are also added for existing preview databases. Admin data cleanup deletes reactions and replies before alerts.
+- **Backend:** `worker/social.js` adds `POST /api/alerts/:id/reactions` (idempotent add/remove, emoji validation with `Intl.Segmenter`, channel-member only, max 12 different emoji per alert, in-memory per-user rate limit of 60 per minute), `POST /api/alerts/:id/replies` (plain text, 280-character limit, sanitised on output, 20 per minute) and `PATCH /api/me/preferences` (writes only on change, one small write). Reactions and replies are attached to alert lists and single alerts, and live events `alert.reactions` and `alert.reply` are broadcast to the channel. Page loads write nothing and add no audit rows.
+- **Frontend:** `shared/emoji-data.js` (bundled local dataset, 9 categories, search, recents, skin tones), `src/components/EmojiPicker.jsx`, `src/components/AlertIsland.jsx`, `src/styles/social.css`, sidebar switches in `src/pages/Workspace.jsx`, server replies in `src/pages/ChannelPage.jsx`, theme provider with local mirror and pre-paint script in `index.html`, `ThemeUserSync` in `src/App.jsx`, and Settings > Appearance "Use system setting". Removed the duplicate Settings entry from `ProfileMenu`.
+- **Docs:** README, DESIGN.md, CHANGELOG.md and TESTING.md updated.
+
 ## v1.3.0 — release (27 December 2026)
 
 Status: **published** on 27 December 2026 and deployed to production and preview as a clean build (temporary test route removed). Local checks: dashboard 36/36, maintenance/releases 85/85; browser and API checks on preview and production passed (see [TESTING.md](TESTING.md#v130-release-results-27-december-2026)).

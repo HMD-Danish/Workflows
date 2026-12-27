@@ -471,6 +471,8 @@ export async function runAdminDelete({ request, env, user, body }) {
     const batch = await many(env, `SELECT id FROM alerts ${plan.where} ORDER BY id ASC LIMIT ?`, ...plan.args, room.maxRows);
     for (const row of batch) {
       await run(env, 'DELETE FROM card_submissions WHERE alert_id = ?', row.id);
+      await run(env, 'DELETE FROM alert_reactions WHERE alert_id = ?', row.id);
+      await run(env, 'DELETE FROM alert_replies WHERE alert_id = ?', row.id);
       const result = await run(env, 'DELETE FROM alerts WHERE id = ?', row.id);
       deleted += Number(result?.meta?.changes || 0);
     }
@@ -518,6 +520,8 @@ export async function runAdminDelete({ request, env, user, body }) {
     detail = `Deleted ${deleted} session(s)`;
   } else if (plan.type === 'test-data') {
     const ids = plan.ids;
+    await run(env, "DELETE FROM alert_reactions WHERE alert_id IN (SELECT id FROM alerts WHERE lower(workflow_name) LIKE 'zz-test%' OR lower(title) LIKE 'zz-test%')");
+    await run(env, "DELETE FROM alert_replies WHERE alert_id IN (SELECT id FROM alerts WHERE lower(workflow_name) LIKE 'zz-test%' OR lower(title) LIKE 'zz-test%')");
     await run(env, "DELETE FROM alerts WHERE lower(workflow_name) LIKE 'zz-test%' OR lower(title) LIKE 'zz-test%'");
     await run(env, "DELETE FROM workflows WHERE lower(name) LIKE 'zz-test%'");
     await run(env, "DELETE FROM channels WHERE lower(name) LIKE 'zz-test%'");

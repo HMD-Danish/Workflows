@@ -79,7 +79,8 @@ export async function userFromRequest(env, request, { touch = true } = {}) {
   const tokenHash = await sha256(token);
   const row = await one(env, `
     SELECT u.id, u.email, u.name, u.created_at AS createdAt, u.role AS userRole, u.disabled AS userDisabled,
-      u.totp_enabled AS totpEnabled, s.role AS sessionRole, s.expires_at AS expiresAt,
+      u.totp_enabled AS totpEnabled, u.notifications_enabled AS notificationsEnabled, u.theme_preference AS themePreference,
+      s.role AS sessionRole, s.expires_at AS expiresAt,
       s.created_at AS sessionCreatedAt, s.last_seen_at AS lastSeenAt
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
@@ -104,6 +105,8 @@ export async function userFromRequest(env, request, { touch = true } = {}) {
     id: row.id, email: row.email, name: row.name, createdAt: row.createdAt,
     role: row.userRole === 'admin' ? 'admin' : 'user',
     twoFactorEnabled: !!row.totpEnabled,
+    notificationsEnabled: row.notificationsEnabled === undefined ? 1 : row.notificationsEnabled,
+    themePreference: row.themePreference || 'system',
     sid: sessionSid(tokenHash),
   };
 }

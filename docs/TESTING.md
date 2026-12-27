@@ -346,3 +346,30 @@ Status: **published and live**. Clean build deployed to preview and production; 
 - Production cleanup: `/api/admin/data/test-data` before showed 3 Users and 0 Teams/Workflows/Alerts; wipe removed the two non-admin test users (the endpoint returned 500 from the cleanup audit step, so the remaining admin was removed with the temporary helper); helper delete returned `remaining: 0` for every test account and both deleted test logins returned 401. Preview cleanup similarly left 0 ZZ-TEST users/teams/workflows/alerts and removed the draft 9.9.9 and preview v1.3.0 test releases.
 - Final clean production deploy (`v130-clean-prod-20261227-a1`, helper route absent): `/api/health` 200, `/` 200, `/login` 200, `GET` and `POST /api/_zz-test/helper` 404, `/api/home/dashboard` and `/api/releases` without a session 401; clean preview `GET`/`POST` helper also 404 after preview token rotation.
 - Note: authenticated production smoke ran on the helper build before cleanup; the final clean production build differs only by the removed helper route and was verified with the signed-out checks above (an account cannot be left behind on production to re-test signed-in after helper removal).
+
+## v1.4.0 results (27 December 2026, preview draft)
+
+Status: **draft, awaiting approval**. Clean build deployed to preview only (`v140-preview-20261227-a4-clean`); temporary test helper removed; production not changed and release not published. ZZ-TEST data used on preview only.
+
+### Local checks
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| `node tests/social-island-local.mjs` | **PASS 30/30** | Reaction add/remove and idempotent double-click, max 12 different emoji, invalid emoji rejected, non-member 404, anon 401, replies plain text and XSS escaped, 280 limit, rate limit, preferences persist per user, no audit rows, page loads write nothing, cleanup zero rows. |
+| `node tests/home-dashboard-local.mjs` | **PASS 36/36** | Existing Home dashboard checks. |
+| `node tests/maintenance-releases-local.mjs` | **PASS 85/85** | Existing maintenance and release checks. |
+| `npm run build:sites` | **PASS** | Client and Worker bundle built; clean Worker has 0 `_zz-test` occurrences. |
+
+### Preview browser checks (1440 x 900, light and dark, ZZ-TEST data)
+
+- Emoji picker and reactions: React opens the quick row of 8; More opens the full picker with 9 categories, search, recents and 6 skin tones; search "rocket" finds 🚀; keyboard arrows, Enter and Esc work and focus returns to React. Add, remove and double-click do not double-count; own reaction is highlighted; count pill tooltip lists names only. Live two-account test: owner reaction appears on the member page live and member reaction/reply appears on the owner page live. Backend it-was-not-me tests: invalid emoji, non-member and anonymous are rejected (local suite). Screenshots: `.tmp/v140-emoji-quick-light.png`, `.tmp/v140-emoji-full-light.png`, `.tmp/v140-reaction-added-light.png`, `.tmp/v140-live-member-reaction-light.png`, `.tmp/v140-live-owner-light.png`.
+- Island: a single alert shows compact then expands on click with Open / Reply / Mute channel / Dismiss, status/severity and safe lines (URL shown as `[link]`); script text is escaped (`window.__xss=0`). Reply fails with an error and Retry, then Retry sends and the island auto-dismisses; reply appears in the channel feed escaped. A burst of 10 groups into one pill with "1 of 10" and working previous/next stepping; Open goes to `/app/channels/<id>?alert=<id>`, highlights the row and clears the island. Auto-dismiss after about 6 seconds; hover pauses it. Mute channel mutes the channel, hides the island and suppresses later alerts from it. Hidden for the channel being viewed and for the notification toggle off. Desktop notification while the tab is hidden (with a stubbed Notification API): title and first lines only, URL replaced with `[link]`, no script or webhook URL, click opens the alert. Denied permission shows a clear message and no system notification. Screenshots: `.tmp/v140-island-compact-light.png`, `.tmp/v140-island-expanded-light.png`, `.tmp/v140-island-reply-error-light.png`, `.tmp/v140-island-burst-light.png`, `.tmp/v140-island-burst-expanded-light.png`, `.tmp/v140-notification-permission-modal-light.png`, `.tmp/v140-notification-denied-light.png`.
+- Side menu: order is Home, team (Owner badge), channels, Notifications, Dark mode, Settings pinned. Collapsed rail shows icon switches with 44 x 44 px targets and state tooltips; Settings stays pinned. Dark mode toggles immediately, saves per account, survives reload with the theme set before first paint via the inline script (no flash). Settings > Appearance shows "Use system setting" and returns to the system choice (button disabled while following the system). Screenshots: `.tmp/v140-home-dark.png`, `.tmp/v140-settings-dark.png`, `.tmp/v140-settings-dark-collapsed.png`, `.tmp/v140-settings-system-light.png`.
+- Layout comparison: Settings, channel and Admin screens keep their earlier layout and structure; the only differences are the intended new side-menu switches / Owner badge and the Appearance card in Settings, plus the Admin release draft row. Screenshots: `.tmp/v140-settings-light.png` vs `.tmp/after-settings-light.png`, `.tmp/v140-channel-light.png` vs `.tmp/after-channel-light.png`, `.tmp/v140-admin-releases-light.png` / `.tmp/v140-admin-releases-dark.png` vs `.tmp/after-admin-light.png`.
+- Release draft: v1.4.0 draft created in preview Admin > Releases with the three required user-facing lines; it is not visible to normal users and was not published. Screenshot: `.tmp/v140-admin-releases-light.png`.
+
+### Cleanup and final counts (preview)
+
+- Before cleanup: ZZ-TEST users 4, teams 1, channels 3, workflows 3, alerts 23, reactions 2, replies 2, releases (v1.4.0 draft) 1.
+- After cleanup: users 0, teams 0, channels 0, workflows 0, alerts 0, reactions 0, replies 0, releases 0.
+- Temporary helper removed from the code, clean build deployed to preview, helper endpoint checked absent. Production was not deployed and v1.4.0 was not published.

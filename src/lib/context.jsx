@@ -5,29 +5,48 @@ const ThemeContext = createContext(null);
 const ToastContext = createContext(null);
 
 const THEME_KEY = 'ft:theme';
+const THEME_PREFS = ['system', 'light', 'dark'];
 
 function systemTheme() {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
   return 'light';
 }
 
+function readStoredPref() {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    return THEME_PREFS.includes(value) ? value : 'system';
+  } catch { return 'system'; }
+}
+
 export function ThemeProvider({ children }) {
-  const [mode, setMode] = useState(systemTheme);
+  const [pref, setPrefState] = useState(readStoredPref);
+  const [system, setSystem] = useState(systemTheme);
+  const firstApply = useRef(true);
+  const fadeTimer = useRef(null);
+  const resolved = pref === 'system' ? system : pref;
 
   useEffect(() => {
-    // Theme follows the system live; remove the old saved in-app preference.
-    try { localStorage.removeItem(THEME_KEY); } catch { /* ignore storage errors */ }
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
     const query = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (event) => setMode(event.matches ? 'dark' : 'light');
+    const onChange = (event) => setSystem(event.matches ? 'dark' : 'light');
+    setSystem(query.matches ? 'dark' : 'light');
     query.addEventListener?.('change', onChange);
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = mode;
-    document.documentElement.style.colorScheme = mode;
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    const mode = resolved;
+    const root = document.documentElement;
+    if (!firstApply.current && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      root.classList.add('theme-fade');
+      if (fadeTimer.current) clearTimeout(fadeTimer.current);
+      fadeTimer.current = setTimeout(() => root.classList.remove('theme-fade'), 420);
+    }
+    firstApply.current = false;
+    root.dataset.theme = mode;
+    root.style.colorScheme = mode;
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -35,9 +54,18 @@ export function ThemeProvider({ children }) {
       document.head.appendChild(meta);
     }
     if (bg) meta.setAttribute('content', bg);
-  }, [mode]);
+  }, [resolved]);
 
-  const value = useMemo(() => ({ mode }), [mode]);
+  useEffect(() => () => { if (fadeTimer.current) clearTimeout(fadeTimer.current); }, []);
+
+  const setPref = useCallback((next) => {
+    if (!THEME_PREFS.includes(next)) return;
+    setPrefState(next);
+    // Mirror locally for an instant, flash-free next load. The server stores the per-user choice.
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* storage is optional */ }
+  }, []);
+
+  const value = useMemo(() => ({ mode: resolved, pref, systemMode: system, setPref }), [resolved, pref, system, setPref]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { connectRealtime } from '../../freebuff-realtime/browser.js';
 import { on, emit } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
-import { useToast } from '../lib/context.jsx';
+import { useTheme, useToast } from '../lib/context.jsx';
 import { cx, errorText, plural, pointerOrigin, prefersReducedMotion } from '../lib/utils.js';
 import {
   AmbientBlobs, Avatar, Button, IconButton, LogoMark, Modal, PopMenu, Spinner, ThemeToggle,
@@ -25,6 +25,7 @@ import SecuritySettingsPage from './SecuritySettingsPage.jsx';
 import PrivacyPage from './PrivacyPage.jsx';
 import AdminPage from './AdminPage.jsx';
 import HomePage from './HomePage.jsx';
+import AlertIsland from '../components/AlertIsland.jsx';
 import { clearUnsaved, hasUnsavedChanges } from '../lib/unsaved.js';
 
 
@@ -240,6 +241,30 @@ function ChannelUnavailable() {
   );
 }
 
+// Apple-style switch for the pinned side menu controls.
+function SideSwitch({ icon, label, kind, checked, onToggle, collapsed }) {
+  const stateText = `${label}: ${checked ? 'On' : 'Off'}`;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={stateText}
+      title={collapsed ? stateText : `${label} — ${checked ? 'On' : 'Off'}`}
+      className={cx('side-switch', `side-switch-${kind}`, checked && 'is-on', collapsed && 'is-collapsed')}
+      onClick={onToggle}
+    >
+      <span className="side-switch-icon" aria-hidden="true"><Icon name={icon} size={17} /></span>
+      {!collapsed && <span className="side-switch-label">{label}</span>}
+      {!collapsed && (
+        <span className="side-switch-track" aria-hidden="true">
+          <span className="side-switch-knob" />
+        </span>
+      )}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Workspace shell
 // ---------------------------------------------------------------------------
@@ -247,6 +272,7 @@ function ChannelUnavailable() {
 export default function Workspace() {
   const { boot, teams, user, refreshBoot, signOut } = useApp();
   const { toast } = useToast();
+  const { mode: themeMode, pref: themePref, setPref: setThemePref } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const channelMatch = useMatch('/app/channels/:channelId');
@@ -281,7 +307,77 @@ export default function Workspace() {
   const [unseenRelease, setUnseenRelease] = useState(null);
   const [hasUnseenNews, setHasUnseenNews] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [notifEnabled, setNotifEnabled] = useState(() => {
+    if (user?.preferences?.notifications !== undefined) return Boolean(user.preferences.notifications);
+    try { return localStorage.getItem('ft:notifications') !== '0'; } catch { return true; }
+  });
+  const [permExplainOpen, setPermExplainOpen] = useState(false);
   const navStackRef = useRef([`${location.pathname}${location.search}`]);
+
+  useEffect(() => {
+    if (user?.preferences?.notifications !== undefined) setNotifEnabled(Boolean(user.preferences.notifications));
+  }, [user?.id, user?.preferences?.notifications]);
+
+  const savePreference = async (body) => api('/me/preferences', { method: 'PATCH', body });
+
+  const toggleNotifications = async () => {
+    const next = !notifEnabled;
+    setNotifEnabled(next);
+    try { localStorage.setItem('ft:notifications', next ? '1' : '0'); } catch { /* storage is optional */ }
+    if (next) {
+      const supported = typeof window !== 'undefined' && 'Notification' in window;
+      if (!supported) {
+        toast('This browser cannot show desktop notifications. In-app alerts still work.', 'info');
+      } else if (Notification.permission === 'default') {
+        setPermExplainOpen(true);
+      } else if (Notification.permission === 'denied') {
+        toast('Desktop notifications are blocked in this browser. Allow them in the browser site settings. In-app alerts still work.', 'error');
+      }
+    }
+    try {
+      await savePreference({ notifications: next });
+    } catch (failure) {
+      setNotifEnabled(!next);
+      toast(errorText(failure, 'Could not save the notification setting.'), 'error');
+    }
+  };
+
+  const enableDesktopNotifications = async () => {
+    setPermExplainOpen(false);
+    try {
+      const result = await Notification.requestPermission();
+      if (result === 'denied') {
+        toast('Desktop notifications are blocked in this browser. Allow them in the browser site settings. In-app alerts still work.', 'error');
+      } else if (result === 'granted') {
+        toast('Desktop notifications are on.', 'success');
+      }
+    } catch {
+      toast('Could not ask for desktop notification permission. In-app alerts still work.', 'info');
+    }
+  };
+
+  const toggleDarkMode = async () => {
+    const next = themeMode === 'dark' ? 'light' : 'dark';
+    const previous = themePref;
+    setThemePref(next);
+    try {
+      await savePreference({ theme: next });
+    } catch (failure) {
+      setThemePref(previous);
+      toast(errorText(failure, 'Could not save the theme.'), 'error');
+    }
+  };
+
+  const muteChannelFromIsland = async (channelId) => {
+    const channel = allChannels.find((item) => item.id === channelId);
+    try {
+      await api(`/channels/${channelId}/prefs`, { method: 'POST', body: { notificationLevel: 'mute' } });
+      await refreshBoot({ silent: true });
+      toast(`#${channel?.name || 'Channel'} muted.`, 'success');
+    } catch (failure) {
+      toast(errorText(failure, 'Could not mute this channel.'), 'error');
+    }
+  };
 
   const activeTeam = teams.find((team) => team.id === activeTeamId) || teams[0] || null;
   const allChannels = useMemo(() => teams.flatMap((team) => team.channels.map((channel) => ({ ...channel, teamRole: team.role }))), [teams]);
@@ -359,6 +455,8 @@ export default function Workspace() {
             setUnread((previous) => ({ ...previous, [channel.id]: (previous[channel.id] || 0) + 1 }));
           }
         }
+      } else if (message.type === 'alert.reactions' || message.type === 'alert.reply') {
+        emit(message.type, message);
       } else if (message.type === 'workflow.changed') {
         emit('workflow.changed', message);
       } else if (message.type === 'workflow.run') {
@@ -639,6 +737,10 @@ export default function Workspace() {
         </div>
 
         <div className="rail-pinned">
+          <div className="rail-prefs" aria-label="Menu controls">
+            <SideSwitch icon="Bell" label="Notifications" kind="notifications" checked={notifEnabled} onToggle={toggleNotifications} collapsed={railCollapsed} />
+            <SideSwitch icon="Moon" label="Dark mode" kind="theme" checked={themeMode === 'dark'} onToggle={toggleDarkMode} collapsed={railCollapsed} />
+          </div>
           <GlideNav items={railItems} orientation="vertical" className="rail-nav rail-nav-pinned" label="Main navigation" />
         </div>
       </aside>
@@ -742,6 +844,14 @@ export default function Workspace() {
       </main>
 
 
+      <AlertIsland
+        user={user}
+        channels={allChannels}
+        activeChannelId={activeChannelId}
+        maintenanceEnabled={Boolean(maintenanceLive?.enabled)}
+        notificationsEnabled={notifEnabled}
+        onMuteChannel={muteChannelFromIsland}
+     />
       <ProfileMenu
         user={user}
         onFeedback={() => setFeedbackOpen(true)}
@@ -783,6 +893,23 @@ export default function Workspace() {
         )}
       >
         <p className="home-empty">You have unsaved changes on this page. Go back and lose them?</p>
+      </Modal>
+      <Modal
+        open={permExplainOpen}
+        onClose={() => setPermExplainOpen(false)}
+        title="Show desktop notifications?"
+        subtitle="For new alerts while this tab is hidden."
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setPermExplainOpen(false)}>Not now</Button>
+            <Button variant="primary" icon="Bell" onClick={enableDesktopNotifications}>Enable notifications</Button>
+          </>
+        )}
+      >
+        <p className="home-empty">
+          When this tab is hidden and a new alert arrives, FlowTeams can show a system notification with the workflow name and the first lines of the alert. Your browser asks for permission next. You can turn this off any time. In-app alerts still appear at the top of the screen.
+        </p>
       </Modal>
       <AdminTwoFactorPrompt />
 

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './lib/auth.jsx';
+import { useTheme } from './lib/context.jsx';
 import { Button, Logo, LogoMark, Spinner } from './components/ui.jsx';
 import PcOnlyNotice from './components/PcOnlyNotice.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -74,9 +75,21 @@ function RootRedirect() {
   return <Navigate to="/app/home" replace />;
 }
 
+// Applies the signed-in user's saved theme choice once bootstrap arrives.
+function ThemeUserSync() {
+  const { user } = useApp();
+  const { setPref } = useTheme();
+  const serverPref = user?.preferences?.theme;
+  useEffect(() => {
+    if (serverPref && ['system', 'light', 'dark'].includes(serverPref)) setPref(serverPref);
+  }, [user?.id, serverPref, setPref]);
+  return null;
+}
+
 export default function App() {
   return (
     <>
+      <ThemeUserSync />
       <div className="desktop-only-app">
         <Routes>
           <Route path="/login" element={<LoginPage />} />
