@@ -46,6 +46,18 @@ async function verifyAdminPassword(env, user, body) {
   return row;
 }
 
+// Re-authentication for sensitive admin actions: password plus the current TOTP code
+// when two-factor authentication is on.
+export async function verifyAdminReauth(env, user, body) {
+  const admin = await verifyAdminPassword(env, user, body);
+  if (admin.totp_enabled) {
+    const code = typeof body?.totp === 'string' ? body.totp.trim() : (typeof body?.code === 'string' ? body.code.trim() : '');
+    const secret = await decryptTotp(env, admin.totp_secret);
+    if (!(await verifyTotp(secret, code))) throw adminError(400, 'The authenticator code is incorrect.');
+  }
+  return admin;
+}
+
 function clampInt(value, min, max, fallback) {
   const number = Number.parseInt(value, 10);
   if (!Number.isFinite(number)) return fallback;

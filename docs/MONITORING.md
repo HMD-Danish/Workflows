@@ -76,7 +76,7 @@ Password reset uses **Resend** over HTTPS: free tier 3,000 transactional emails 
 - `EMAIL_FROM` — verified sender, for example `FlowTeams <no-reply@your-domain>`.
 - `APP_ORIGIN` — public HTTPS origin, for example `https://workflows.freebuff.site`, so reset links use your own domain and `Referrer-Policy: no-referrer` applies.
 
-The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. To email real users, verify a sending domain in Resend first. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
+The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. To email real users, verify a sending domain in Resend first (SPF and DKIM records; check spam, then the Resend Emails log for delivered, bounced or rate-limited messages). Resend's free tier allows 100 emails per day and 3,000 per month; FlowTeams adds no daily email limit of its own and logs `reset email failed with HTTP 429` if Resend rate-limits. When `RESEND_API_KEY` is missing, no email is attempted: the log shows `password reset skipped: RESEND_API_KEY is not set`, and no reset token is created or replaced. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
 
 ## Not yet implemented in this build
 
@@ -85,6 +85,20 @@ The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend acc
 - A Worker-side `setInterval` flush; the Worker flushes its in-memory summary counters after API responses, so counters from a very short isolate that serves only GET requests can be lost when the isolate ends.
 
 The dashboard marks these areas as unavailable/defaults instead of simulating data.
+
+## Maintenance mode, subscribers and releases (v1.2.0 release)
+
+- **Health checks:** `GET /api/health` still returns 200 `{"status":"ok","db":"ok"}` during maintenance. Health checks never write to the database.
+- **Non-admin API:** returns HTTP 503 with JSON `{error, maintenance:true, title, message, estimatedEnd, statusLine}` and `Cache-Control: no-store`. Admin sessions keep full API access.
+- **Public status:** `GET /api/maintenance/status` is read-only and sends `Cache-Control: no-store`. The maintenance state is read fresh from one small database row on each request, so on/off and webhook pause changes apply at once in every Worker isolate. One `Request` reuses one read. If the database read fails, the last known row is used; with no known row, maintenance stays off.
+- **Webhooks:** with "Keep receiving" (default) alerts are stored as normal and users see them after maintenance. With "Pause webhooks" every webhook returns HTTP 503 with `Retry-After: 300` and a JSON message; Splunk On-Call retries later. The admin UI shows a warning about missed alerts next to the pause option.
+- **System-health posts:** turning maintenance on or off and publishing a release (when "also post to system-health" is checked) send one payload to the active workflow on the `system-health` channel. Incident numbers: `MAINT-ON-<ms>`, `MAINT-OFF-<ms>`, `RELEASE-<version>-<ms>`.
+- **Audit entries:** `admin.maintenance.enabled`, `admin.maintenance.disabled`, `admin.maintenance.updated`, `admin.maintenance.schedule_updated`, `admin.release.created`, `admin.release.edited`, `admin.release.approved`, `admin.release.published`, `admin.release.unpublished`, `admin.release.deleted`, `admin.subscribers.deleted`.
+- **Maintenance screen:** static `maintenance.html` asset served with `Cache-Control: public, max-age=15, stale-while-revalidate=60`. Page URLs that show the maintenance screen (for example `/` or `/app/alerts`) send `Cache-Control: no-store`, so users get the app at once when maintenance turns off. The screen fetches `/api/maintenance/status` for live content and polls every 15 seconds. It does not need the database to render.
+- **Email sender:** production `EMAIL_FROM` is not set, so mail uses the default `FlowTeams <onboarding@resend.dev>`. Resend accepts this sender only for the Resend account owner address; other recipients need a verified domain at resend.com/domains and an `EMAIL_FROM` on that domain.
+- **Email limits:** Resend free plan is 100 emails per day and 3,000 per month. The app enforces `EMAIL_DAILY_CAP` (default 100) counted in `email_sends`, sends in batches of 10, and at most 20 per admin queue run. Queued emails that hit the cap stay in `subscriber_queue` and can be sent from Admin > Subscribers with "Send queued emails".
+- **Kill switch:** set `MAINTENANCE_KILL_SWITCH=1` to force maintenance off without reading the database.
+- **New tables:** `maintenance_settings`, `subscribers`, `subscriber_queue`, `releases`, `release_items`, `email_sends`. All are created with idempotent `CREATE TABLE IF NOT EXISTS`.
 
 ## Production configuration at v1.0.0 (23 December 2026)
 

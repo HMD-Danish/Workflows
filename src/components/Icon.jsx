@@ -1,13 +1,14 @@
 import React from 'react';
 import {
-  Activity, AlertCircle, AlertTriangle, Archive, ArrowLeft, ArrowRight, Bell, BellOff, BellRing,
+  Activity, AlertCircle, AlertTriangle, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BellOff, BellRing,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Code2, Copy,
   CornerDownRight, Database, Download, ExternalLink, Eye, EyeOff, FileJson, Gauge, Globe, HardDrive,
   Hash, History, Home, Info, KeyRound, Layers, LayoutDashboard, LayoutGrid, Link2, Linkedin, Loader2,
-  Lock, LogOut, Mail, Menu, MessageSquare, MessageSquareHeart, MoreHorizontal, Moon, Pause, Pencil,
-  Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Save, ScrollText, Search, Send, Settings,
+  Lock, LogOut, Mail, Megaphone, Menu, MessageSquare, MessageSquareHeart, MoreHorizontal, Moon, Pause, Pencil,
+  Play, Plus, Power, RefreshCw, Rocket, RotateCcw, RotateCw, Save, ScrollText, Search, Send, Settings,
+  Sparkles,
   Settings2, Shield, ShieldCheck, SmilePlus, Star, Sun, Trash2, User, UserCheck, UserPlus,
-  UserX, Users, Webhook, Workflow, X,
+  UserX, Users, Webhook, Workflow, Wrench, X,
 } from 'lucide-react';
 
 // Single icon map for the whole app. Add new icons here, never import Lucide directly elsewhere.
@@ -16,8 +17,10 @@ export const ICONS = {
   AlertCircle,
   AlertTriangle,
   Archive,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bell,
   BellOff,
   BellRing,
@@ -54,6 +57,7 @@ export const ICONS = {
   Lock,
   LogOut,
   Mail,
+  Megaphone,
   Menu,
   MessageSquare,
   MessageSquareHeart,
@@ -65,6 +69,7 @@ export const ICONS = {
   Plus,
   Power,
   RefreshCw,
+  Rocket,
   RotateCcw,
   RotateCw,
   Save,
@@ -76,6 +81,7 @@ export const ICONS = {
   Shield,
   ShieldCheck,
   SmilePlus,
+  Sparkles,
   Star,
   Sun,
   Trash2,
@@ -86,6 +92,7 @@ export const ICONS = {
   Users,
   Webhook,
   Workflow,
+  Wrench,
   X,
 };
 

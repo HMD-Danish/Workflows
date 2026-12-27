@@ -22,7 +22,7 @@ import * as adminApi from './admin.js';
 import { verifyTotp } from './totp.js';
 import { createRealtimeTicket } from '../freebuff-realtime/server.js';
 import { isPaused, retryAfterSeconds } from './budget.js';
-import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert } from './reset.js';
+import { resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert, emailConfigured } from './reset.js';
 import { FORGOT_MESSAGE, RESET_HONEYPOT_FIELD } from '../shared/reset-policy.js';
 import {
   startOAuth, finishOAuth, confirmOAuthLink, providersPublic, unlinkIdentity,
@@ -33,6 +33,11 @@ import {
 } from './passkeys.js';
 import * as account from './account.js';
 import * as adminData from './adminData.js';
+import * as maintenanceApi from './maintenance.js';
+import { getMaintenanceState, publicMaintenanceState } from './maintenance.js';
+import * as subscribersApi from './subscribers.js';
+import * as releasesApi from './releases.js';
+import { MAINTENANCE_PAUSE_RETRY_SECONDS } from '../shared/maintenance-policy.js';
 
 const errorMessages = {
   internal: 'Something went wrong on our side. Please try again.',
@@ -153,6 +158,12 @@ function userOut(user) {
 
 async function handleWebhook({ request, env, params }) {
   const ip = requestIp(request) || 'unknown';
+  const maintenance = await getMaintenanceState(env, request);
+  if (maintenance.enabled && maintenance.webhookMode === 'pause') {
+    return json({ error: 'FlowTeams is in maintenance mode and webhook delivery is paused. Retry later.', maintenance: true }, 503, {
+      'Retry-After': String(MAINTENANCE_PAUSE_RETRY_SECONDS), 'Cache-Control': 'no-store',
+    });
+  }
   if (await isPaused(env)) {
     return json({ error: 'Alert delivery is temporarily paused because the daily database write budget is full. Retry after the UTC reset.' }, 503, {
       'Retry-After': String(retryAfterSeconds()), 'Cache-Control': 'no-store',
@@ -388,11 +399,16 @@ async function forgotPassword({ request, env }) {
     }
     const user = await one(env, 'SELECT id, email, name, disabled FROM users WHERE email = ?', email);
     if (user && !user.disabled) {
-      const origin = resetOrigin(env, new URL(request.url).origin);
-      const link = await resetLinkFor(env, user.id, ip, new URL(request.url).origin);
-      await sendResetEmail(env, { to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin });
-      await audit(env, null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
-      await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
+      if (emailConfigured(env)) {
+        const origin = resetOrigin(env, new URL(request.url).origin);
+        const link = await resetLinkFor(env, user.id, ip, new URL(request.url).origin);
+        await sendResetEmail(env, { to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin });
+        await audit(env, null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
+        await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
+      } else {
+        // Do not replace an existing reset link or log a request that cannot be delivered.
+        console.warn('[flowteams] password reset skipped: RESEND_API_KEY is not set');
+      }
     }
   }
   await wait();
@@ -500,8 +516,17 @@ async function bootstrapFor(env, user) {
   return { user: userOut(user), teams: [...teamMap.values()] };
 }
 
-async function getBootstrap({ env, user }) {
-  return json(await bootstrapFor(env, user), 200, { 'Cache-Control': 'no-store' });
+async function getBootstrap({ request, env, user }) {
+  const data = await bootstrapFor(env, user);
+  if (user?.role === 'admin') {
+    data.maintenance = publicMaintenanceState(await getMaintenanceState(env, request));
+  }
+  return json(data, 200, { 'Cache-Control': 'no-store' });
+}
+
+async function maintenanceStatusRoute({ request, env }) {
+  const state = await getMaintenanceState(env, request);
+  return json(publicMaintenanceState(state), 200, { 'Cache-Control': 'no-store' });
 }
 
 async function patchMe({ request, env, user }) {
@@ -1531,6 +1556,41 @@ route('POST', '/api/me/2fa/recovery', withBody(account.regenerateRecovery));
 route('POST', '/api/workflows/:id/signing-secret', rotateSigningSecret);
 route('POST', '/api/workflows/:id/ip-allowlist', updateIpAllowlist);
 
+route('GET', '/api/maintenance/status', maintenanceStatusRoute, { auth: false });
+route('POST', '/api/maintenance/subscribe', withBody((ctx) => subscribersApi.subscribeToUpdates(ctx)), { auth: false });
+route('GET', '/api/maintenance/confirm', subscribersApi.confirmSubscriptionRoute, { auth: false });
+route('GET', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { auth: false });
+route('POST', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { auth: false });
+route('GET', '/api/releases', releasesApi.listPublishedReleases);
+
+route('GET', '/api/admin/maintenance', adminRoute(maintenanceApi.getMaintenanceAdmin));
+route('PATCH', '/api/admin/maintenance', adminRoute(maintenanceApi.updateMaintenanceAdmin));
+route('POST', '/api/admin/maintenance/toggle', adminRoute(maintenanceApi.toggleMaintenanceAdmin));
+route('GET', '/api/admin/subscribers', adminRoute(subscribersApi.listSubscribers));
+route('GET', '/api/admin/subscribers.csv', adminRoute(async (ctx) => {
+  const { csv, filename } = await subscribersApi.loadSubscribersCsv(ctx);
+  return new Response(csv, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}));
+route('POST', '/api/admin/subscribers/delete/preview', adminRoute(subscribersApi.previewSubscriberDelete));
+route('POST', '/api/admin/subscribers/delete', adminRoute(subscribersApi.deleteSubscribers, { danger: true }));
+route('POST', '/api/admin/subscribers/resend-confirmations', adminRoute(subscribersApi.resendConfirmations));
+route('POST', '/api/admin/subscribers/send-queue', adminRoute(subscribersApi.processQueueAdmin));
+route('GET', '/api/admin/releases', adminRoute(releasesApi.listReleasesAdmin));
+route('POST', '/api/admin/releases', adminRoute(releasesApi.createReleaseAdmin));
+route('PATCH', '/api/admin/releases/:id', adminRoute(releasesApi.updateReleaseAdmin));
+route('POST', '/api/admin/releases/:id/approve', adminRoute(releasesApi.approveReleaseAdmin));
+route('POST', '/api/admin/releases/:id/correction', adminRoute(releasesApi.correctionReleaseAdmin));
+route('POST', '/api/admin/releases/:id/publish', adminRoute(releasesApi.publishReleaseAdmin));
+route('POST', '/api/admin/releases/:id/unpublish', adminRoute(releasesApi.unpublishReleaseAdmin));
+route('DELETE', '/api/admin/releases/:id', adminRoute(releasesApi.deleteReleaseAdmin, { danger: true }));
+
 route('POST', '/api/feedback', submitFeedback, { auth: false });
 route('POST', '/api/auth/signup', signup, { auth: false });
 route('POST', '/api/auth/login', login, { auth: false });
@@ -1628,7 +1688,7 @@ export async function handleApi(request, env) {
   }
 
   // CSRF guard for state-changing API requests. The public feedback and health-report endpoints use no session cookie.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback' && pathname !== '/api/health/report') {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/api/feedback' && pathname !== '/api/health/report' && pathname !== '/api/maintenance/unsubscribe') {
     const headerOk = request.headers.get('x-requested-with') === 'FlowTeams';
     let originOk = false;
     const origin = request.headers.get('origin');
@@ -1663,6 +1723,18 @@ export async function handleApi(request, env) {
 
   const readOnly = pathname === '/api/admin/dashboard' || pathname === '/api/health';
   const user = await userFromRequest(env, request, { touch: !readOnly });
+  const maintenance = await getMaintenanceState(env, request);
+  const maintenanceAllowed = pathname === '/api/auth' || pathname.startsWith('/api/auth/') || pathname.startsWith('/api/maintenance/') || pathname === '/api/admin' || pathname.startsWith('/api/admin/');
+  if (maintenance.enabled && !maintenanceAllowed && !(user && user.role === 'admin')) {
+    return json({
+      error: maintenance.message || "FlowTeams is in maintenance mode. Please come back shortly.",
+      maintenance: true,
+      title: maintenance.title,
+      message: maintenance.message,
+      estimatedEnd: maintenance.estimatedEnd || null,
+      statusLine: maintenance.statusLine || '',
+    }, 503, { 'Cache-Control': 'no-store', 'Retry-After': '120' });
+  }
   if (matched.auth && !user) {
     return json({ error: errorMessages.auth }, 401);
   }

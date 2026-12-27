@@ -34,7 +34,7 @@ import { maybeRunWeeklyLogCleanup } from './logs.js';
 import { maybeEvaluateAlertRules } from './alertRules.js';
 import { noteHttpRequest, flushHourlySummary, reportExternalHealthCheck } from './metrics.js';
 import {
-  resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert,
+  resetLinkFor, resetOrigin, sendResetEmail, checkResetRate, applyPasswordReset, notifySecurityAlert, emailConfigured,
 } from './reset.js';
 import { FORGOT_MESSAGE, RESET_HONEYPOT_FIELD } from '../shared/reset-policy.js';
 
@@ -598,11 +598,16 @@ app.post('/api/auth/forgot', authLimiter, async (req, res) => {
     }
     const user = db.prepare('SELECT id, email, name, disabled FROM users WHERE email = ?').get(email);
     if (user && !user.disabled) {
-      const origin = resetOrigin(process.env, `${req.protocol}://${req.get('host')}`);
-      const link = resetLinkFor(user.id, ip, process.env, `${req.protocol}://${req.get('host')}`);
-      await sendResetEmail({ to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin, env: process.env });
-      audit(null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
-      notifySecurityAlert('reset_requested', 'A password reset was requested for an account.');
+      if (emailConfigured(process.env)) {
+        const origin = resetOrigin(process.env, `${req.protocol}://${req.get('host')}`);
+        const link = resetLinkFor(user.id, ip, process.env, `${req.protocol}://${req.get('host')}`);
+        await sendResetEmail({ to: user.email, url: link.url, expiresMinutes: link.expiresMinutes, origin, env: process.env });
+        audit(null, { id: user.id, name: user.name }, 'auth.password_reset_requested', 'user', user.id, 'Password reset requested', ip);
+        notifySecurityAlert('reset_requested', 'A password reset was requested for an account.');
+      } else {
+        // Do not replace an existing reset link or log a request that cannot be delivered.
+        console.warn('[flowteams] password reset skipped: RESEND_API_KEY is not set');
+      }
     }
   }
   await wait();

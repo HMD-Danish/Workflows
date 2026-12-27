@@ -14,6 +14,7 @@ const STORED = [
   ['Workspace data', 'Teams and channels you own or joined, public webhook workflow links, alerts and run history.'],
   ['Feedback', 'Rating, email address and optional comment that you send from the feedback form.'],
   ['Security notices', 'In-app notices about new devices, password changes, passkeys and two-factor changes.'],
+  ['Updates subscription', 'If you subscribe to FlowTeams updates, we store your email address, the subscription status, the time you subscribed, the time you confirmed and a hashed unsubscribe token. Your email is used only for FlowTeams updates. Each email has an unsubscribe link, and unconfirmed addresses are deleted after 3 days.'],
   ['Audit log', 'Admin actions, sign-ins and security-relevant changes. The admin audit log cannot be deleted or edited.'],
 ];
 

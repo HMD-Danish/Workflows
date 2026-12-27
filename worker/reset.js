@@ -36,7 +36,10 @@ export async function resetLinkFor(env, userId, ip, requestOrigin) {
 
 export async function sendResetEmail(env, { to, url, expiresMinutes, origin }) {
   const key = String(env?.RESEND_API_KEY || '').trim();
-  if (!key) return { sent: false, reason: 'not_configured' };
+  if (!key) {
+    console.warn('[flowteams] reset email skipped: RESEND_API_KEY is not set');
+    return { sent: false, reason: 'not_configured' };
+  }
   const from = String(env?.EMAIL_FROM || RESET_SENDER).trim();
   const logoUrl = `${String(origin || '').replace(/\/+$/, '')}/logo-mark.svg`;
   const mail = passwordResetEmail({ resetUrl: url, logoUrl, expiresMinutes });
@@ -48,12 +51,20 @@ export async function sendResetEmail(env, { to, url, expiresMinutes, origin }) {
     });
     if (!response.ok) {
       console.warn(`[flowteams] reset email failed with HTTP ${response.status}`);
-      return { sent: false, reason: 'send_failed' };
+      let providerError = '';
+      try {
+        const data = await response.json();
+        providerError = [data?.name, data?.message].filter(Boolean).join(': ')
+          .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '<email>')
+          .replace(/https?:\/\/\S+/g, '<url>')
+          .slice(0, 200);
+      } catch { /* not JSON */ }
+      return { sent: false, reason: 'send_failed', providerStatus: response.status, providerError };
     }
-    return { sent: true };
+    return { sent: true, providerStatus: response.status };
   } catch {
     console.warn('[flowteams] reset email failed: network error');
-    return { sent: false, reason: 'send_failed' };
+    return { sent: false, reason: 'send_failed', providerStatus: 0, providerError: 'network error' };
   }
 }
 

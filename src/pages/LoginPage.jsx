@@ -38,12 +38,12 @@ function PasskeyMark() {
   );
 }
 
-export default function LoginPage({ joinToken = '', joinInfo = null }) {
+export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry = false }) {
   const { status, signIn, signUp, refreshBoot } = useApp();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const next = safeNext(searchParams.get('next'));
+  const next = adminEntry ? '/app/settings/admin/system/maintenance' : safeNext(searchParams.get('next'));
   const oauthLinkTicket = searchParams.get('oauthLink') || '';
   const oauthLinkProvider = searchParams.get('provider') || '';
   const oauthErrorParam = searchParams.get('oauthError') || '';

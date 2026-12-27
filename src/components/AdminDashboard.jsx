@@ -14,6 +14,7 @@ export const SYSTEM_TABS = [
   ['security', 'Security', 'Shield'],
   ['limits', 'Limits', 'Gauge'],
   ['alerts', 'Alerts', 'AlertTriangle'],
+  ['maintenance', 'Maintenance', 'Wrench'],
 ];
 
 function bytes(value) {

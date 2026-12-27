@@ -41,7 +41,10 @@ export function providerConfig(env, provider) {
   if (provider === 'google') {
     const clientId = String(env?.GOOGLE_CLIENT_ID || '').trim();
     const clientSecret = String(env?.GOOGLE_CLIENT_SECRET || '').trim();
-    return clientId && clientSecret ? { clientId, clientSecret } : null;
+    // Google stays hidden until GOOGLE_OAUTH_ENABLED is true and the client values look real.
+    const enabled = /^(1|true|yes)$/i.test(String(env?.GOOGLE_OAUTH_ENABLED || '').trim());
+    const validId = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(clientId);
+    return enabled && validId && clientSecret ? { clientId, clientSecret } : null;
   }
   if (provider === 'github') {
     const clientId = String(env?.GITHUB_CLIENT_ID || '').trim();
@@ -84,6 +87,7 @@ export async function startOAuth({ request, env, url, user = null }) {
   const nonce = newToken(24);
   const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
   const now = Date.now();
+  await run(env, 'DELETE FROM oauth_states WHERE expires_at < ?', now).catch(() => {});
   await run(env, `
     INSERT INTO oauth_states (state_hash, provider, verifier, nonce, mode, user_id, next, payload, expires_at, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)

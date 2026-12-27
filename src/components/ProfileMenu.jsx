@@ -10,7 +10,7 @@ import { LINKEDIN_PROFILE_URL } from '../lib/site.js';
  * Apple-style menu. It hides while any sheet or modal is open and returns focus
  * to the button when a sheet opened from the menu closes.
  */
-export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, signingOut = false }) {
+export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, signingOut = false, onWhatsNew, hasUnseenNews = false }) {
   const navigate = useNavigate();
   const buttonRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -86,6 +86,10 @@ export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, sign
                 <span>{user?.email}</span>
               </div>
             </div>
+            <MenuItem icon="Megaphone" className={hasUnseenNews ? 'has-news' : ''} onClick={() => select(() => onWhatsNew?.())}>
+              What&apos;s new
+              {hasUnseenNews && <span className="profile-news-dot" aria-label="New release" role="status" />}
+            </MenuItem>
             <MenuItem icon="Settings" onClick={() => select(() => navigate('/app/settings'))}>Settings</MenuItem>
             <MenuItem icon="ShieldCheck" onClick={() => select(() => navigate('/app/settings/security'))}>Security</MenuItem>
             <MenuItem icon="Lock" onClick={() => select(() => navigate('/app/settings/privacy'))}>Privacy and data</MenuItem>

@@ -338,9 +338,9 @@ export function PopMenu({ open, anchorEl, onClose, children, align = 'end', widt
   );
 }
 
-export function MenuItem({ icon, children, onClick, danger = false, disabled = false, hint = '' }) {
+export function MenuItem({ icon, children, onClick, danger = false, disabled = false, hint = '', className = '' }) {
   return (
-    <button type="button" role="menuitem" className={cx('menu-item', danger && 'is-danger')} disabled={disabled} onClick={onClick}>
+    <button type="button" role="menuitem" className={cx('menu-item', danger && 'is-danger', className)} disabled={disabled} onClick={onClick}>
       {icon && <Icon name={icon} size="sm" />}
       <span className="menu-item-label">{children}</span>
       {hint && <span className="menu-hint">{hint}</span>}

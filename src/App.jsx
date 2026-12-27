@@ -4,6 +4,7 @@ import { useApp } from './lib/auth.jsx';
 import { Button, Logo, LogoMark, Spinner } from './components/ui.jsx';
 import PcOnlyNotice from './components/PcOnlyNotice.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import MaintenanceScreen from './components/MaintenanceScreen.jsx';
 import ResetPasswordPage from './pages/ResetPasswordPage.jsx';
 import JoinPage from './pages/JoinPage.jsx';
 import Workspace from './pages/Workspace.jsx';
@@ -40,10 +41,11 @@ function BootError({ message, onRetry }) {
 }
 
 function RequireAuth({ children }) {
-  const { status, bootError, refreshBoot } = useApp();
+  const { status, bootError, refreshBoot, maintenanceState } = useApp();
   const location = useLocation();
   if (status === 'loading') return <AppSplash />;
   if (status === 'error') return <BootError message={bootError} onRetry={() => refreshBoot()} />;
+  if (status === 'maintenance') return <MaintenanceScreen state={maintenanceState} onAvailable={() => refreshBoot()} />;
   if (status === 'guest') {
     const next = encodeURIComponent(`${location.pathname}${location.search}`);
     return <Navigate to={`/login?next=${next}`} replace />;
@@ -51,10 +53,23 @@ function RequireAuth({ children }) {
   return children;
 }
 
-function RootRedirect() {
-  const { status, bootError, refreshBoot } = useApp();
+// /admin bypasses the static maintenance screen. Guests get the sign-in form,
+// admins go straight to Admin > System > Maintenance, normal users see maintenance.
+function AdminEntry() {
+  const { status, bootError, refreshBoot, maintenanceState, user } = useApp();
   if (status === 'loading') return <AppSplash />;
   if (status === 'error') return <BootError message={bootError} onRetry={() => refreshBoot()} />;
+  if (status === 'maintenance') return <MaintenanceScreen state={maintenanceState} onAvailable={() => refreshBoot()} showAdminLink={false} />;
+  if (status === 'guest') return <LoginPage adminEntry />;
+  if (user?.role === 'admin') return <Navigate to="/app/settings/admin/system/maintenance" replace />;
+  return <Navigate to="/app/alerts" replace />;
+}
+
+function RootRedirect() {
+  const { status, bootError, refreshBoot, maintenanceState } = useApp();
+  if (status === 'loading') return <AppSplash />;
+  if (status === 'error') return <BootError message={bootError} onRetry={() => refreshBoot()} />;
+  if (status === 'maintenance') return <MaintenanceScreen state={maintenanceState} onAvailable={() => refreshBoot()} />;
   if (status === 'guest') return <Navigate to="/login" replace />;
   return <Navigate to="/app/alerts" replace />;
 }
@@ -65,6 +80,7 @@ export default function App() {
       <div className="desktop-only-app">
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/admin/*" element={<AdminEntry />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/join/:token" element={<JoinPage />} />
           <Route path="/app/*" element={<RequireAuth><Workspace /></RequireAuth>} />

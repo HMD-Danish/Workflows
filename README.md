@@ -4,13 +4,20 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.1.0` (25 December 2026)
+- **Release:** `v1.2.0` (Maintenance mode, Subscribe for updates, Release notes) is published and live in production. `v1.1.0` is the previous release.
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current build:** preview bundle from the `v1.1.0` branch; production is updated after the pull request is reviewed.
+- **Current build:** the clean `v1.2.0` build on both production and preview. Pull request #4 is open for review.
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
+
+## Release v1.2.0 highlights (25 December 2026, published)
+
+- **Maintenance mode:** Admin > System > Maintenance has a master switch with a live preview, title, message, optional estimated end with a friendly countdown, status line, optional schedule and webhook choice. Non-admins get a static, cached glass maintenance page with logo, gentle animation and Subscribe for updates. Admins keep access through `/admin` or an admin session and see a banner with Turn off. Turning it on or off needs re-authentication, writes an audit entry and posts to system-health. Health checks stay OK; non-admin API calls get 503 JSON. Pause webhooks returns 503 with Retry-After. `MAINTENANCE_KILL_SWITCH=1` keeps maintenance off even if the database is slow.
+- **Subscribe for updates:** double opt-in email from the maintenance screen with a confirmation link, one-click unsubscribe page and unsubscribe link in every email. Admin > Subscribers has counts, confirmed vs pending, search, Export CSV, resend confirmations, queued email send and Delete with preview. Per-IP and per-email limits, honeypot, identical responses for known and unknown emails, configurable maximum subscribers, daily email cap (current Resend free limit: 100/day, batches of 10) and unconfirmed addresses deleted after 3 days. Subscriptions are saved when email is not configured or the cap is reached, with a clear explanation.
+- **Release notes:** Admin > Releases with Draft, Approved and Published states, grouped New/Improved/Fixed/Security items, live preview, reorder and edit, optional Needs maintenance, Approve and publish with re-authentication and typed version confirmation, corrections for published releases, unpublish, audit entries, optional subscriber email and system-health post. Users get What's new in the profile menu with an unseen dot, a glass sheet with Got it, and a single first-sign-in popup per release. Seen state lives in the browser so no database writes happen on page loads.
+- **Process rule:** see [docs/RELEASES.md](docs/RELEASES.md). Every future change starts as a release draft and waits for user approval before publishing, deploying user-visible changes, or changing maintenance mode.
 
 ## Release v1.1.0 highlights (25 December 2026)
 
@@ -132,7 +139,7 @@ On Freebuff Sites, D1 (`DB`), static assets (`ASSETS`) and realtime (`REALTIME`)
 
 All environment variable names used by the app and tests (values are never stored in the repository):
 
-`PORT`, `HOST`, `NODE_ENV`, `DATA_DIR`, `PUBLIC_URL`, `APP_ORIGIN`, `APP_SECRET`, `APP_VERSION`, `TRUST_PROXY`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `ADMIN_RATE_LIMIT`, `ADMIN_DANGER_RATE_LIMIT`, `RESEND_API_KEY`, `FEEDBACK_WEBHOOK_URL`, `FEEDBACK_RETRY_MS`, `HEALTH_CHECK_URL`, `HEALTH_REPORT_TOKEN`, `ALERT_WEBHOOK_URLS`, `WRITE_DAILY_LIMIT`, `WRITE_BUDGET_FLUSH_MS`, `CLEANUP_WRITE_BUDGET`, `LOG_CLEANUP_WRITE_BUDGET`, `DB_STORAGE_LIMIT_BYTES`, `DEPLOYED_AT`, `RENDER_EXTERNAL_URL`, `ADMIN_PROMOTE_TOKEN`. See `.env.example` for placeholders.
+`PORT`, `HOST`, `NODE_ENV`, `DATA_DIR`, `PUBLIC_URL`, `APP_ORIGIN`, `APP_SECRET`, `APP_VERSION`, `TRUST_PROXY`, `WEBHOOK_RATE_LIMIT`, `API_RATE_LIMIT`, `ALERT_RETENTION_DAYS`, `ADMIN_RATE_LIMIT`, `ADMIN_DANGER_RATE_LIMIT`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_DAILY_CAP`, `MAX_SUBSCRIBERS`, `MAINTENANCE_KILL_SWITCH`, `FEEDBACK_WEBHOOK_URL`, `FEEDBACK_RETRY_MS`, `HEALTH_CHECK_URL`, `HEALTH_REPORT_TOKEN`, `ALERT_WEBHOOK_URLS`, `WRITE_DAILY_LIMIT`, `WRITE_BUDGET_FLUSH_MS`, `CLEANUP_WRITE_BUDGET`, `LOG_CLEANUP_WRITE_BUDGET`, `DB_STORAGE_LIMIT_BYTES`, `DEPLOYED_AT`, `RENDER_EXTERNAL_URL`, `ADMIN_PROMOTE_TOKEN`. See `.env.example` for placeholders.
 
 ## Project structure
 
