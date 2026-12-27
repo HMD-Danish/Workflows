@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
 import { useToast } from '../lib/context.jsx';
@@ -17,6 +17,7 @@ import {
 
 export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
   const [tab, setTab] = useState('home');
   const [query, setQuery] = useState('');
@@ -65,6 +66,15 @@ export default function WorkflowsPage({ teams, refreshBoot, onCreateTeam }) {
   }), [loadWorkflows]);
 
   const canSetup = teams.some((team) => team.role === 'Owner');
+
+  // Quick action from Home: /app/workflows?new=1 opens the New workflow sheet once.
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    if (canSetup) openSetup(null, { mode: 'create', initial: {} });
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, canSetup]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

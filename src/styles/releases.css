@@ -98,6 +98,40 @@
   background: var(--amber-bg); color: var(--amber-text); font-size: 0.82rem; line-height: 1.45;
 }
 .maintenance-warning svg { flex: 0 0 auto; margin-top: 2px; }
+.release-item-row.has-lint {
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+}
+
+.release-lint-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.release-lint-warning > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.release-lint-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.maintenance-confirm-note { margin: 10px 0 0; }
+.maintenance-confirm-note + .form-error, .maintenance-confirm-note + .maintenance-warning { margin-top: 10px; }
 .maintenance-webhooks { border: 0; padding: 0; margin: 4px 0 0; display: grid; gap: 8px; }
 .maintenance-webhooks legend { font-size: 0.8rem; font-weight: 620; color: var(--text-2); margin-bottom: 4px; }
 .maintenance-radio {

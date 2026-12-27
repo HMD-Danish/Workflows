@@ -275,3 +275,74 @@ Release commit on branch `freebuff/fa7aa35e94c45384fd3f277c` (PR #4, not merged)
 - Helper route removed from source; clean Worker rebuilt (505.2 kb, no `_zz-test` string) and deployed to production and preview. `POST /api/_zz-test/helper` returns 404 on both. `ADMIN_PROMOTE_TOKEN` (production) and `ZZ_TEST_PROMOTE_TOKEN` (preview) were each replaced with a new random value and are unused.
 - Final read-only checks: production `/api/health` 200, `/` serves the app 200, `/api/maintenance/status` 200 `no-store` with `enabled:false`, `/maintenance.html` cached 200, signed-out `/api/admin/releases` and `/api/releases` 401; preview read-only suite **7/7 passed**.
 - Not verified: inbox arrival of the three Resend emails; email delivery to addresses other than the Resend account owner; Danish's own admin login (no production credentials were used or changed). `/api/health` still reports `"version":"1.0.0"` because `APP_VERSION` is not set in production; the release record and notes are v1.2.0.
+
+## v1.2.1 draft — Maintenance mode needs no code (26–27 December 2026)
+
+Status: **draft**. Preview only. **Production was not deployed** (awaiting approval).
+
+### What changed
+
+- `worker/maintenance.js`: removed `verifyAdminReauth` from maintenance state changes. The endpoint no longer reads `password` or `totp`.
+- `src/components/AdminMaintenance.jsx`: the re-authentication dialog is replaced by a simple glass confirmation sheet for Turning on and for saving the schedule. Turning off is one click. The screen text no longer mentions a password or authenticator code.
+- `src/pages/Workspace.jsx`: the banner Turn off button calls the endpoint directly with one click and no dialog.
+- Other sensitive actions keep `verifyAdminReauth` (release publish/unpublish/delete, subscriber delete, role changes, e-mail/password changes, sign-in methods, webhook URL regeneration, account deletion). The admin route still requires an admin session and admin 2FA, keeps CSRF protection and rate limits.
+
+### Local Worker harness
+
+- `node tests/maintenance-releases-local.mjs`: **85/85 passed**.
+- New checks: signed-out toggle refused (401), non-admin toggle 403, admin without 2FA still blocked by the existing admin 2FA rule (`two_factor_setup_required`), 2FA admin toggles ON and OFF with no password or code, schedule saves with no code, release publish without password/code 403, subscriber delete without password/code 403, webhook pause/keep saves with no code. Schedule window, kill switch, audit entries and system-health posts still pass.
+
+### Live preview Worker (`https://workflows-sl8yp6-preview.freebuff.site`)
+
+- `node tests/maintenance-releases-live.mjs <preview>` with the temporary preview-only admin helper: **67/68 passed**. The one failure was `admin release list includes the v1.2.0 draft`: v1.2.0 was already published on preview in the earlier release task, so no draft exists there. It is not related to this change.
+- Passing maintenance checks include: signed-out admin API 401, non-admin 403, maintenance ON with no code or password, public status ON at once, schedule saved with no code and schedule ON/OFF by clock, webhook keep/pause, maintenance OFF with no code or password, audit entries (`enabled`, `disabled`, `schedule_updated`, `updated`) and system-health posts, release publish/unpublish still with re-authentication.
+- Extra live API checks with temporary preview accounts (**21/21 passed**): admin without 2FA gets 403 `two_factor_setup_required` (existing admin 2FA rule), normal user toggle 403, signed-out toggle 401 (existing response), CSRF guard 403 without same-origin header, 2FA admin ON/OFF with no code, webhook pause/keep with no code, release publish without password/code 403, subscriber delete without password/code 403, system-health posts.
+- Read-only public checks after the clean preview deploy: **7/7 passed**. Helper route removed: `GET` and `POST /api/_zz-test/helper` return **404**. `ZZ_TEST_PROMOTE_TOKEN` was rotated to a new random unused value.
+
+### Browser check (preview, 1440 x 1000, light and dark)
+
+- Admin > System > Maintenance shows the new text (no password/authenticator wording), the toggle, Turn on maintenance and the admin note.
+- Pause webhooks: saved with no code prompt (inline warning shown). Turn on opens the glass sheet over the blurred page: title "Turn on maintenance mode?", subtitle "Users will see the maintenance page.", the pause warning line, Cancel and Turn on. No input fields in the sheet. Screenshot: `.tmp/maint-sheet-pause-light.png`.
+- Dark mode sheet: same sheet, no pause warning with Keep receiving. Screenshot: `.tmp/maint-sheet-dark.png`.
+- Turn on: ON pill, toggle, Turn off maintenance, banner with Turn off (soft spring). Screenshot: `.tmp/maint-on-banner-light.png`.
+- Banner Turn off: one click, no dialog; maintenance turned off. Admin page Turn off maintenance: one click, no dialog; maintenance turned off.
+- Schedule: "Save maintenance schedule?" sheet with no input fields; saving and clearing the schedule worked with no code. Screenshot: `.tmp/maint-schedule-light.png`.
+- Reduced-motion CSS and Apple system font were not changed; the existing veil/spring/ripple styles apply to the new sheet (it uses the shared glass Modal and Button).
+
+### Cleanup and final state
+
+- Test data deleted: 3 ZZ-TEST users (2FA admin, no-2FA admin, normal user), the ZZ-TEST team/channel/workflow and its alerts, the test release, test sessions, tokens and audits for those users. `users-before` 3 -> all removed (`remaining: 0` each). Maintenance is OFF. Audit rows from the temporary helper promotion and maintenance toggles were deleted with the helper delete.
+- Helper route removed, clean build deployed to preview (`maint-clean-preview-20261226-a2`), preview token rotated. Production build and data were not changed by this task.
+
+## v1.3.0 release results (27 December 2026)
+
+Status: **published and live**. Clean build deployed to preview and production; temporary test helper removed.
+
+### Local checks
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| `node tests/home-dashboard-local.mjs` | **PASS 36/36** | Per-user isolation, real counts, cache headers, no session write, admin summary only for admins, 403 on admin routes for normal users, health/maintenance chip, test-alert own-workflow rule, release lint terms and clean v1.3.0 lines, draft hidden, flagged publish 400 then confirmed 200, audit entries. |
+| `node tests/maintenance-releases-local.mjs` | **PASS 85/85** | Maintenance and releases checks after the changes. |
+| `npm run build:sites` | **PASS** | Client and Worker bundle built; clean Worker has no `_zz-test` route; final public bundle `assets/index-Cgk6QczO.js`. |
+
+### Preview checks (1440 x 1000, light and dark, temporary ZZ-TEST data only)
+
+- Sign-in landing: normal user lands on `/app/home` (also empty, member, second-user and admin accounts). Welcome name and date are correct; admin sees the admin summary row, normal users do not; member gets 403 from `/api/admin/overview` and redirect from `/app/settings/admin` to `/app/settings`.
+- Real data and isolation: owner counts matched live data (4 alerts, 3 workflows with 2 active / 1 off / 1 failed in 24 h, 3 channels, 1 team, busiest `alerts-main`, webhook rate 80%, 5 latest alerts only from own team). Second user saw only their own 1 alert/workflow and no owner content. Empty account saw friendly empty states and "Not available" for webhook metrics. After fixing a browser-cache leak found during this test, switching second -> empty showed a clean empty Home with no second-user data.
+- Home API: `GET /api/home/dashboard` status 200, `Cache-Control: private, max-age=30`, `Vary: Cookie`, per-user query key; no polling while hidden (code path checks visibility); read-only.
+- Quick actions: New workflow opened the setup sheet (also via `/app/workflows?new=1`); Esc closed it; Back returned Home. New channel opened the create-channel sheet; Esc closed it. Send test alert sent an alert (dashboard 24 h count 4 -> 5 via no-store check). Open latest alert opened the channel; Back returned Home.
+- Back button present on every non-Home screen visited: Settings, Privacy and data (direct load), Security (direct load), Workflows, channel, Admin Overview, Users, Releases (also direct load), System > Maintenance. Each returned to Home after a direct load or to the previous screen; Alt+Left also returned Home; Home hides Back. Settings with an edited field prompted "Discard changes?"; Keep editing stayed, Discard changes returned Home. Esc closed sheets before navigating.
+- Reduced motion (`prefers-reduced-motion: reduce`): card animation none, sparkline animation none, status dot animation none, blob animation none, transform none; metrics showed final values.
+- What's new: v1.3.0 popup showed exactly the 4 required lines with the unseen dot; Got it cleared the dot. Top-bar button and Home "See all" opened the sheet with v1.3.0 and v1.2.0. Draft 9.9.9 never appeared in popup, sheet or API. After v1.3.0 publish, Home What's new card showed Version 1.3.0 and the sheet had all 4 exact lines.
+- Release lint UI: editing draft 9.9.9 showed the warning for "admins"; clicking Approve and publish was blocked with "Line 1 mentions "admins" ... tick "This line is user-facing" before publishing." Ticking the per-line confirmation let the publish dialog open. Backend returned 400 for flagged publish without `confirmUserFacing` and 200 with confirmation.
+- Screenshots inspected: Home owner light and dark, Home empty light, Admin Home light, What's new sheet v1.3.0, Settings light/dark, channel light/dark, Admin Overview light/dark, Admin Releases light, release editor lint warning. After screenshots of Settings, channel and Admin show the existing app look with only the new top-bar Back and What's new buttons. Limitation: the "before" captures collected earlier were covered by the v1.2 What's new popup and are not usable as a clean before/after pixel diff; no clean pixel diff was produced.
+- Bug fixed during preview testing: the browser cache could serve the previous account's dashboard to a second account on the same browser. Fixed with `Vary: Cookie` plus a per-user query key; retested second -> empty cleanly.
+
+### Production checks (https://workflows.freebuff.site)
+
+- Temporary helper build used only to promote one ZZ-TEST admin named "Freebuff builder" and publish v1.3.0 with the exact 4 lines (no subscriber email, no system-health post). Release listed as published, visible, 4 items; normal user session saw v1.3.0 and v1.2.0, all 4 lines exact, Home dashboard 200 and `/api/admin/overview` 403.
+- Browser smoke on production (normal ZZ-TEST user): sign-in landed Home, welcome name correct, 6 cards, no admin row, friendly empty states, "Not available" webhook metric, "All systems working", Back hidden on Home. What's new popup showed v1.3.0 exact lines with unseen dot; Got it cleared the dot. What's new sheet via top-bar button showed all 4 lines; Esc closed it. Back on Settings (direct load) returned Home. Dashboard headers: `private, max-age=30`, `Vary: Cookie`.
+- Production cleanup: `/api/admin/data/test-data` before showed 3 Users and 0 Teams/Workflows/Alerts; wipe removed the two non-admin test users (the endpoint returned 500 from the cleanup audit step, so the remaining admin was removed with the temporary helper); helper delete returned `remaining: 0` for every test account and both deleted test logins returned 401. Preview cleanup similarly left 0 ZZ-TEST users/teams/workflows/alerts and removed the draft 9.9.9 and preview v1.3.0 test releases.
+- Final clean production deploy (`v130-clean-prod-20261227-a1`, helper route absent): `/api/health` 200, `/` 200, `/login` 200, `GET` and `POST /api/_zz-test/helper` 404, `/api/home/dashboard` and `/api/releases` without a session 401; clean preview `GET`/`POST` helper also 404 after preview token rotation.
+- Note: authenticated production smoke ran on the helper build before cleanup; the final clean production build differs only by the removed helper route and was verified with the signed-out checks above (an account cannot be left behind on production to re-test signed-in after helper removal).

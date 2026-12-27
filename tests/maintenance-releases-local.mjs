@@ -61,13 +61,20 @@ async function maintenanceTests() {
   const view = await admin.get('/api/admin/maintenance');
   check('admin maintenance defaults', view.status === 200 && view.json?.settings?.message === DEFAULT_MAINTENANCE_MESSAGE, `HTTP ${view.status} message=${view.json?.settings?.message?.slice(0, 40)}`);
 
-  const badPassword = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: 'wrong-password', totp: totpCode(adminTotp) });
-  check('maintenance toggle rejects wrong password', badPassword.status === 403, `HTTP ${badPassword.status}`);
-  const badTotp = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: PASSWORD, totp: '000000' });
-  check('maintenance toggle rejects wrong TOTP', badTotp.status === 400, `HTTP ${badTotp.status}`);
+  const signedOutToggle = await anon.post('/api/admin/maintenance/toggle', { enabled: true });
+  check('signed-out maintenance toggle is refused', signedOutToggle.status === 401 || signedOutToggle.status === 403, `HTTP ${signedOutToggle.status}`);
 
-  const on = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: PASSWORD, totp: totpCode(adminTotp) });
-  check('admin turns maintenance ON', on.status === 200 && on.json?.active === true, `HTTP ${on.status} active=${on.json?.active}`);
+  // An admin without 2FA stays blocked by the existing admin 2FA rule (unchanged).
+  const no2fa = createClient(env, 'https://preview.local');
+  const no2faEmail = `zz-test-admin-no2fa-${RUN_ID}@example.com`;
+  await no2fa.post('/api/auth/signup', { name: 'ZZ-TEST Admin No2FA', email: no2faEmail, password: PASSWORD });
+  sqlite.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run(no2faEmail);
+  await no2fa.post('/api/auth/login', { email: no2faEmail, password: PASSWORD });
+  const no2faToggle = await no2fa.post('/api/admin/maintenance/toggle', { enabled: true });
+  check('admin without 2FA is still blocked by the existing admin 2FA rule', no2faToggle.status === 403 && no2faToggle.json?.code === 'two_factor_setup_required', `HTTP ${no2faToggle.status} code=${no2faToggle.json?.code}`);
+
+  const on = await admin.post('/api/admin/maintenance/toggle', { enabled: true });
+  check('admin with 2FA turns maintenance ON with no code or password', on.status === 200 && on.json?.active === true, `HTTP ${on.status} active=${on.json?.active}`);
   const auditOn = sqlite.prepare("SELECT COUNT(*) AS n FROM audits WHERE action = 'admin.maintenance.enabled'").get().n;
   check('maintenance ON creates audit entry', auditOn >= 1, `audit rows=${auditOn}`);
   const healthAlert = sqlite.prepare("SELECT COUNT(*) AS n FROM alerts WHERE incident_number LIKE 'MAINT-ON-%'").get().n;
@@ -106,8 +113,8 @@ async function maintenanceTests() {
 
   // Schedule auto on/off
   const now = Date.now();
-  const sched = await admin.patch('/api/admin/maintenance', { scheduleStart: now - 1000, scheduleEnd: now + 700, password: PASSWORD, totp: totpCode(adminTotp) });
-  check('admin saves schedule with re-authentication', sched.status === 200, `HTTP ${sched.status}`);
+  const sched = await admin.patch('/api/admin/maintenance', { scheduleStart: now - 1000, scheduleEnd: now + 700 });
+  check('admin saves schedule with no code or password', sched.status === 200, `HTTP ${sched.status}`);
   const schedOn = await anon.get('/api/maintenance/status');
   check('schedule turns maintenance ON during the window', schedOn.json?.enabled === true, `enabled=${schedOn.json?.enabled}`);
   await new Promise((resolve) => setTimeout(resolve, 950));
@@ -117,7 +124,7 @@ async function maintenanceTests() {
   check('schedule change creates audit entry', schedAudit >= 1, `audit rows=${schedAudit}`);
 
   // Restore manual ON for the next group of tests, then test kill switch.
-  await admin.patch('/api/admin/maintenance', { scheduleStart: null, scheduleEnd: null, enabled: true, password: PASSWORD, totp: totpCode(adminTotp) });
+  await admin.patch('/api/admin/maintenance', { scheduleStart: null, scheduleEnd: null, enabled: true });
   const savedKill = env.MAINTENANCE_KILL_SWITCH;
   env.MAINTENANCE_KILL_SWITCH = '1';
   const killStatus = await anon.get('/api/maintenance/status');
@@ -232,7 +239,7 @@ async function subscribeTests() {
 
   // Maintenance end notification
   mail.state.sent.length = 0;
-  const off = await admin.post('/api/admin/maintenance/toggle', { enabled: false, password: PASSWORD, totp: totpCode(adminTotp) });
+  const off = await admin.post('/api/admin/maintenance/toggle', { enabled: false });
   const backMail = mail.state.sent.find((item) => item.subject === 'FlowTeams is back');
   check('turning maintenance OFF emails confirmed subscribers', off.status === 200 && Boolean(backMail) && off.json?.notified?.sent >= 1, `HTTP ${off.status} sent=${off.json?.notified?.sent} subject=${backMail?.subject}`);
   check('maintenance-ended email has an unsubscribe link', /unsubscribe\?token=/.test(String(backMail?.html || '')), `link=${/unsubscribe\?token=/.test(String(backMail?.html || ''))}`);
@@ -293,6 +300,10 @@ async function releaseTests() {
   const publicApproved = await normal.get('/api/releases');
   check('approved but unpublished release stays invisible', !(publicApproved.json?.releases || []).some((item) => item.id === releaseId), `found=${(publicApproved.json?.releases || []).some((item) => item.id === releaseId)}`);
 
+  const noReauthPublish = await admin.post(`/api/admin/releases/${releaseId}/publish`, { confirmVersion: version });
+  check('release publish still needs password and authenticator code', noReauthPublish.status === 403, `HTTP ${noReauthPublish.status}`);
+  const noReauthDeleteSub = await admin.post('/api/admin/subscribers/delete', { ids: ['sub_missing'], confirm: true, confirmText: 'DELETE' });
+  check('subscriber delete still needs password and authenticator code', noReauthDeleteSub.status === 403, `HTTP ${noReauthDeleteSub.status}`);
   const wrongPassword = await admin.post(`/api/admin/releases/${releaseId}/publish`, { password: 'wrong-password', totp: totpCode(adminTotp), confirmVersion: version });
   check('publish rejects wrong password', wrongPassword.status === 403, `HTTP ${wrongPassword.status}`);
   const wrongVersion = await admin.post(`/api/admin/releases/${releaseId}/publish`, { password: PASSWORD, totp: totpCode(adminTotp), confirmVersion: '0.0.0' });

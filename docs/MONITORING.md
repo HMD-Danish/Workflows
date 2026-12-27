@@ -70,13 +70,14 @@ Use a free external monitor (for example UptimeRobot, Better Stack or Healthchec
 
 ## Email delivery (password reset)
 
-Password reset uses **Resend** over HTTPS: free tier 3,000 transactional emails per month and 100 per day, up to 3 verified domains, daily reset at 00:00 UTC. FlowTeams needs these secrets/env values:
+FlowTeams sends transactional email through **Brevo first** and uses **Resend only as a fallback** when the Brevo send fails. FlowTeams needs these secrets/env values:
 
-- `RESEND_API_KEY` — API key from Resend (secret; never commit it).
-- `EMAIL_FROM` — verified sender, for example `FlowTeams <no-reply@your-domain>`.
+- `BREVO_API_KEY` — API key from Brevo (secret; never commit it).
+- `RESEND_API_KEY` — optional fallback API key from Resend (secret; never commit it).
+- `EMAIL_FROM` — verified sender, for example `FlowTeams <no-reply@your-domain>`. When it is empty, Brevo uses the Brevo account e-mail and Resend uses `FlowTeams <onboarding@resend.dev>`.
 - `APP_ORIGIN` — public HTTPS origin, for example `https://workflows.freebuff.site`, so reset links use your own domain and `Referrer-Policy: no-referrer` applies.
 
-The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. To email real users, verify a sending domain in Resend first (SPF and DKIM records; check spam, then the Resend Emails log for delivered, bounced or rate-limited messages). Resend's free tier allows 100 emails per day and 3,000 per month; FlowTeams adds no daily email limit of its own and logs `reset email failed with HTTP 429` if Resend rate-limits. When `RESEND_API_KEY` is missing, no email is attempted: the log shows `password reset skipped: RESEND_API_KEY is not set`, and no reset token is created or replaced. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
+In Brevo, the sender address must be verified (or its domain authenticated). The Brevo API response is logged as `email provider brevo failed with HTTP <status>`, with e-mail addresses and URLs removed. If Brevo fails, FlowTeams tries Resend once and logs `email provider resend failed with HTTP <status>` when that also fails. The Resend test sender (`onboarding@resend.dev`) only delivers to the Resend account owner's email. When neither key is set, no email is attempted: the log shows `password reset skipped: no email provider key is set`, and no reset token is created or replaced. When email is not configured, sign-in and the Admin fallback link still work: Admin > Users > Create reset link requires the admin's password and produces a one-time 30-minute link (audit-logged).
 
 ## Not yet implemented in this build
 

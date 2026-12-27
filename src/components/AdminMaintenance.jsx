@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api.js';
+import { useUnsavedChanges } from '../lib/unsaved.js';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText } from '../lib/utils.js';
-import { Button, LogoMark, Spinner } from './ui.jsx';
+import { Button, LogoMark, Modal, Spinner } from './ui.jsx';
 import { Icon } from './Icon.jsx';
-import ReauthDialog from './ReauthDialog.jsx';
 import { friendlyCountdown } from './MaintenanceScreen.jsx';
 import { DEFAULT_MAINTENANCE_MESSAGE, DEFAULT_MAINTENANCE_TITLE } from '../../shared/maintenance-policy.js';
 
@@ -59,6 +59,7 @@ export default function AdminMaintenance() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState(false);
   const [form, setForm] = useState({
     title: DEFAULT_MAINTENANCE_TITLE, message: DEFAULT_MAINTENANCE_MESSAGE, estimatedEnd: '',
     statusLine: '', webhookMode: 'keep', maxSubscribers: 500,
@@ -67,9 +68,12 @@ export default function AdminMaintenance() {
   const [dialog, setDialog] = useState(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty, 'admin-maintenance');
 
   const applyView = useCallback((data) => {
     setView(data);
+    setDirty(false);
     const settings = data?.settings || {};
     setForm({
       title: settings.title || DEFAULT_MAINTENANCE_TITLE,
@@ -98,7 +102,10 @@ export default function AdminMaintenance() {
 
   const active = Boolean(view?.active);
   const scheduledNow = Boolean(view?.scheduledNow);
-  const setField = (key, value) => setForm((previous) => ({ ...previous, [key]: value }));
+  const setField = (key, value) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
+    setDirty(true);
+  };
 
   const saveSettings = async () => {
     setSaving(true);
@@ -126,34 +133,35 @@ export default function AdminMaintenance() {
     setDialogBusy(false);
   };
 
-  const runToggle = async ({ password, totp }) => {
-    if (!dialog) return;
-    setDialogBusy(true); setDialogError('');
+  const runToggle = async (enabled, fromDialog = false) => {
+    if (fromDialog) { setDialogBusy(true); setDialogError(''); } else { setToggleBusy(true); setError(''); }
     try {
-      const data = await api('/admin/maintenance/toggle', {
-        method: 'POST', body: { enabled: dialog.kind === 'enable', password, totp },
-      });
-      setDialog(null);
+      const data = await api('/admin/maintenance/toggle', { method: 'POST', body: { enabled } });
+      if (fromDialog) setDialog(null);
       await load();
       const notified = data?.notified;
-      if (dialog.kind === 'disable' && notified) {
+      if (!enabled && notified) {
         toast(`Maintenance is off. Emailed ${notified.sent || 0} subscriber(s)${notified.remaining ? `; ${notified.remaining} still queued` : ''}.`, 'success');
       } else {
-        toast(dialog.kind === 'enable' ? 'Maintenance mode is ON. Users now see the maintenance page.' : 'Maintenance mode is OFF.', 'success');
+        toast(enabled ? 'Maintenance mode is ON. Users now see the maintenance page.' : 'Maintenance mode is OFF.', 'success');
       }
     } catch (failure) {
-      setDialogError(errorText(failure, 'Could not change maintenance mode.'));
-    } finally { setDialogBusy(false); }
+      const text = errorText(failure, 'Could not change maintenance mode.');
+      if (fromDialog) setDialogError(text);
+      else { setError(text); toast(text, 'error'); }
+    } finally {
+      if (fromDialog) setDialogBusy(false); else setToggleBusy(false);
+    }
   };
 
-  const saveSchedule = async ({ password, totp }) => {
+  const saveSchedule = async () => {
     setDialogBusy(true); setDialogError('');
     try {
       const start = localInputToMs(form.scheduleStart);
       const end = localInputToMs(form.scheduleEnd);
       await api('/admin/maintenance', {
         method: 'PATCH',
-        body: { scheduleStart: start, scheduleEnd: end, password, totp },
+        body: { scheduleStart: start, scheduleEnd: end },
       });
       setDialog(null);
       await load();
@@ -191,7 +199,7 @@ export default function AdminMaintenance() {
           <div className="maintenance-switch-row">
             <div>
               <strong>Maintenance mode</strong>
-              <span>When ON, signed-out and normal users see the maintenance page instead of FlowTeams. Turning it on or off asks for your password again.</span>
+              <span>When ON, signed-out and normal users see the maintenance page instead of FlowTeams. Turning it off is one click.</span>
             </div>
             <button
               type="button"
@@ -199,17 +207,22 @@ export default function AdminMaintenance() {
               aria-checked={active}
               aria-label="Maintenance mode"
               className={cx('admin-toggle maintenance-toggle', active && 'is-on')}
-              onClick={() => openDialog(active ? 'disable' : 'enable')}
-              disabled={saving}
+              onClick={() => (active ? runToggle(false) : openDialog('enable'))}
+              disabled={saving || toggleBusy}
             >
               <span className="admin-toggle-knob" aria-hidden="true" />
             </button>
           </div>
           <div className="maintenance-switch-actions">
-            <Button variant={active ? 'primary' : 'secondary'} icon={active ? 'Power' : 'Wrench'} onClick={() => openDialog(active ? 'disable' : 'enable')}>
+            <Button
+              variant={active ? 'primary' : 'secondary'}
+              icon={active ? 'Power' : 'Wrench'}
+              loading={toggleBusy}
+              onClick={() => (active ? runToggle(false) : openDialog('enable'))}
+            >
               {active ? 'Turn off maintenance' : 'Turn on maintenance'}
             </Button>
-            <span className="maintenance-admin-note"><Icon name="Lock" size={14} /> Password and authenticator code are required.</span>
+            <span className="maintenance-admin-note"><Icon name="Lock" size={14} /> Only signed-in admins can change this. Every change is logged.</span>
           </div>
         </div>
 
@@ -292,38 +305,51 @@ export default function AdminMaintenance() {
         Current subscribers: {view?.counts?.total ?? 0} ({view?.counts?.confirmed ?? 0} confirmed, {view?.counts?.pending ?? 0} pending).
       </p>
 
-      {dialog?.kind === 'schedule' ? (
-        <ReauthDialog
-          open
-          title="Save maintenance schedule"
-          description="Changing the schedule can turn maintenance on or off automatically."
-          confirmLabel="Save schedule"
-          busy={dialogBusy}
-          error={dialogError}
-          onCancel={() => !dialogBusy && setDialog(null)}
-          onConfirm={saveSchedule}
-        >
-          <div className="admin-delete-warning" role="note">
-            <Icon name="Clock" size="sm" />
-            <div>
-              <strong>{form.scheduleStart && form.scheduleEnd ? 'Schedule will be saved' : 'Schedule will be cleared'}</strong>
-              <span>{form.scheduleStart && form.scheduleEnd ? `${new Date(form.scheduleStart).toLocaleString()} to ${new Date(form.scheduleEnd).toLocaleString()}` : 'No automatic maintenance window will run.'}</span>
-            </div>
+      <Modal
+        open={dialog?.kind === 'enable'}
+        onClose={dialogBusy ? undefined : () => { setDialog(null); setDialogError(''); }}
+        title="Turn on maintenance mode?"
+        subtitle="Users will see the maintenance page."
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => { setDialog(null); setDialogError(''); }} disabled={dialogBusy}>Cancel</Button>
+            <Button variant="primary" icon="Wrench" loading={dialogBusy} onClick={() => runToggle(true, true)}>Turn on</Button>
+          </>
+        )}
+      >
+        <p className="confirm-text maintenance-confirm-note">Signed-out and normal users will see the maintenance page instead of FlowTeams. Admins keep full access.</p>
+        {form.webhookMode === 'pause' && (
+          <div className="maintenance-warning maintenance-confirm-note" role="alert">
+            <Icon name="AlertTriangle" size="sm" />
+            <span>Pause webhooks is selected. Alerts sent while webhooks are paused that do not retry will be missed.</span>
           </div>
-        </ReauthDialog>
-      ) : (
-        <ReauthDialog
-          open={Boolean(dialog)}
-          title={dialog?.kind === 'enable' ? 'Turn maintenance ON' : 'Turn maintenance OFF'}
-          description={dialog?.kind === 'enable' ? 'Users and visitors will see the maintenance page.' : 'Users can use FlowTeams again. Confirmed subscribers get a "FlowTeams is back" email.'}
-          confirmLabel={dialog?.kind === 'enable' ? 'Turn on maintenance' : 'Turn off maintenance'}
-          danger={dialog?.kind === 'enable'}
-          busy={dialogBusy}
-          error={dialogError}
-          onCancel={() => !dialogBusy && setDialog(null)}
-          onConfirm={runToggle}
-        />
-      )}
+        )}
+        {dialogError && <div className="form-error maintenance-confirm-note" role="alert"><Icon name="AlertTriangle" size="sm" /><span>{dialogError}</span></div>}
+      </Modal>
+
+      <Modal
+        open={dialog?.kind === 'schedule'}
+        onClose={dialogBusy ? undefined : () => { setDialog(null); setDialogError(''); }}
+        title="Save maintenance schedule?"
+        subtitle="The schedule can turn maintenance on and off automatically."
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => { setDialog(null); setDialogError(''); }} disabled={dialogBusy}>Cancel</Button>
+            <Button variant="primary" icon="Clock" loading={dialogBusy} onClick={saveSchedule}>Save schedule</Button>
+          </>
+        )}
+      >
+        <div className="admin-delete-warning" role="note">
+          <Icon name="Clock" size="sm" />
+          <div>
+            <strong>{form.scheduleStart && form.scheduleEnd ? 'Schedule will be saved' : 'Schedule will be cleared'}</strong>
+            <span>{form.scheduleStart && form.scheduleEnd ? `${new Date(form.scheduleStart).toLocaleString()} to ${new Date(form.scheduleEnd).toLocaleString()}` : 'No automatic maintenance window will run.'}</span>
+          </div>
+        </div>
+        {dialogError && <div className="form-error maintenance-confirm-note" role="alert"><Icon name="AlertTriangle" size="sm" /><span>{dialogError}</span></div>}
+      </Modal>
     </section>
   );
 }

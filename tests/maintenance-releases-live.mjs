@@ -132,10 +132,8 @@ async function main() {
   // Maintenance on/off
   const view = await admin.get('/api/admin/maintenance');
   check('admin maintenance defaults include the default message', view.status === 200 && view.json?.settings?.message?.includes('Danish, the builder'), `HTTP ${view.status}`);
-  const badPwd = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: 'wrong-password', totp: totpCode(adminTotp) });
-  check('maintenance toggle rejects wrong password', badPwd.status === 403, `HTTP ${badPwd.status}`);
-  const on = await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: PASSWORD, totp: totpCode(adminTotp) });
-  check('admin turns maintenance ON with re-authentication', on.status === 200 && on.json?.active === true, `HTTP ${on.status}`);
+  const noCodeOn = await admin.post('/api/admin/maintenance/toggle', { enabled: true });
+  check('admin turns maintenance ON with no code or password', noCodeOn.status === 200 && noCodeOn.json?.active === true, `HTTP ${noCodeOn.status}`);
   // No wait: the state is read fresh from the database on every request.
   const publicStatus = await anon.get('/api/maintenance/status');
   check('public status shows ON at once', publicStatus.json?.enabled === true && /no-store/.test(publicStatus.headers.get('cache-control') || ''), `enabled=${publicStatus.json?.enabled} cache=${publicStatus.headers.get('cache-control')}`);
@@ -167,8 +165,8 @@ async function main() {
 
   // Schedule on and off
   const now = Date.now();
-  const sched = await admin.patch('/api/admin/maintenance', { scheduleStart: now - 1000, scheduleEnd: now + 700, password: PASSWORD, totp: totpCode(adminTotp) });
-  check('schedule saved with re-authentication', sched.status === 200, `HTTP ${sched.status}`);
+  const sched = await admin.patch('/api/admin/maintenance', { scheduleStart: now - 1000, scheduleEnd: now + 700 });
+  check('schedule saved with no code or password', sched.status === 200, `HTTP ${sched.status}`);
   const schedOn = await anon.get('/api/maintenance/status');
   check('schedule turns maintenance ON in the window', schedOn.json?.enabled === true, `enabled=${schedOn.json?.enabled}`);
   // The schedule end is checked against the clock on every read; wait only for the window to pass.
@@ -177,7 +175,7 @@ async function main() {
   check('schedule turns maintenance OFF after the window', schedOff.json?.enabled === false, `enabled=${schedOff.json?.enabled}`);
 
   // Turn maintenance ON again for subscribe tests, then OFF and check audit/system health
-  await admin.post('/api/admin/maintenance/toggle', { enabled: true, password: PASSWORD, totp: totpCode(adminTotp) });
+  await admin.post('/api/admin/maintenance/toggle', { enabled: true });
 
   // Subscribe checks (still under maintenance). Reset preview subscribe rate limits
   // through the temporary helper so repeated live runs from the same IP do not block.
@@ -221,8 +219,8 @@ async function main() {
   check('subscriber delete preview shows rows and deletes nothing', preview.status === 200 && preview.json?.count >= 1, `HTTP ${preview.status} count=${preview.json?.count}`);
 
   // Turn maintenance OFF: notification queue and audit/system-health post
-  const off = await admin.post('/api/admin/maintenance/toggle', { enabled: false, password: PASSWORD, totp: totpCode(adminTotp) });
-  check('admin turns maintenance OFF with re-authentication', off.status === 200 && off.json?.active === false, `HTTP ${off.status}`);
+  const off = await admin.post('/api/admin/maintenance/toggle', { enabled: false });
+  check('admin turns maintenance OFF with no code or password', off.status === 200 && off.json?.active === false, `HTTP ${off.status}`);
   const afterOff = await normal.get('/api/bootstrap');
   check('normal user API access returns at once after maintenance OFF', afterOff.status === 200, `HTTP ${afterOff.status}`);
   const pageOff = await fetch(`${BASE}/app/alerts`, { headers: { Accept: 'text/html' } });

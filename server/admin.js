@@ -8,7 +8,7 @@ import { buildFreebuffUsage } from '../shared/freebuff-limits.js';
 import { cleanupOverview, getCleanupExports, previewCleanup, runCleanupNow, saveCleanupSettings } from './cleanup.js';
 import { getAlertRulesView, saveAlertRules, evaluateAlertRules } from './alertRules.js';
 import { noteDbLatency, getMonitoringSeries, getStorageProjection, getHealthHistory, runOutsideInCheck } from './metrics.js';
-import { notifySecurityAlert } from './reset.js';
+import { notifySecurityAlert, emailConfigured } from './reset.js';
 import {
   LOG_PERIODS, LOG_TYPES, getLogSettings, getLogOverview, logRunDetail, previewLogCleanup, runLogCleanupNow, saveLogSettings,
 } from './logs.js';
@@ -208,7 +208,7 @@ export function listUsers(req) {
     FROM users u ${where.replace(/email/g, 'u.email').replace(/name/g, 'u.name')}
     ORDER BY u.created_at DESC LIMIT ? OFFSET ?
   `).all(...params, limit, offset);
-  return { users: rows.map(publicAdminUser), total, limit, offset, emailConfigured: Boolean(process.env.RESEND_API_KEY) };
+  return { users: rows.map(publicAdminUser), total, limit, offset, emailConfigured: emailConfigured(process.env) };
 }
 
 export function updateUser(req) {

@@ -1,7 +1,6 @@
 import { one, run } from './db.js';
 import { audit } from './access.js';
 import { requestIp, cleanText } from './security.js';
-import { verifyAdminReauth } from './admin.js';
 import {
   DEFAULT_MAINTENANCE_TITLE, DEFAULT_MAINTENANCE_MESSAGE, DEFAULT_MAINTENANCE_STATUS,
   MAX_SUBSCRIBERS_DEFAULT, EMAIL_BATCH_SIZE, MAINTENANCE_PAUSE_RETRY_SECONDS,
@@ -174,7 +173,6 @@ export async function updateMaintenanceAdmin({ env, user, body, request }) {
   const row = await currentRow(env);
   const before = rowToState(row, now);
   const stateChange = ['enabled', 'scheduleStart', 'scheduleEnd'].some((key) => Object.prototype.hasOwnProperty.call(body || {}, key));
-  if (stateChange) await verifyAdminReauth(env, user, body);
 
   let enabled = Number(row.enabled) === 1;
   if (Object.prototype.hasOwnProperty.call(body || {}, 'enabled')) enabled = body.enabled === true || body.enabled === 1 || body.enabled === 'true';
@@ -303,8 +301,6 @@ export async function toggleMaintenanceAdmin({ env, user, body, request }) {
     env, user, request,
     body: {
       enabled: body.enabled === true || body.enabled === 1,
-      password: body.password,
-      totp: body.totp,
     },
   });
 }

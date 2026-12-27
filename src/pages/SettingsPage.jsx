@@ -4,6 +4,7 @@ import { api } from '../lib/api.js';
 import { useApp } from '../lib/auth.jsx';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime, plural } from '../lib/utils.js';
+import { useUnsavedChanges } from '../lib/unsaved.js';
 import { useDropletTabs } from '../lib/motion.js';
 import {
   Avatar, Button, ConfirmDialog, CopyButton, IconButton, LogoMark, Spinner,
@@ -82,6 +83,13 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
 
   const teamId = activeTeam?.id || '';
   const owner = Boolean(settings?.canManage);
+
+  const settingsDirty = Boolean(
+    (settings?.team?.name && teamName.trim() !== settings.team.name)
+    || (user?.name && accountName.trim() !== user.name)
+    || currentPassword || newPassword,
+  );
+  useUnsavedChanges(settingsDirty, 'settings');
 
   useEffect(() => {
     if (user?.name && !accountSaving) setAccountName(user.name);

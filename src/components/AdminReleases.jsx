@@ -6,15 +6,14 @@ import { Button, Modal, Spinner } from './ui.jsx';
 import { Icon } from './Icon.jsx';
 import ReauthDialog from './ReauthDialog.jsx';
 import ReleaseNotes from './ReleaseNotes.jsx';
-import { RELEASE_CATEGORIES } from '../../shared/release-policy.js';
+import { RELEASE_CATEGORIES, lintReleaseLine, lintReleaseItems } from '../../shared/release-policy.js';
 
 function emptyItems() {
   return [];
 }
 
 function statusLabel(release) {
-  if (release.status === 'published') return release.hidden ? 'Unpublished (hidden)' : 'Published';
-  if (release.status === 'approved') return 'Approved';
+  if (release.status === 'published') return release.hidden ? 'Hidden' : 'Published';
   return 'Draft';
 }
 
@@ -38,10 +37,12 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
   const setField = (key, value) => setForm((previous) => ({ ...previous, [key]: value }));
   const items = form.items || [];
 
-  const addItem = (category) => setForm((previous) => ({ ...previous, items: [...(previous.items || []), { category, text: '', description: '' }] }));
+  const addItem = (category) => setForm((previous) => ({ ...previous, items: [...(previous.items || []), { category, text: '', description: '', userFacingConfirmed: false }] }));
   const updateItem = (index, key, value) => setForm((previous) => ({
     ...previous,
-    items: (previous.items || []).map((item, itemIndex) => (itemIndex === index ? { ...item, [key]: value } : item)),
+    items: (previous.items || []).map((item, itemIndex) => (itemIndex === index
+      ? { ...item, [key]: value, ...(key === 'text' || key === 'description' ? { userFacingConfirmed: false } : {}) }
+      : item)),
   }));
   const removeItem = (index) => setForm((previous) => ({ ...previous, items: (previous.items || []).filter((_, itemIndex) => itemIndex !== index) }));
   const moveItem = (index, direction) => setForm((previous) => {
@@ -55,6 +56,18 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
     [list[index], list[target]] = [list[target], list[index]];
     return { ...previous, items: list };
   });
+
+  const flaggedTerms = (item) => [...new Set([...lintReleaseLine(item?.text), ...lintReleaseLine(item?.description)])];
+  const unconfirmedLint = items
+    .map((item, index) => ({ item, index, terms: flaggedTerms(item) }))
+    .filter(({ item, terms }) => terms.length > 0 && !item.userFacingConfirmed);
+  const lintBlock = () => {
+    if (unconfirmedLint.length === 0) return false;
+    const first = unconfirmedLint[0];
+    setError(`Line ${first.index + 1} mentions “${first.terms[0]}”, which may be an admin-only or internal topic. Edit the line or tick “This line is user-facing” before publishing.`);
+    toast('Some release lines mention internal topics. Edit them or confirm they are user-facing.', 'error');
+    return true;
+  };
 
   const payload = () => ({
     version: String(form.version || '').trim(),
@@ -91,6 +104,7 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
   };
 
   const approve = async () => {
+    if (lintBlock()) return;
     const saved = await save(true);
     if (!saved) return;
     setSaving('approve');
@@ -105,6 +119,7 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
   };
 
   const startPublish = async () => {
+    if (lintBlock()) return;
     const saved = await save(true);
     if (!saved) return;
     let ready = saved;
@@ -160,8 +175,22 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
                   <Button variant="secondary" size="sm" icon="Plus" onClick={() => addItem(key)}>Add item</Button>
                 </div>
                 {indexed.length === 0 && <p className="admin-section-sub">No {label.toLowerCase()} items yet.</p>}
-                {indexed.map(({ item, index }, position) => (
-                  <div key={index} className="release-item-row glass">
+                {indexed.map(({ item, index }, position) => {
+                  const terms = flaggedTerms(item);
+                  return (
+                  <div key={index} className={cx('release-item-row glass', terms.length > 0 && 'has-lint')}>
+                    {terms.length > 0 && (
+                      <div className="release-lint-warning" role="alert">
+                        <Icon name="AlertTriangle" size="sm" />
+                        <div>
+                          <span>This line mentions “{terms.join('”, “')}”, which may be an admin-only or internal topic. Release notes must describe only what users can see or use. Edit the line or confirm it is user-facing before publishing.</span>
+                          <label className="release-lint-confirm">
+                            <input type="checkbox" checked={Boolean(item.userFacingConfirmed)} onChange={(event) => updateItem(index, 'userFacingConfirmed', event.target.checked)} />
+                            <span>This line is user-facing</span>
+                          </label>
+                        </div>
+                      </div>
+                    )}
                     <div className="release-item-row-top">
                       <input
                         className="release-item-line" value={item.text || ''} maxLength={200}
@@ -181,7 +210,8 @@ function ReleaseEditor({ draft, onClose, onSaved, availableNextVersion, onPublis
                       aria-label={`${label} item description`}
                     />
                   </div>
-                ))}
+                  );
+                })}
               </section>
             );
           })}
@@ -220,6 +250,7 @@ export default function AdminReleases() {
   const [confirmInput, setConfirmInput] = useState('');
   const [emailSubscribers, setEmailSubscribers] = useState(false);
   const [postSystemHealth, setPostSystemHealth] = useState(false);
+  const [confirmUserFacing, setConfirmUserFacing] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -243,7 +274,7 @@ export default function AdminReleases() {
   const openAuth = (action, release, extra = {}) => {
     setAuthAction({ action, release, ...extra });
     setDialogError(''); setDialogBusy(false); setConfirmInput('');
-    setEmailSubscribers(false); setPostSystemHealth(false);
+    setEmailSubscribers(false); setPostSystemHealth(false); setConfirmUserFacing(false);
   };
 
   const refresh = async () => { await load(); };
@@ -257,9 +288,13 @@ export default function AdminReleases() {
         if (confirmInput.trim() !== release.version) {
           throw new Error(`Type the release version ${release.version} to confirm publishing.`);
         }
+        const flagged = lintReleaseItems(release.items || []);
+        if (flagged.length > 0 && !confirmUserFacing) {
+          throw new Error('Tick the confirmation box to publish lines that may mention admin-only or internal topics.');
+        }
         const result = await api(`/admin/releases/${release.id}/publish`, {
           method: 'POST',
-          body: { password, totp, confirmVersion: release.version, emailSubscribers, postSystemHealth },
+          body: { password, totp, confirmVersion: release.version, emailSubscribers, postSystemHealth, ...(flagged.length > 0 ? { confirmUserFacing: true } : {}) },
         });
         const emailed = result.emailed;
         const emailText = emailed ? ` Emailed ${emailed.sent || 0} subscriber(s)${emailed.remaining ? `; ${emailed.remaining} queued` : ''}.` : '';
@@ -351,7 +386,7 @@ export default function AdminReleases() {
                       )}
                       {release.status === 'published' && !release.hidden && (
                         <>
-                          <Button variant="secondary" size="sm" icon="Power" onClick={() => openAuth('unpublish', release)}>Unpublish…</Button>
+                          <Button variant="secondary" size="sm" icon="Power" onClick={() => openAuth('unpublish', release)}>Hide…</Button>
                           <Button variant="secondary" size="sm" icon="Pencil" onClick={() => createCorrection(release)}>Create correction</Button>
                         </>
                       )}
@@ -390,13 +425,13 @@ export default function AdminReleases() {
       {authAction && (
         <ReauthDialog
           open
-          title={authAction.action === 'publish' ? `Publish v${authAction.release.version}` : authAction.action === 'unpublish' ? `Unpublish v${authAction.release.version}` : `Delete v${authAction.release.version}`}
+          title={authAction.action === 'publish' ? `Publish v${authAction.release.version}` : authAction.action === 'unpublish' ? `Hide v${authAction.release.version}` : `Delete v${authAction.release.version}`}
           description={authAction.action === 'publish'
             ? 'Publishing makes this release visible to all users.'
             : authAction.action === 'unpublish'
               ? 'The release stays stored but users no longer see it.'
               : 'This permanently deletes the release and its items.'}
-          confirmLabel={authAction.action === 'publish' ? 'Publish release' : authAction.action === 'unpublish' ? 'Unpublish release' : 'Delete release'}
+          confirmLabel={authAction.action === 'publish' ? 'Publish release' : authAction.action === 'unpublish' ? 'Hide release' : 'Delete release'}
           danger={authAction.action !== 'publish'}
           busy={dialogBusy}
           error={dialogError}
@@ -409,6 +444,23 @@ export default function AdminReleases() {
                 <label className="field-label" htmlFor="publish-confirm">Type <strong>{authAction.release.version}</strong> to confirm publishing</label>
                 <div className="input-shell"><input id="publish-confirm" value={confirmInput} onChange={(event) => setConfirmInput(event.target.value)} placeholder={authAction.release.version} autoComplete="off" /></div>
               </div>
+              {(() => {
+                const flagged = lintReleaseItems(authAction.release.items || []);
+                if (flagged.length === 0) return null;
+                const terms = [...new Set(flagged.flatMap((entry) => entry.terms))];
+                return (
+                  <div className="release-lint-warning" role="alert">
+                    <Icon name="AlertTriangle" size="sm" />
+                    <div>
+                      <span>This release mentions “{terms.join('”, “')}”, which may be admin-only or internal topics. Confirm that every line describes only what users can see or use.</span>
+                      <label className="release-lint-confirm">
+                        <input type="checkbox" checked={confirmUserFacing} onChange={(event) => setConfirmUserFacing(event.target.checked)} />
+                        <span>These lines are user-facing</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
               <label className="maintenance-opt"><input type="checkbox" checked={emailSubscribers} onChange={(event) => setEmailSubscribers(event.target.checked)} /><span>Also email subscribers (opted in to release emails)</span></label>
               <label className="maintenance-opt"><input type="checkbox" checked={postSystemHealth} onChange={(event) => setPostSystemHealth(event.target.checked)} /><span>Also post to the system-health channel</span></label>
             </>

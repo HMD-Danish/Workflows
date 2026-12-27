@@ -407,6 +407,57 @@
   min-height: 0;
 }
 
+/* Workspace top bar: Back button and What's new button. */
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 10px clamp(18px, 3.4vw, 46px) 0;
+}
+
+.app-topbar-left,
+.app-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.app-topbar .app-back-btn,
+.app-topbar .app-news-btn {
+  border-radius: 12px;
+}
+
+/* New top-bar buttons follow the theme at once when the system switches light/dark. */
+.app-topbar .btn {
+  transition: transform 0.22s var(--spring), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.app-news-btn .btn-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-news-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 24%, transparent);
+}
+
+.rail-home-item {
+  flex-shrink: 0;
+  margin: 0 4px 10px;
+  width: auto;
+}
+
 /* --------------------------------------------------------------------------
    Shared page pieces
    -------------------------------------------------------------------------- */

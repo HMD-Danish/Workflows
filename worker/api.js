@@ -37,6 +37,7 @@ import * as maintenanceApi from './maintenance.js';
 import { getMaintenanceState, publicMaintenanceState } from './maintenance.js';
 import * as subscribersApi from './subscribers.js';
 import * as releasesApi from './releases.js';
+import { homeDashboardRoute } from './dashboard.js';
 import { MAINTENANCE_PAUSE_RETRY_SECONDS } from '../shared/maintenance-policy.js';
 
 const errorMessages = {
@@ -407,7 +408,7 @@ async function forgotPassword({ request, env }) {
         await notifySecurityAlert(env, 'reset_requested', 'A password reset was requested for an account.');
       } else {
         // Do not replace an existing reset link or log a request that cannot be delivered.
-        console.warn('[flowteams] password reset skipped: RESEND_API_KEY is not set');
+        console.warn('[flowteams] password reset skipped: no email provider key is set');
       }
     }
   }
@@ -1562,6 +1563,8 @@ route('GET', '/api/maintenance/confirm', subscribersApi.confirmSubscriptionRoute
 route('GET', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { auth: false });
 route('POST', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { auth: false });
 route('GET', '/api/releases', releasesApi.listPublishedReleases);
+route('GET', '/api/home/dashboard', homeDashboardRoute);
+// TEMPORARY preview/production test helper. Removed before the final deploy.
 
 route('GET', '/api/admin/maintenance', adminRoute(maintenanceApi.getMaintenanceAdmin));
 route('PATCH', '/api/admin/maintenance', adminRoute(maintenanceApi.updateMaintenanceAdmin));
@@ -1721,7 +1724,7 @@ export async function handleApi(request, env) {
     return json({ error: 'This API route does not exist.' }, 404);
   }
 
-  const readOnly = pathname === '/api/admin/dashboard' || pathname === '/api/health';
+  const readOnly = pathname === '/api/admin/dashboard' || pathname === '/api/health' || pathname === '/api/home/dashboard';
   const user = await userFromRequest(env, request, { touch: !readOnly });
   const maintenance = await getMaintenanceState(env, request);
   const maintenanceAllowed = pathname === '/api/auth' || pathname.startsWith('/api/auth/') || pathname.startsWith('/api/maintenance/') || pathname === '/api/admin' || pathname.startsWith('/api/admin/');

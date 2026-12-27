@@ -1,6 +1,43 @@
 # Changelog
 
-All changes to FlowTeams, in order. Dates are 19 December 2026 – 25 December 2026.
+All changes to FlowTeams, in order. Dates are 19 December 2026 – 27 December 2026.
+
+## v1.3.0 — release (27 December 2026)
+
+Status: **published** on 27 December 2026 and deployed to production and preview as a clean build (temporary test route removed). Local checks: dashboard 36/36, maintenance/releases 85/85; browser and API checks on preview and production passed (see [TESTING.md](TESTING.md#v130-release-results-27-december-2026)).
+
+### User-facing release notes (published in What's new)
+
+#### New
+
+- Home dashboard with a welcome message, your alerts, workflows and webhook health at a glance.
+- Back button on every page.
+- "What's new" button to see the latest updates.
+
+#### Improved
+
+- A clearer, glass-style look on the Home screen.
+
+### Internal and platform-only changes (not shown in user-facing release notes)
+
+- Added read-only `GET /api/home/dashboard`, scoped to the signed-in user, with `Cache-Control: private, max-age=30`, `Vary: Cookie` and a per-user cache key in the browser. It never writes to the database and never updates session activity.
+- Added `shared/release-policy.js` and a server-side publish guard (`confirmUserFacing`) plus editor warnings and per-line confirmation for internal terms. Admin > Releases now uses Draft / Published / Hidden wording and shows a live preview; drafts and hidden releases stay invisible to users.
+- Added the Home landing page and route (`/app/home`), in-app Back history with Alt+Left and an unsaved-changes prompt, and the top-bar What's new button with the unseen dot. The Home glass styles are scoped to `.home-dashboard` / `.home-*` only.
+- Includes the maintenance-mode one-click change previously drafted as v1.2.1 (no authenticator code for maintenance on/off and schedule; other sensitive actions keep re-authentication).
+- Includes the Brevo-first transactional email provider with Resend fallback (documented in [MONITORING.md](MONITORING.md)).
+- The temporary ZZ-TEST helper route used to promote and delete test accounts was removed before the final production deploy. Preview and production test data were deleted; see TESTING.md for counts.
+
+## v1.2.1 — internal changes shipped with v1.3.0 (not a separate release)
+
+Status: **not published as a separate release**. These changes were included in the v1.3.0 production build on 27 December 2026.
+
+### Improved
+
+- **Maintenance mode switches with one click.** Turning maintenance on or off no longer asks for an authenticator code. Admin > System > Maintenance shows a simple confirmation sheet when you turn it on (with an extra warning line when Pause webhooks is selected). Turning it off takes one click. Saving a schedule and choosing the webhook option also need no code. Only a signed-in admin can change maintenance mode, and every change is still written to the audit log and posted to system-health.
+
+### Security
+
+- **Other sensitive actions keep their code check.** Publishing or deleting releases, deleting subscribers, role changes, password and e-mail changes, sign-in method changes and webhook URL regeneration still need your password and authenticator code.
 
 ## v1.2.0 — release (25 December 2026)
 

@@ -16,7 +16,6 @@ import AboutSheet from '../components/AboutSheet.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
 import ProfileMenu from '../components/ProfileMenu.jsx';
 import MaintenanceScreen from '../components/MaintenanceScreen.jsx';
-import ReauthDialog from '../components/ReauthDialog.jsx';
 import { WhatsNewPopup, WhatsNewSheet, markReleaseSeen, readSeenReleases } from '../components/WhatsNew.jsx';
 import TeamsSidebar from '../components/TeamsSidebar.jsx';
 import ChannelPage from './ChannelPage.jsx';
@@ -25,6 +24,8 @@ import SettingsPage from './SettingsPage.jsx';
 import SecuritySettingsPage from './SecuritySettingsPage.jsx';
 import PrivacyPage from './PrivacyPage.jsx';
 import AdminPage from './AdminPage.jsx';
+import HomePage from './HomePage.jsx';
+import { clearUnsaved, hasUnsavedChanges } from '../lib/unsaved.js';
 
 
 // Admins must set up 2FA before they can use admin pages.
@@ -274,13 +275,13 @@ export default function Workspace() {
   const [createChannelTeamId, setCreateChannelTeamId] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const [maintenanceLive, setMaintenanceLive] = useState(() => boot?.maintenance || null);
-  const [turnOffOpen, setTurnOffOpen] = useState(false);
   const [turnOffBusy, setTurnOffBusy] = useState(false);
-  const [turnOffError, setTurnOffError] = useState('');
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewReleases, setWhatsNewReleases] = useState([]);
   const [unseenRelease, setUnseenRelease] = useState(null);
   const [hasUnseenNews, setHasUnseenNews] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const navStackRef = useRef([`${location.pathname}${location.search}`]);
 
   const activeTeam = teams.find((team) => team.id === activeTeamId) || teams[0] || null;
   const allChannels = useMemo(() => teams.flatMap((team) => team.channels.map((channel) => ({ ...channel, teamRole: team.role }))), [teams]);
@@ -438,22 +439,70 @@ export default function Workspace() {
   }, [user?.id]);
 
   const markNewsSeen = useCallback((releaseId) => {
-    markReleaseSeen(user.id, releaseId);
-    const seen = readSeenReleases(user.id);
-    setHasUnseenNews(whatsNewReleases.some((release) => !seen.includes(release.id)));
+    if (!user?.id) return;
+    if (releaseId) markReleaseSeen(user.id, releaseId);
+    // The sheet shows the newest releases, so opening it marks them all seen.
+    for (const release of whatsNewReleases) markReleaseSeen(user.id, release.id);
+    setHasUnseenNews(false);
   }, [user?.id, whatsNewReleases]);
 
-  const turnOffMaintenance = async ({ password, totp }) => {
-    setTurnOffBusy(true); setTurnOffError('');
+  // In-app navigation history for the Back button. The stack never points outside /app.
+  // Query-only changes on the same screen replace the current entry instead of adding one.
+  useEffect(() => {
+    const full = `${location.pathname}${location.search}`;
+    const stack = navStackRef.current;
+    const top = stack[stack.length - 1] || '';
+    if (top !== full) {
+      if (stack.length > 0 && top.split('?')[0] === location.pathname) {
+        stack[stack.length - 1] = full;
+      } else {
+        stack.push(full);
+        if (stack.length > 60) stack.shift();
+      }
+    }
+  }, [location.pathname, location.search]);
+
+  const performBack = useCallback(() => {
+    const stack = navStackRef.current;
+    if (stack.length > 1) {
+      stack.pop();
+      const target = stack[stack.length - 1];
+      navigate(target || '/app/home');
+    } else {
+      navStackRef.current = ['/app/home'];
+      navigate('/app/home');
+    }
+  }, [navigate]);
+
+  const goBack = useCallback(() => {
+    if (hasUnsavedChanges()) {
+      setDiscardOpen(true);
+      return;
+    }
+    performBack();
+  }, [performBack]);
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.altKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goBack]);
+
+  const turnOffMaintenance = async () => {
+    setTurnOffBusy(true);
     try {
-      const data = await api('/admin/maintenance/toggle', { method: 'POST', body: { enabled: false, password, totp } });
-      setTurnOffOpen(false);
+      const data = await api('/admin/maintenance/toggle', { method: 'POST', body: { enabled: false } });
       setMaintenanceLive((previous) => ({ ...(previous || {}), enabled: false }));
       toast('Maintenance mode is OFF. Users can use FlowTeams again.', 'success');
       try { await refreshBoot({ silent: true }); } catch { /* keep the current view */ }
       return data;
     } catch (failure) {
-      setTurnOffError(errorText(failure, 'Could not turn off maintenance mode.'));
+      toast(errorText(failure, 'Could not turn off maintenance mode.'), 'error');
     } finally { setTurnOffBusy(false); }
     return null;
   };
@@ -469,14 +518,12 @@ export default function Workspace() {
 
   const openCreateTeam = useCallback((event) => {
     setCreateTeamOrigin(event && event.clientX != null && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
-    setSheetOpen(false);
     setCreateTeamOpen(true);
   }, []);
 
   const openCreateChannel = useCallback((event) => {
     setCreateChannelOrigin(event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null);
     setCreateChannelTeamId(activeTeam?.id || '');
-    setSheetOpen(false);
     setCreateChannelOpen(true);
   }, [activeTeam?.id]);
 
@@ -505,8 +552,7 @@ export default function Workspace() {
       await api(`/channels/${channelId}/prefs`, { method: 'POST', body: { hidden: false } });
       await refreshBoot({ silent: true });
       toast('Channel shown again.', 'success');
-      setSheetOpen(false);
-    } catch (failure) {
+      } catch (failure) {
       toast(errorText(failure, 'Could not show the channel.'), 'error');
     }
   };
@@ -525,6 +571,7 @@ export default function Workspace() {
   const onAlerts = location.pathname === '/app/alerts' || Boolean(channelMatch);
   const onWorkflows = location.pathname.startsWith('/app/workflows');
   const onSettings = location.pathname.startsWith('/app/settings');
+  const onHome = location.pathname === '/app/home';
 
   // Normal users who are in the app when maintenance turns ON get the full-page screen.
   if (maintenanceLive?.enabled && user?.role !== 'admin') {
@@ -549,12 +596,12 @@ export default function Workspace() {
         <div className="maintenance-banner glass" role="status">
           <span className="maintenance-banner-icon" aria-hidden="true"><Icon name="Wrench" size="sm" /></span>
           <strong>Maintenance mode is ON, users see the maintenance page</strong>
-          <Button variant="primary" size="sm" icon="Power" onClick={() => { setTurnOffError(''); setTurnOffOpen(true); }}>Turn off</Button>
+          <Button variant="primary" size="sm" icon="Power" loading={turnOffBusy} onClick={turnOffMaintenance}>Turn off</Button>
         </div>
       )}
       <aside className={cx('rail glass', railCollapsed && 'is-collapsed')} aria-label="Sidebar">
         <div className="rail-brand">
-          <Logo compact={railCollapsed} to="/app/alerts" size={30} />
+          <Logo compact={railCollapsed} to="/app/home" size={30} />
           <button
             type="button"
             className="rail-collapse-btn"
@@ -566,6 +613,17 @@ export default function Workspace() {
             {railCollapsed ? <Icon name="ChevronRight" size={16} /> : <Icon name="ChevronLeft" size={16} />}
           </button>
         </div>
+
+        <button
+          type="button"
+          className={cx('glide-item rail-home-item', onHome && 'is-active')}
+          aria-current={onHome ? 'page' : undefined}
+          onClick={() => navigate('/app/home')}
+          title="Home"
+        >
+          <Icon name="Home" size="md" />
+          <span className="glide-label">Home</span>
+        </button>
 
         <div className="rail-channels">
           <TeamsSidebar
@@ -588,9 +646,40 @@ export default function Workspace() {
 
 
       <main className="main-area">
+        <header className="app-topbar">
+          <div className="app-topbar-left">
+            {!onHome && (
+              <Button variant="secondary" size="sm" icon="ChevronLeft" className="app-back-btn" onClick={goBack}>Back</Button>
+            )}
+          </div>
+          <div className="app-topbar-right">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="Sparkles"
+              className={cx('app-news-btn', hasUnseenNews && 'has-unseen')}
+              onClick={() => setWhatsNewOpen(true)}
+              aria-label={hasUnseenNews ? "What's new, new release available" : "What's new"}
+            >
+              What&apos;s new
+              {hasUnseenNews && <span className="app-news-dot" role="status" aria-label="New release" />}
+            </Button>
+          </div>
+        </header>
         <div className="route-stage" key={location.pathname}>
         <Routes>
-          <Route index element={<Navigate to="/app/alerts" replace  />} />
+          <Route index element={<Navigate to="/app/home" replace />} />
+          <Route
+            path="home"
+            element={(
+              <HomePage
+                user={user}
+                onOpenWhatsNew={() => setWhatsNewOpen(true)}
+                onCreateChannel={openCreateChannel}
+                onRefreshTeams={() => refreshBoot({ silent: true }).catch(() => {})}
+              />
+            )}
+         />
           <Route
             path="alerts"
             element={(
@@ -647,7 +736,7 @@ export default function Workspace() {
             path="settings/admin/*"
             element={user?.role === 'admin' ? <AdminPage /> : <Navigate to="/app/settings" replace />}
           />
-          <Route path="*" element={<Navigate to="/app/alerts" replace  />} />
+          <Route path="*" element={<Navigate to="/app/home" replace  />} />
         </Routes>
         </div>
       </main>
@@ -680,16 +769,21 @@ export default function Workspace() {
           }}
         />
       )}
-      <ReauthDialog
-        open={turnOffOpen}
-        title="Turn maintenance OFF"
-        description="Users can use FlowTeams again. Confirmed subscribers get a FlowTeams is back email."
-        confirmLabel="Turn off maintenance"
-        busy={turnOffBusy}
-        error={turnOffError}
-        onCancel={() => !turnOffBusy && setTurnOffOpen(false)}
-        onConfirm={turnOffMaintenance}
-     />
+      <Modal
+        open={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        title="Discard changes?"
+        subtitle="Your unsaved changes will be lost."
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setDiscardOpen(false)}>Keep editing</Button>
+            <Button variant="danger" icon="Trash2" onClick={() => { clearUnsaved(); setDiscardOpen(false); performBack(); }}>Discard changes</Button>
+          </>
+        )}
+      >
+        <p className="home-empty">You have unsaved changes on this page. Go back and lose them?</p>
+      </Modal>
       <AdminTwoFactorPrompt />
 
       <CreateTeamDialog

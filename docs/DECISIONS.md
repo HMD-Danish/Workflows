@@ -140,3 +140,11 @@ Major decisions for FlowTeams, what was chosen, and why.
 **Decision:** Proceed with the v1.0.0 deploy despite no direct D1 export being available, because no production data migration was added and the previous deployment remains a rollback point; document the gap and require a dashboard D1 export before the next schema change.
 
 **Why:** All schema setup is idempotent and additive, and existing webhook/data paths were unchanged. Stopping the release without a storage credential would not create a backup; the actionable step is an owner export with Cloudflare/Sites access.
+
+## 15. Maintenance mode needs only an admin session and a confirmation (v1.2.1 draft)
+
+**Decision:** Turning maintenance on or off, saving a maintenance schedule and choosing the webhook mode no longer ask for the admin password or the TOTP code. Turning it on shows a simple confirmation sheet with Cancel and Turn on (plus an extra warning line when Pause webhooks is selected); turning it off is one click. The backend no longer calls `verifyAdminReauth` for maintenance state changes.
+
+**Why:** Maintenance is a time-sensitive switch. The extra password and code step slowed urgent on/off changes, and the admin session plus the existing admin 2FA requirement already limit who can reach the API. Every change stays in the audit log and is posted to system-health, and the schedule and kill switch stay.
+
+**Trade-off:** A stolen admin session can change maintenance mode without a fresh code. This applies only to maintenance mode. All other sensitive actions (data deletion, role changes, password and e-mail changes, sign-in method changes, webhook URL regeneration, release publish/unpublish/delete and subscriber delete) keep password plus TOTP re-authentication.

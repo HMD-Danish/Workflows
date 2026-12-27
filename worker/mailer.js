@@ -1,10 +1,8 @@
 import { one, run } from './db.js';
-import { RESET_SENDER } from '../shared/reset-policy.js';
 import { EMAIL_DAILY_CAP_DEFAULT } from '../shared/maintenance-policy.js';
+import { emailConfigured, sendProviderEmail } from '../shared/email-provider.js';
 
-export function emailConfigured(env) {
-  return Boolean(String(env?.RESEND_API_KEY || '').trim());
-}
+export { emailConfigured };
 
 export function dailyEmailCap(env) {
   const raw = Number.parseInt(String(env?.EMAIL_DAILY_CAP || ''), 10);
@@ -30,21 +28,7 @@ export async function sendEmail(env, { to, subject, html, text, headers = {} }) 
   if (!emailConfigured(env)) return { sent: false, reason: 'not_configured' };
   const usage = await getDailyUsage(env);
   if (usage.count >= usage.cap) return { sent: false, reason: 'daily_cap', cap: usage.cap };
-  const from = String(env?.EMAIL_FROM || RESET_SENDER).trim();
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${String(env.RESEND_API_KEY).trim()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, html, text, headers }),
-    });
-    if (!response.ok) {
-      console.warn(`[flowteams] update email failed with HTTP ${response.status}`);
-      return { sent: false, reason: 'send_failed', providerStatus: response.status };
-    }
-    await incrementDailySend(env, usage.day);
-    return { sent: true, providerStatus: response.status };
-  } catch {
-    console.warn('[flowteams] update email failed: network error');
-    return { sent: false, reason: 'send_failed', providerStatus: 0 };
-  }
+  const result = await sendProviderEmail(env, { to, subject, html, text, headers });
+  if (result.sent) await incrementDailySend(env, usage.day);
+  return result;
 }

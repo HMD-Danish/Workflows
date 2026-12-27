@@ -4,7 +4,7 @@ See the root [SECURITY.md](../SECURITY.md) for the full security model and repor
 
 ## Controls added in v1.2.0 (release)
 
-- **Maintenance and releases:** admin-only APIs with 2FA, password plus TOTP re-authentication for state changes, audit entries for every change, and a backend rule that only admins can publish and unpublished/draft releases stay invisible to users.
+- **Maintenance and releases:** admin-only APIs with 2FA, audit entries for every change, and a backend rule that only admins can publish and unpublished/draft releases stay invisible to users. Maintenance mode needs only a signed-in admin session and a confirmation (no password or TOTP code). Release publish, unpublish, delete and subscriber delete keep password plus TOTP re-authentication.
 - **Subscribers:** double opt-in, hashed confirm and unsubscribe tokens (raw tokens never stored), one-click unsubscribe, rate limits per IP and email, honeypot, identical responses for known and unknown emails, configurable maximum subscribers, daily send cap and deletion of unconfirmed addresses after 3 days.
 - **Maintenance screen:** static cached asset with nonced CSP, no dependence on database content, a fresh single-row state read on each request so changes apply at once, and a database-free kill switch (`MAINTENANCE_KILL_SWITCH=1`).
 - **Markdown:** release descriptions are sanitised on save and rendered by an escape-first renderer that only allows `http(s)` links.
