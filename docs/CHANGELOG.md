@@ -2,11 +2,11 @@
 
 All changes to FlowTeams, in order. Dates are 19 December 2026 – 28 December 2026.
 
-## v1.5.0 — draft (28 December 2026)
+## v1.5.0 — release (28 December 2026)
 
-Status: **draft in code, preview only**. Not published and not deployed to production; waiting for approval. Preview tested with ZZ-TEST data in light and dark (ZZ-TEST data deleted afterwards).
+Status: **published** on 28 December 2026 and deployed to production and preview as a clean build (temporary test route removed, ZZ-TEST data deleted). Production smoke checks passed 17/20; the 3 marked failures were wrong expected status codes in the test script (team/channel/workflow creation returned 201 and test-alert stages 202/200/202, all succeeded). The approved release note has the three user-facing lines below.
 
-### User-facing release notes (draft, not yet published)
+### User-facing release notes (published in What's new)
 
 #### New
 
@@ -29,6 +29,7 @@ Status: **draft in code, preview only**. Not published and not deployed to produ
 - CodeSlots used for all 6-digit code entry (sign-in 2FA, 2FA setup, re-authentication, 2FA off, code regeneration); recovery codes keep a normal input with a toggle link.
 - Removed old toggles, old step icons and old OTP inputs and their dead CSS; new shared styles in `src/styles/ui.css`.
 - CSP and Trusted Types unchanged; data-URL SVGs replaced by local files in `public/`.
+- Production release: temporary guarded helper promoted a ZZ-TEST admin, created draft v1.5.0, approved and published it with password + authenticator re-authentication and typed version (no subscriber email, no system-health post); earlier releases 1.4.0, 1.3.0 and 1.2.0 stayed published. Smoke tests verified new accounts start with `onboarded:false`, onboarding team/channel/workflow and test-alert API calls, and the single `onboarded:true` write. ZZ-TEST cleanup: before 2 users, 1 team, 1 channel, 1 workflow, 1 alert, 2 sessions; after all 0. Helper removed, clean build deployed to production (`v150-clean-prod-20261228-a1`), helper route returns 404, health OK, maintenance off.
 
 ## v1.4.0 — release (28 December 2026)
 
