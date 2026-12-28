@@ -19,7 +19,7 @@ FlowTeams runs as a single service: one Cloudflare Worker serves the API and the
 | Static files | `dist/` (Vite build) |
 | Database | D1 binding `DB`, schema created on the first API request |
 | Live updates | Freebuff Sites realtime rooms, binding `REALTIME`, enabled by `"realtime": true` in the manifest |
-| Last production deployment | `2026-12-23T20:46:14Z` — release `v1.0.0`, commit `2aaa2c6`, bundle `assets/index-NBSeQpes.js` / `assets/index-D5pgodxU.css`, Worker `worker-dist/worker.js` (326.9 kb), `/api/health` `{"status":"ok","db":"ok"}` |
+| Last production deployment | `2026-12-28T01:05:50Z` — release `v1.4.0`, commit `8adb86b`, bundle `assets/index-Dvg_6-TQ.js`, Worker `worker-dist/worker.js` (533.8 kb, clean build), `/api/health` `{"status":"ok","db":"ok"}` |
 
 The manifest (`sites.manifest.json`) sets `"spa": true`, `"realtime": true`, `assetsDirectory: "dist"` and one ES module `worker.js` pointing to `worker-dist/worker.js`.
 

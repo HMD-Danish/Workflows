@@ -1,12 +1,12 @@
 # Changelog
 
-All changes to FlowTeams, in order. Dates are 19 December 2026 – 27 December 2026.
+All changes to FlowTeams, in order. Dates are 19 December 2026 – 28 December 2026.
 
-## v1.4.0 — draft, awaiting approval (27 December 2026)
+## v1.4.0 — release (28 December 2026)
 
-Status: **draft only**. Not published, and not deployed to production. Production stays on v1.3.0. Preview runs the clean v1.4.0 build; ZZ-TEST data was deleted (see [TESTING.md](TESTING.md#v140-results-27-december-2026-preview-draft)). The release draft with the three user-facing lines below was shown for approval.
+Status: **published** on 28 December 2026 and deployed to production and preview as a clean build (temporary test route removed). Production live checks passed 22/22 (see [TESTING.md](TESTING.md#v140-release-results-28-december-2026)). The approved release note has the three user-facing lines below.
 
-### User-facing release notes (draft in What's new)
+### User-facing release notes (published in What's new)
 
 #### New
 

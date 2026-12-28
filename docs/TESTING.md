@@ -347,9 +347,9 @@ Status: **published and live**. Clean build deployed to preview and production; 
 - Final clean production deploy (`v130-clean-prod-20261227-a1`, helper route absent): `/api/health` 200, `/` 200, `/login` 200, `GET` and `POST /api/_zz-test/helper` 404, `/api/home/dashboard` and `/api/releases` without a session 401; clean preview `GET`/`POST` helper also 404 after preview token rotation.
 - Note: authenticated production smoke ran on the helper build before cleanup; the final clean production build differs only by the removed helper route and was verified with the signed-out checks above (an account cannot be left behind on production to re-test signed-in after helper removal).
 
-## v1.4.0 results (27 December 2026, preview draft)
+## v1.4.0 results (27 December 2026 preview draft; published 28 December 2026)
 
-Status: **draft, awaiting approval**. Clean build deployed to preview only (`v140-preview-20261227-a4-clean`); temporary test helper removed; production not changed and release not published. ZZ-TEST data used on preview only.
+Status: **published and live**. Preview checks ran on the clean build `v140-preview-20261227-a4-clean` with ZZ-TEST data only. After approval, `v1.4.0` was published on production and the clean build was deployed to production on 28 December 2026; see the production section below.
 
 ### Local checks
 
@@ -372,4 +372,16 @@ Status: **draft, awaiting approval**. Clean build deployed to preview only (`v14
 
 - Before cleanup: ZZ-TEST users 4, teams 1, channels 3, workflows 3, alerts 23, reactions 2, replies 2, releases (v1.4.0 draft) 1.
 - After cleanup: users 0, teams 0, channels 0, workflows 0, alerts 0, reactions 0, replies 0, releases 0.
-- Temporary helper removed from the code, clean build deployed to preview, helper endpoint checked absent. Production was not deployed and v1.4.0 was not published.
+- Temporary helper removed from the code, clean build deployed to preview, helper endpoint checked absent. Production was not deployed and v1.4.0 was not published at that time.
+
+## v1.4.0 release results (28 December 2026)
+
+Status: **published and live**. Release note published in What's new with exactly the three approved lines: New: Emoji reactions on alerts; New: Alert notifications at the top of the screen with reply; New: Notification and dark mode switches in the side menu. Maintenance mode was not used (the schema changes are additive and the release needs no maintenance). No subscriber email and no system-health post were sent (both optional and not selected).
+
+### Production release and smoke checks
+
+- Temporary guarded helper build deployed to production (`v140-helper-prod-20261228-a1`), used only to promote one temporary ZZ-TEST admin (author name "Freebuff builder") and remove ZZ-TEST data afterwards.
+- Production live checks: **22/22 passed**. Health OK; production serves bundle `assets/index-Dvg_6-TQ.js`; helper guard works; temporary admin signup, promote and 2FA; smoke team, channel, workflow and webhook alert delivered (202); 👍 reaction added, double-click idempotent (count 1), second member count 2, invalid emoji 400, non-member 404; reply saved and attached to the alert; notification and theme preferences saved and reset; v1.4.0 draft created, hidden from users (users saw 1.3.0, 1.2.0), approved, published with password + authenticator code + typed version; published v1.4.0 visible to users with exactly the three approved lines; earlier releases 1.3.0 and 1.2.0 still published.
+- Cleanup: before counts ZZ-TEST users 4, teams 1, channels 1, workflows 1, alerts 1, reactions 2, replies 1, feedback 0, releases 0. After cleanup: users 0, teams 0, channels 0, workflows 0, alerts 0, reactions 0, replies 0, feedback 0, releases 0. The published v1.4.0 release stays; audit rows from the release actions stay in the audit log by design.
+- Helper removed from source, clean build rebuilt (Worker `worker-dist/worker.js` 533.8 kb, 0 `_zz-test` occurrences in Worker and `dist/`) and deployed to production (`v140-clean-prod-20261228-a1`, `2026-12-28T01:05:50Z`). Final read-only checks on production: `/api/health` 200 OK, `/` serves the app 200 with `assets/index-Dvg_6-TQ.js`, `POST` and `GET /api/_zz-test/helper` 404, `/api/maintenance/status` `enabled:false`, signed-out `/api/admin/releases` 401, signed-out `/api/releases` 401, `/maintenance.html` 200. `ZZ_TEST_PROMOTE_TOKEN` was rotated to a new unused random value after the clean deploy.
+- Not checked on production: a signed-in browser session after helper removal (no test account left on production); desktop notification and picker UI were verified on preview and with local tests. The final clean production build differs from the smoke-tested helper build only by the removed helper route.

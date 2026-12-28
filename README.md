@@ -4,15 +4,15 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.4.0` is a draft and waits for approval. It is not published and not deployed to production. Production still runs `v1.3.0` (Home dashboard, Back button and What's new).
+- **Release:** `v1.4.0` is published and live on 28 December 2026 (emoji reactions, alert notification island and side menu switches).
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current build:** the clean `v1.4.0` build on preview only (temporary test route removed, ZZ-TEST data deleted). Production has the clean `v1.3.0` build.
+- **Current build:** the clean `v1.4.0` build on production and preview (temporary test route removed, ZZ-TEST data deleted). Production bundle `assets/index-Dvg_6-TQ.js`, Worker `worker-dist/worker.js` 533.8 kb.
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
 
-## Release v1.4.0 highlights (draft, 27 December 2026 — awaiting approval)
+## Release v1.4.0 highlights (published 28 December 2026)
 
 - **Emoji reactions on alerts:** every alert post has a React button. It opens a frosted Apple-style emoji picker with a quick row of 8 reactions (👍 ❤️ 😂 😮 😢 🙏 ✅ 👀), then a full picker with 9 categories, search, recently used and skin tones. Click once to react, click your own reaction again to remove it. Counts show as small pills with names on hover. Up to 12 different emoji per alert. Reactions update live for the channel; your own reactions are highlighted. The picker works with arrow keys, Enter and Esc; focus returns to React. Only channel members can react; the backend limits the rate and rejects text that is not an emoji.
 - **Alert notification island:** new alerts show in a pill at the top centre of the screen. It starts compact (status dot, workflow, channel and first line) and expands on hover, click or keyboard focus to show the alert text, time, status and severity, with Open, Reply, Mute channel and Dismiss. Reply posts to the alert thread in the app, with Enter to send, Esc to cancel, a sent checkmark and an error state with Retry. Up to 6 safe lines show; links become [link] and text is escaped in notifications. Several alerts group into one pill with a counter you can step through. It auto-dismisses after about 6 seconds unless hovered, focused or while typing. It hides for the channel you are viewing, while a sheet is open, during maintenance, for muted channels, when notifications are off, and groups bursts to at most one new pill per 3 seconds. Optional desktop notifications work when the tab is hidden; permission is asked only after you turn notifications on, with a clear message if blocked. Screen readers get `role="status"` and polite live updates; reduced motion and reduced transparency are respected.
