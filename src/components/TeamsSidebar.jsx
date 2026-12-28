@@ -201,6 +201,7 @@ export default function TeamsSidebar({ teams, activeTeam, activeChannelId, unrea
                   <Icon name="ChevronRight" size={13} className="team-chevron" />
                   <Avatar name={team.name} size="xs" color={team.avatarColor} />
                   <span className="team-row-name">{team.name}</span>
+                  {isOwner && <span className="team-owned-badge" title="You own this team">Owner</span>}
                   {team.privacy === 'private' && <Icon name="Lock" size={12} className="team-private-lock" label="Private team" />}
                 </button>
                 <IconButton

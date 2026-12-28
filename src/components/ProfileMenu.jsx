@@ -90,7 +90,6 @@ export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, sign
               What&apos;s new
               {hasUnseenNews && <span className="profile-news-dot" aria-label="New release" role="status" />}
             </MenuItem>
-            <MenuItem icon="Settings" onClick={() => select(() => navigate('/app/settings'))}>Settings</MenuItem>
             <MenuItem icon="ShieldCheck" onClick={() => select(() => navigate('/app/settings/security'))}>Security</MenuItem>
             <MenuItem icon="Lock" onClick={() => select(() => navigate('/app/settings/privacy'))}>Privacy and data</MenuItem>
             <div className="menu-sep" role="separator" />

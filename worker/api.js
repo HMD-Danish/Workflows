@@ -38,6 +38,7 @@ import { getMaintenanceState, publicMaintenanceState } from './maintenance.js';
 import * as subscribersApi from './subscribers.js';
 import * as releasesApi from './releases.js';
 import { homeDashboardRoute } from './dashboard.js';
+import { attachSocial, setAlertReaction, getAlertReactions, addAlertReply, updatePreferences } from './social.js';
 import { MAINTENANCE_PAUSE_RETRY_SECONDS } from '../shared/maintenance-policy.js';
 
 const errorMessages = {
@@ -150,6 +151,10 @@ function userOut(user) {
     createdAt: user.createdAt,
     role: user.role === 'admin' ? 'admin' : 'user',
     twoFactorEnabled: Boolean(user.twoFactorEnabled ?? user.totp_enabled),
+    preferences: {
+      notifications: user.notificationsEnabled === undefined ? true : Boolean(Number(user.notificationsEnabled)),
+      theme: user.themePreference || 'system',
+    },
   };
 }
 
@@ -948,8 +953,9 @@ async function getChannelAlerts({ env, params, user, url }) {
     ? await many(env, 'SELECT * FROM alerts WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?', params.id, before, limit + 1)
     : await many(env, 'SELECT * FROM alerts WHERE channel_id = ? ORDER BY id DESC LIMIT ?', params.id, limit + 1);
   const hasMore = rows.length > limit;
-  const page = rows.slice(0, limit).reverse();
-  return json({ alerts: page.map(serializeAlertRow), hasMore }, 200, { 'Cache-Control': 'no-store' });
+  const page = rows.slice(0, limit).reverse().map(serializeAlertRow);
+  await attachSocial(env, page, user.id);
+  return json({ alerts: page, hasMore }, 200, { 'Cache-Control': 'no-store' });
 }
 
 async function testAlert({ request, env, params, user, url }) {
@@ -972,7 +978,8 @@ async function testAlert({ request, env, params, user, url }) {
 async function getAlert({ env, params, user }) {
   const access = await alertAccess(env, user.id, Number.parseInt(params.id, 10) || 0);
   if (!access) throw httpError(404, 'Alert not found, or you do not have access.');
-  return json({ alert: serializeAlertRow(access.alert) }, 200, { 'Cache-Control': 'no-store' });
+  const [alert] = await attachSocial(env, [serializeAlertRow(access.alert)], user.id);
+  return json({ alert }, 200, { 'Cache-Control': 'no-store' });
 }
 
 async function submitAlert({ request, env, params, user }) {
@@ -1564,8 +1571,6 @@ route('GET', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { 
 route('POST', '/api/maintenance/unsubscribe', subscribersApi.unsubscribeRoute, { auth: false });
 route('GET', '/api/releases', releasesApi.listPublishedReleases);
 route('GET', '/api/home/dashboard', homeDashboardRoute);
-// TEMPORARY preview/production test helper. Removed before the final deploy.
-
 route('GET', '/api/admin/maintenance', adminRoute(maintenanceApi.getMaintenanceAdmin));
 route('PATCH', '/api/admin/maintenance', adminRoute(maintenanceApi.updateMaintenanceAdmin));
 route('POST', '/api/admin/maintenance/toggle', adminRoute(maintenanceApi.toggleMaintenanceAdmin));
@@ -1603,6 +1608,7 @@ route('POST', '/api/auth/logout', logout);
 route('GET', '/api/auth/me', me);
 route('GET', '/api/bootstrap', getBootstrap);
 route('PATCH', '/api/me', patchMe);
+route('PATCH', '/api/me/preferences', withBody(updatePreferences));
 route('POST', '/api/me/password', changePassword);
 
 route('GET', '/api/invites/:token', getInvite, { auth: false });
@@ -1631,6 +1637,9 @@ route('POST', '/api/channels/:id/test-alert', testAlert);
 
 route('GET', '/api/alerts/:id', getAlert);
 route('POST', '/api/alerts/:id/submit', submitAlert);
+route('GET', '/api/alerts/:id/reactions', getAlertReactions);
+route('POST', '/api/alerts/:id/reactions', withBody(setAlertReaction));
+route('POST', '/api/alerts/:id/replies', withBody(addAlertReply));
 
 route('GET', '/api/workflows', listWorkflows);
 route('GET', '/api/workflows/setup-options', workflowSetupOptions);

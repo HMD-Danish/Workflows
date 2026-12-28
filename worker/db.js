@@ -12,7 +12,9 @@ const SCHEMA = [
     totp_secret TEXT NOT NULL DEFAULT '',
     totp_pending TEXT NOT NULL DEFAULT '',
     totp_enabled INTEGER NOT NULL DEFAULT 0,
-    totp_recovery TEXT NOT NULL DEFAULT '[]'
+    totp_recovery TEXT NOT NULL DEFAULT '[]',
+    notifications_enabled INTEGER NOT NULL DEFAULT 1,
+    theme_preference TEXT NOT NULL DEFAULT 'system'
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -109,6 +111,20 @@ const SCHEMA = [
     format TEXT NOT NULL,
     payload TEXT NOT NULL,
     card TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS alert_reactions (
+    alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (alert_id, user_id, emoji)
+  )`,
+  `CREATE TABLE IF NOT EXISTS alert_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS runs (
@@ -254,6 +270,8 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS idx_workflows_channel ON workflows(channel_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_alerts_channel_id ON alerts(channel_id, id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_runs_workflow_id ON runs(workflow_id, id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_alert_reactions_alert ON alert_reactions(alert_id)',
+  'CREATE INDEX IF NOT EXISTS idx_alert_replies_alert ON alert_replies(alert_id, id)',
 ];
 
 const enc = new TextEncoder();
@@ -397,7 +415,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-25-maintenance-releases-v1';
+const SCHEMA_VERSION = '2026-12-27-social-preferences-v1';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -617,6 +635,22 @@ const EXTRA_SCHEMA = [
     count INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS alert_reactions (
+    alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (alert_id, user_id, emoji)
+  )`,
+  `CREATE TABLE IF NOT EXISTS alert_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id INTEGER NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_alert_reactions_alert ON alert_reactions(alert_id)',
+  'CREATE INDEX IF NOT EXISTS idx_alert_replies_alert ON alert_replies(alert_id, id)',
   'CREATE INDEX IF NOT EXISTS idx_subscribers_status ON subscribers(status, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_subscriber_queue_kind ON subscriber_queue(kind, id)',
   'CREATE INDEX IF NOT EXISTS idx_releases_status ON releases(status, hidden, published_at)',
@@ -675,7 +709,7 @@ async function migrateFeatureColumns(env) {
   await addCols('teams', [['description', "TEXT NOT NULL DEFAULT ''"], ['privacy', "TEXT NOT NULL DEFAULT 'private'"], ['avatar_color', "TEXT NOT NULL DEFAULT ''"]]);
   await addCols('channels', [['post_permission', "TEXT NOT NULL DEFAULT 'everyone'"], ['archived', 'INTEGER NOT NULL DEFAULT 0']]);
   await addCols('channel_prefs', [['notification_level', "TEXT NOT NULL DEFAULT 'all'"]]);
-  await addCols('users', [['totp_recovery', "TEXT NOT NULL DEFAULT '[]'"]]);
+  await addCols('users', [['totp_recovery', "TEXT NOT NULL DEFAULT '[]'"], ['notifications_enabled', 'INTEGER NOT NULL DEFAULT 1'], ['theme_preference', "TEXT NOT NULL DEFAULT 'system'"]]);
   await addCols('sessions', [
     ['ip', "TEXT NOT NULL DEFAULT ''"], ['user_agent', "TEXT NOT NULL DEFAULT ''"],
     ['city', "TEXT NOT NULL DEFAULT ''"], ['country', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'INTEGER NOT NULL DEFAULT 0'],

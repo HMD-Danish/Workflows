@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { on } from '../lib/bus.js';
 import { useApp } from '../lib/auth.jsx';
@@ -10,6 +10,7 @@ import {
 import { Icon } from '../components/Icon.jsx';
 import { Avatar, Button, IconButton, LogoMark, MenuItem, PopMenu, Spinner } from '../components/ui.jsx';
 import AlertCard from '../components/AlertCard.jsx';
+import EmojiPicker, { burstEmoji } from '../components/EmojiPicker.jsx';
 import StepFlowPanel from '../components/StepFlow.jsx';
 import { ManageChannelDialog, SnippetsDialog } from '../components/ChannelDialogs.jsx';
 import { WorkflowsHubDialog } from '../components/WorkflowDialogs.jsx';
@@ -29,33 +30,65 @@ function writeLocal(key, value) {
   } catch { /* storage is optional */ }
 }
 
-function AlertRow({ alert, isNew, onSubmit }) {
-  const reactKey = `ft:react:${alert.id}`;
-  const replyKey = `ft:reply:${alert.id}`;
-  const [reacted, setReacted] = useState(() => readLocal(reactKey) === '1');
+function AlertRow({ alert, isNew, onSubmit, highlighted = false }) {
+  const { user } = useApp();
+  const { toast } = useToast();
+  const [reactions, setReactions] = useState(() => alert.reactions || []);
+  const [replies, setReplies] = useState(() => alert.replies || []);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const reactBtnRef = useRef(null);
   const [replyOpen, setReplyOpen] = useState(false);
-  const [reply, setReply] = useState(() => readLocal(replyKey));
   const [draft, setDraft] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState('');
+  const pendingRef = useRef(new Set());
 
-  const toggleReaction = () => {
-    const next = !reacted;
-    setReacted(next);
-    writeLocal(reactKey, next ? '1' : '');
+  useEffect(() => { setReactions(alert.reactions || []); }, [alert.id, alert.reactions]);
+  useEffect(() => { setReplies(alert.replies || []); }, [alert.id, alert.replies]);
+
+  const setReaction = async (emoji, active) => {
+    const key = `${alert.id}:${emoji}`;
+    if (pendingRef.current.has(key)) return;
+    pendingRef.current.add(key);
+    if (active) burstEmoji(reactBtnRef.current);
+    try {
+      const result = await api(`/alerts/${alert.id}/reactions`, { method: 'POST', body: { emoji, active } });
+      setReactions(result.reactions || []);
+    } catch (failure) {
+      toast(errorText(failure, 'Your reaction was not saved.'), 'error');
+    } finally {
+      pendingRef.current.delete(key);
+    }
   };
 
-  const submitReply = (event) => {
+  const toggleEmoji = (emoji) => {
+    const existing = reactions.find((item) => item.emoji === emoji);
+    const mine = Boolean(existing?.users?.some((person) => person.id === user?.id));
+    return setReaction(emoji, !mine);
+  };
+
+  const submitReply = async (event) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    setReply(text);
-    writeLocal(replyKey, text);
-    setDraft('');
-    setReplyOpen(false);
+    if (!text || replyBusy) return;
+    setReplyBusy(true);
+    setReplyError('');
+    try {
+      const result = await api(`/alerts/${alert.id}/replies`, { method: 'POST', body: { text } });
+      const reply = result.reply;
+      setReplies((items) => (items.some((item) => item.id === reply.id) ? items : [...items, reply]));
+      setDraft('');
+      setReplyOpen(false);
+    } catch (failure) {
+      setReplyError(errorText(failure, 'Your reply was not sent.'));
+    } finally {
+      setReplyBusy(false);
+    }
   };
 
   return (
     <article
-      className={cx('alert-row', 'alert-post', 'glass', `status-${alert.status}`, isNew && 'is-new')}
+      className={cx('alert-row', 'alert-post', 'glass', `status-${alert.status}`, isNew && 'is-new', highlighted && 'is-highlighted')}
       data-testid="alert-row"
       data-status={alert.status}
       data-incident={alert.incidentNumber}
@@ -69,22 +102,48 @@ function AlertRow({ alert, isNew, onSubmit }) {
 
         <div className="alert-actions">
           <button
+            ref={reactBtnRef}
             type="button"
-            className={cx('post-action', reacted && 'is-active')}
-            aria-pressed={reacted}
-            title="Add a thumbs up reaction"
-            onClick={toggleReaction}
+            className={cx('post-action', pickerOpen && 'is-active')}
+            aria-haspopup="dialog"
+            aria-expanded={pickerOpen}
+            title="React with an emoji"
+            onClick={() => setPickerOpen((value) => !value)}
           >
             <Icon name="SmilePlus" size={14} />
             <span>React</span>
           </button>
-          {reacted && <span className="reaction-chip" role="status">👍 1</span>}
+          {reactions.map((reaction) => {
+            const mine = Boolean(reaction.users?.some((person) => person.id === user?.id));
+            const names = (reaction.users || []).map((person) => person.name).join(', ');
+            return (
+              <button
+                key={reaction.emoji}
+                type="button"
+                className={cx('reaction-pill', mine && 'is-mine')}
+                aria-pressed={mine}
+                aria-label={`${reaction.emoji} ${reaction.count} ${reaction.count === 1 ? 'reaction' : 'reactions'} from ${names}${mine ? '. Click to remove your reaction.' : '. Click to react.'}`}
+                title={names ? `${names}` : 'Reaction'}
+                onClick={() => toggleEmoji(reaction.emoji)}
+              >
+                <span className="reaction-emoji" aria-hidden="true">{reaction.emoji}</span>
+                <span className="reaction-count">{reaction.count}</span>
+              </button>
+            );
+          })}
+          <EmojiPicker
+            open={pickerOpen}
+            anchorEl={reactBtnRef.current}
+            onPick={(emoji) => toggleEmoji(emoji)}
+            onRecentPick={(emoji) => toggleEmoji(emoji)}
+            onClose={() => setPickerOpen(false)}
+          />
           <button
             type="button"
             className="post-action"
             aria-expanded={replyOpen}
             title="Reply to this alert"
-            onClick={() => setReplyOpen((value) => !value)}
+            onClick={() => { setReplyOpen((value) => !value); setReplyError(''); }}
           >
             <Icon name="CornerDownRight" size={14} />
             <span>Reply</span>
@@ -97,17 +156,23 @@ function AlertRow({ alert, isNew, onSubmit }) {
               className="alert-reply-input"
               type="text"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); if (replyError) setReplyError(''); }}
               placeholder="Write a short reply…"
               aria-label="Reply text"
               maxLength={280}
               autoFocus
-           />
-            <Button type="submit" variant="primary" size="sm" disabled={!draft.trim()}>Send</Button>
+              disabled={replyBusy}
+            />
+            <Button type="submit" variant="primary" size="sm" loading={replyBusy} disabled={!draft.trim()}>{replyError ? 'Retry' : 'Send'}</Button>
+            {replyError && <span className="alert-reply-error" role="alert">{replyError}</span>}
           </form>
         )}
-        {!replyOpen && reply && (
-          <p className="alert-reply-line"><strong>You</strong> {reply}</p>
+        {replies.length > 0 && (
+          <div className="alert-replies" data-testid="alert-replies">
+            {replies.map((reply) => (
+              <p key={reply.id} className="alert-reply-line"><strong>{reply.name}</strong> {reply.text}</p>
+            ))}
+          </div>
         )}
       </div>
     </article>
@@ -121,6 +186,9 @@ function AlertRow({ alert, isNew, onSubmit }) {
 export default function ChannelPage({ channel, team, refreshBoot, clearUnread, onOpenCreateChannel }) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
+  const targetAlertId = searchParams.get('alert') || '';
+  const [highlightId, setHighlightId] = useState('');
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -347,6 +415,40 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
   useEffect(() => on('alert.created', (event) => {
     if (event?.channelId === channelIdRef.current) receiveAlert(event.alert);
   }), [receiveAlert]);
+
+  // Live reactions and replies from everyone in the channel.
+  useEffect(() => on('alert.reactions', (event) => {
+    if (!event || event.channelId !== channelIdRef.current) return;
+    setAlerts((items) => items.map((item) => (item.id === event.alertId ? { ...item, reactions: event.reactions || [] } : item)));
+  }), []);
+
+  useEffect(() => {
+    const applyReply = (event) => {
+      if (!event || event.channelId !== channelIdRef.current || !event.reply) return;
+      setAlerts((items) => items.map((item) => {
+        if (item.id !== event.alertId) return item;
+        const known = item.replies || [];
+        if (known.some((reply) => reply.id === event.reply.id)) return item;
+        return { ...item, replies: [...known, event.reply] };
+      }));
+    };
+    const offLive = on('alert.reply', applyReply);
+    const offLocal = on('alert.reply.local', applyReply);
+    return () => { offLive(); offLocal(); };
+  }, []);
+
+  // Open from the notification island: jump to that alert and highlight it.
+  useEffect(() => {
+    if (!initialized || !targetAlertId) return undefined;
+    if (!alerts.some((item) => String(item.id) === String(targetAlertId))) return undefined;
+    setHighlightId(String(targetAlertId));
+    const timer = setTimeout(() => {
+      const el = scrollRef.current?.querySelector(`[data-alert-id="${String(targetAlertId).replace(/"/g, '')}"]`);
+      el?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    }, 60);
+    const clear = setTimeout(() => setHighlightId(''), 3200);
+    return () => { clearTimeout(timer); clearTimeout(clear); };
+  }, [initialized, targetAlertId, alerts.length]);
 
   useEffect(() => on('ws.open', async (event) => {
     if (!event?.reconnected) return;
@@ -643,6 +745,7 @@ export default function ChannelPage({ channel, team, refreshBoot, clearUnread, o
                 alert={alert}
                 isNew={newIds.has(alert.id)}
                 onSubmit={(payload) => handleSubmitCard(alert.id, payload)}
+                highlighted={String(alert.id) === highlightId}
              />
             ))}
             <div className="feed-bottom-spacer" aria-hidden="true" />

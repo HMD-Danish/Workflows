@@ -1,0 +1,784 @@
+/* ==========================================================================
+   FlowTeams — reactions, emoji picker, notification island, side menu controls
+   Apple Liquid Glass: frosted material, hairline edge, springs, theme tokens.
+   ========================================================================== */
+
+/* Smooth theme cross-fade (class added only while switching). */
+html.theme-fade body,
+html.theme-fade .rail,
+html.theme-fade .glass,
+html.theme-fade .app-shell::before,
+html.theme-fade .settings-card,
+html.theme-fade .alert-post {
+  transition: background-color 0.36s ease, color 0.36s ease, border-color 0.36s ease, box-shadow 0.36s ease;
+}
+
+/* --------------------------------------------------------------------------
+   Side menu switches
+   -------------------------------------------------------------------------- */
+
+.side-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.22s ease, color 0.22s ease, border-color 0.22s ease, transform 0.3s var(--spring);
+}
+
+.side-switch:hover {
+  background: var(--glass-inset);
+  color: var(--text);
+}
+
+.side-switch:active {
+  transform: scale(0.985);
+}
+
+.side-switch:focus-visible {
+  outline: none;
+  border-color: var(--teal-line);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+  color: var(--text);
+}
+
+.side-switch-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: var(--text-2);
+  transition: color 0.22s ease;
+}
+
+.side-switch.is-on .side-switch-icon {
+  color: var(--text);
+}
+
+.side-switch-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-switch-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 51px;
+  height: 31px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 38%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 14%, transparent), inset 0 0 0 1px var(--stroke-2);
+  transition: background-color 0.32s ease, box-shadow 0.32s ease;
+}
+
+.side-switch.is-on .side-switch-track {
+  background: var(--teal);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--teal-deep) 40%, transparent);
+}
+
+/* Notifications switch turns Apple green when on. */
+.side-switch-notifications.is-on .side-switch-track {
+  background: var(--green);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--green-text) 40%, transparent);
+}
+
+.side-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 999px;
+  background: var(--white);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--black) 22%, transparent), 0 1px 1px color-mix(in srgb, var(--black) 10%, transparent);
+  transition: transform 0.42s var(--spring), width 0.26s var(--spring);
+  will-change: transform;
+}
+
+.side-switch.is-on .side-switch-knob {
+  transform: translateX(20px);
+}
+
+/* Knob stretches while pressed, then springs across. */
+.side-switch:active .side-switch-knob {
+  width: 33px;
+}
+
+.side-switch.is-on:active .side-switch-knob {
+  transform: translateX(14px);
+}
+
+.rail.is-collapsed .rail-prefs {
+  align-items: center;
+}
+
+.side-switch.is-collapsed {
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0 auto;
+  border-radius: 13px;
+}
+
+.side-switch.is-collapsed .side-switch-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.side-switch.is-collapsed.is-on {
+  background: var(--teal-soft);
+  border-color: var(--teal-line);
+  color: var(--teal-deep);
+}
+
+.side-switch.is-collapsed.is-on .side-switch-icon {
+  color: var(--teal-deep);
+}
+
+.rail-prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 4px 8px;
+}
+
+/* Owned team badge */
+.team-owned-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--teal-line);
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 16px;
+}
+
+.rail.is-collapsed .team-owned-badge {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Reactions and emoji picker
+   -------------------------------------------------------------------------- */
+
+.reaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 999px;
+  background: var(--glass-inset);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.28s var(--spring);
+  animation: reaction-pop 0.42s var(--spring) both;
+}
+
+.reaction-pill:hover {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--teal-line);
+}
+
+.reaction-pill:active {
+  transform: scale(0.94);
+}
+
+.reaction-pill.is-mine {
+  background: var(--teal-soft);
+  border-color: var(--teal-line);
+  color: var(--teal-deep);
+}
+
+.reaction-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.reaction-count {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes reaction-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.14); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.alert-reply-error {
+  color: var(--red-text);
+  font-size: 11.5px;
+}
+
+.alert-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.alert-row.is-highlighted {
+  animation: alert-highlight 2.6s ease both;
+}
+
+@keyframes alert-highlight {
+  0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 42%, transparent), var(--shadow); }
+  100% { box-shadow: var(--shadow); }
+}
+
+.emoji-popover {
+  position: fixed;
+  z-index: 1200;
+  width: 336px;
+  padding: 10px;
+  border-radius: 24px;
+  background: var(--glass-strong);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in srgb, var(--white) 55%, transparent);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  backdrop-filter: blur(34px) saturate(190%);
+  transform-origin: var(--bloom-x) var(--bloom-y);
+  animation: emoji-bloom 0.36s var(--spring) both;
+}
+
+.emoji-popover.is-unpositioned {
+  visibility: hidden;
+}
+
+@keyframes emoji-bloom {
+  0% { transform: scale(0.35); opacity: 0; border-radius: 99px; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.emoji-quick {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 2px;
+}
+
+.emoji-cell {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.26s var(--spring);
+}
+
+.emoji-cell:hover {
+  background: var(--glass-inset);
+  transform: scale(1.16);
+}
+
+.emoji-cell:active {
+  transform: scale(0.92);
+}
+
+.emoji-cell:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+
+.emoji-more {
+  color: var(--text-2);
+}
+
+.emoji-more.is-active {
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+}
+
+.emoji-full {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--stroke-2);
+  animation: emoji-full-in 0.26s var(--ease-out) both;
+}
+
+@keyframes emoji-full-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.emoji-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 12px;
+  background: var(--glass-inset);
+  color: var(--text-2);
+}
+
+.emoji-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.emoji-tone-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.emoji-tone-label,
+.emoji-section-label {
+  margin-right: 6px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.emoji-tone {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.24s var(--spring);
+}
+
+.emoji-tone:hover { background: var(--glass-inset); transform: scale(1.08); }
+.emoji-tone.is-active { background: var(--teal-soft); border-color: var(--teal-line); }
+
+.emoji-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.emoji-cat {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.emoji-cat:hover { background: var(--glass-inset); color: var(--text); }
+.emoji-cat.is-active { background: var(--teal-soft); border-color: var(--teal-line); color: var(--teal-deep); }
+
+.emoji-recent {
+  margin-bottom: 6px;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  max-height: 196px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.emoji-grid.is-recent {
+  grid-template-columns: repeat(8, 1fr);
+}
+
+.emoji-empty {
+  grid-column: 1 / -1;
+  margin: 8px 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Alert notification island (top centre Dynamic Island-style pill)
+   -------------------------------------------------------------------------- */
+
+.alert-island-layer {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 900;
+  width: min(680px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.alert-island {
+  pointer-events: auto;
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: var(--glass-strong);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in srgb, var(--white) 55%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+  transition: width 0.42s var(--spring), border-radius 0.4s var(--spring), padding 0.3s ease, box-shadow 0.25s ease;
+  animation: island-enter 0.46s var(--spring) both;
+}
+
+.alert-island:focus-visible {
+  box-shadow: 0 0 0 3px var(--teal-soft), var(--shadow-lift);
+  border-color: var(--teal-line);
+}
+
+.alert-island.is-expanded {
+  width: min(560px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 26px;
+  cursor: default;
+}
+
+@keyframes island-enter {
+  0% { transform: translateY(-26px) scale(0.72); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.alert-island-compact {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.alert-island.is-expanded .alert-island-compact {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--stroke-2);
+  white-space: normal;
+  flex-wrap: wrap;
+}
+
+.alert-island-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 22%, transparent);
+}
+
+.alert-island-dot.severity-critical,
+.alert-island-dot.severity-high { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 24%, transparent); }
+.alert-island-dot.severity-warning,
+.alert-island-dot.severity-medium { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 26%, transparent); }
+.alert-island-dot.severity-info,
+.alert-island-dot.severity-low { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
+
+.alert-island-workflow {
+  font-weight: 730;
+  color: var(--text);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-island-sep {
+  color: var(--text-3);
+}
+
+.alert-island-channel {
+  color: var(--text-2);
+}
+
+.alert-island-first {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.alert-island-new {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.alert-island-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: var(--glass-inset);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.island-step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.island-step:hover { background: var(--teal-soft); color: var(--teal-deep); }
+
+.alert-island-expanded {
+  animation: island-expand 0.4s var(--spring) both;
+  transform-origin: top center;
+}
+
+@keyframes island-expand {
+  0% { opacity: 0; transform: translateY(-6px) scaleY(0.86); }
+  100% { opacity: 1; transform: none; }
+}
+
+.island-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.island-head-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.island-head-title strong { color: var(--text); }
+.island-dot-sep { color: var(--text-3); }
+
+.island-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.island-status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--glass-inset);
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.island-status.is-resolved { background: var(--green-bg); color: var(--green-text); }
+.island-status.is-acknowledged { background: var(--amber-bg); color: var(--amber-text); }
+.island-status.is-triggered { background: var(--red-bg); color: var(--red-text); }
+
+.island-severity {
+  font-weight: 700;
+}
+
+.island-severity.severity-critical,
+.island-severity.severity-high { color: var(--red-text); }
+.island-severity.severity-warning,
+.island-severity.severity-medium { color: var(--amber-text); }
+.island-severity.severity-info,
+.island-severity.severity-low { color: var(--green-text); }
+
+.island-lines {
+  margin: 10px 0 12px;
+  max-height: 132px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.island-lines p {
+  margin: 0 0 3px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.island-lines p:first-child {
+  color: var(--text);
+  font-weight: 620;
+}
+
+.island-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.island-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 999px;
+  background: var(--glass-inset);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.26s var(--spring), border-color 0.18s ease;
+}
+
+.island-btn:hover { background: var(--surface); border-color: var(--teal-line); }
+.island-btn:active { transform: scale(0.95); }
+.island-btn.is-primary { background: var(--teal); border-color: var(--teal); color: var(--white); }
+.island-btn.is-primary:hover { background: var(--teal-strong); }
+.island-btn:disabled { opacity: 0.55; cursor: default; }
+
+.island-reply {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.island-reply-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 999px;
+  outline: none;
+  background: var(--glass-inset);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.island-reply-input:focus {
+  border-color: var(--teal-line);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.island-reply-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green-text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.island-reply-error {
+  flex-basis: 100%;
+  color: var(--red-text);
+  font-size: 11.5px;
+}
+
+/* Accessibility: Reduce Motion, Reduce Transparency, high contrast */
+@media (prefers-reduced-motion: reduce) {
+  .alert-island,
+  .alert-island-expanded,
+  .emoji-popover,
+  .emoji-full,
+  .reaction-pill,
+  .alert-row.is-highlighted {
+    animation: none !important;
+    transition: none !important;
+  }
+  .alert-island.is-expanded { padding: 14px 16px; }
+  .side-switch-knob { transition: none !important; }
+  .side-switch:active .side-switch-knob { width: 27px; }
+  .side-switch.is-on:active .side-switch-knob { transform: translateX(20px); }
+  html.theme-fade body,
+  html.theme-fade .rail,
+  html.theme-fade .glass,
+  html.theme-fade .settings-card { transition: none !important; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .alert-island,
+  .emoji-popover {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .alert-island,
+  .emoji-popover {
+    background: var(--surface);
+    border-color: var(--text);
+  }
+  .side-switch,
+  .island-btn,
+  .reaction-pill {
+    border-color: var(--text-2);
+  }
+}
