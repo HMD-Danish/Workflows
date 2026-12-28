@@ -4,13 +4,22 @@
 
 FlowTeams is a small, real Teams-style workspace for **channels and webhook alert workflows only**. Apps send JSON to a private workflow webhook URL, and each alert appears as a clean post in a channel feed, live.
 
-- **Release:** `v1.4.0` is published and live on 28 December 2026 (emoji reactions, alert notification island and side menu switches).
+- **Release:** `v1.4.0` is published and live on 28 December 2026. `v1.5.0` (React Bits UI: redesigned profile card, guided setup, status icons, switches, sign-out animation, code entry) is a draft on preview, waiting for approval.
 - **Production URL (Freebuff Sites, current build):** https://workflows.freebuff.site/
 - **Preview URL:** https://workflows-sl8yp6-preview.freebuff.site/
-- **Current build:** the clean `v1.4.0` build on production and preview (temporary test route removed, ZZ-TEST data deleted). Production bundle `assets/index-Dvg_6-TQ.js`, Worker `worker-dist/worker.js` 533.8 kb.
+- **Current build:** production runs the clean `v1.4.0` build (`assets/index-Dvg_6-TQ.js`, Worker 533.8 kb). Preview runs the `v1.5.0` draft (`assets/index-CE-g0_NP.js`, shared `motion` chunk, lazy `Stepper` and `CodeSlots` chunks), temporary test route removed and ZZ-TEST data deleted.
 - **Legacy host (old build only, see Known issue 1):** https://workflow.freebuff.site/
 
 See [Known issues](#known-issues) for the difference between the two live hosts.
+
+## Release v1.5.0 highlights (draft on preview, not yet published)
+
+- **Redesigned profile card:** the bottom-right profile card, Settings > Profile and About me use a frosted SpotlightCard with the avatar, name, email, status line and the same actions (What's new, Give feedback, Connect on LinkedIn, About me, Security, Privacy and data, Sign out).
+- **Guided setup:** new accounts get a six-step onboarding (welcome, team, channel, optional webhook workflow with copy and Send test alert, notifications, done). Progress is kept in the browser; completed or skipped setup writes one flag once. Existing accounts and admins do not see it. Settings has "Replay setup guide" which creates nothing.
+- **Clearer status icons:** step flows, workflow rows, history, admin checks and Home health lists use StatusMark with text labels.
+- **Smoother switches:** every toggle uses an Apple-style SquishSwitch with optimistic updates and rollback.
+- **Sign-out animation:** Sign out and other commit buttons use a click-to-confirm fill that can be cancelled with a second click or Escape.
+- **New code entry:** all 6-digit codes use CodeSlots with autofocus, paste, success and error states; recovery codes keep a normal input.
 
 ## Release v1.4.0 highlights (published 28 December 2026)
 
@@ -245,6 +254,8 @@ render.yaml             Render Blueprint (Node alternative)
 8. **No chat, calendar, calls, files or AI.** This is by design; only Alerts, Workflows and Settings exist.
 
 ## Credits
+
+UI components adapted from [React Bits](https://github.com/DavidHDev/react-bits) by David Haz (MIT with Commons Clause; see [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md)).
 
 Designed and built by Hakeem Mohammad Danish, Cloud Infrastructure Services, Cognizant. Personal project, not an official Cognizant product. [LinkedIn](https://www.linkedin.com/in/hakeem-mohammad-danish-631188324/)
 

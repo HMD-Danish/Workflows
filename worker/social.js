@@ -198,25 +198,32 @@ export async function addAlertReply({ request, env, params, user, body }) {
   return { ok: true, reply };
 }
 
-// PATCH /api/me/preferences { notifications, theme }
+// PATCH /api/me/preferences { notifications, theme, onboarded }
 export async function updatePreferences({ env, user, body }) {
-  const current = await one(env, 'SELECT notifications_enabled, theme_preference FROM users WHERE id = ?', user.id);
+  const current = await one(env, 'SELECT notifications_enabled, theme_preference, onboarded FROM users WHERE id = ?', user.id);
   const currentNotif = current ? (Number(current.notifications_enabled) ? 1 : 0) : 1;
   const currentTheme = current?.theme_preference || 'system';
+  const currentOnboarded = current ? (Number(current.onboarded) ? 1 : 0) : 1;
   let nextNotif = currentNotif;
   let nextTheme = currentTheme;
+  let nextOnboarded = currentOnboarded;
   if (body?.notifications !== undefined) nextNotif = body.notifications ? 1 : 0;
   if (body?.theme !== undefined) {
     if (!['system', 'light', 'dark'].includes(body.theme)) throw httpError(400, 'Choose system, light or dark.');
     nextTheme = body.theme;
   }
+  // One-way flag: set once when setup is completed or skipped.
+  if (body?.onboarded === true) nextOnboarded = 1;
   if (nextNotif !== currentNotif) {
     await run(env, 'UPDATE users SET notifications_enabled = ? WHERE id = ?', nextNotif, user.id);
   }
   if (nextTheme !== currentTheme) {
     await run(env, 'UPDATE users SET theme_preference = ? WHERE id = ?', nextTheme, user.id);
   }
-  return { ok: true, preferences: { notifications: !!nextNotif, theme: nextTheme } };
+  if (nextOnboarded !== currentOnboarded) {
+    await run(env, 'UPDATE users SET onboarded = 1 WHERE id = ? AND onboarded = 0', user.id);
+  }
+  return { ok: true, preferences: { notifications: !!nextNotif, theme: nextTheme, onboarded: !!nextOnboarded } };
 }
 
 export { requestIp };

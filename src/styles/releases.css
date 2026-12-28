@@ -84,13 +84,6 @@
 .maintenance-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .maintenance-switch-row strong { display: block; font-size: 0.95rem; margin-bottom: 4px; }
 .maintenance-switch-row span { display: block; font-size: 0.82rem; line-height: 1.45; color: var(--text-2); }
-.maintenance-toggle { width: 54px; height: 32px; flex: 0 0 auto; transition: transform 0.32s var(--spring), background 0.25s ease; }
-.maintenance-toggle:hover { transform: scaleX(1.08); }
-.maintenance-toggle:active { transform: scaleX(1.2); }
-.maintenance-toggle .admin-toggle-knob { width: 26px; height: 26px; }
-.maintenance-toggle:active .admin-toggle-knob { width: 34px; }
-.maintenance-toggle.is-on .admin-toggle-knob { transform: translateX(22px); }
-.maintenance-toggle.is-on:active .admin-toggle-knob { transform: translateX(16px); }
 .maintenance-switch-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .maintenance-admin-note { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--text-2); }
 .maintenance-warning {
@@ -271,6 +264,5 @@
 @media (prefers-reduced-motion: reduce) {
   .maintenance-card, .maintenance-banner, .success-pop, .profile-news-dot,
   .maintenance-preview-blob, .maintenance-pulse { animation: none !important; }
-  .maintenance-toggle, .maintenance-toggle .admin-toggle-knob { transition: none !important; }
   .maintenance-preview-blob { display: none; }
 }

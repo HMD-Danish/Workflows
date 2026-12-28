@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api.js';
+import Switch from './ui/Switch.jsx';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
 import { Button, Modal, Spinner } from './ui.jsx';
@@ -433,6 +434,7 @@ export default function AdminReleases() {
               : 'This permanently deletes the release and its items.'}
           confirmLabel={authAction.action === 'publish' ? 'Publish release' : authAction.action === 'unpublish' ? 'Hide release' : 'Delete release'}
           danger={authAction.action !== 'publish'}
+          holdConfirm
           busy={dialogBusy}
           error={dialogError}
           onCancel={() => !dialogBusy && setAuthAction(null)}
@@ -461,8 +463,8 @@ export default function AdminReleases() {
                   </div>
                 );
               })()}
-              <label className="maintenance-opt"><input type="checkbox" checked={emailSubscribers} onChange={(event) => setEmailSubscribers(event.target.checked)} /><span>Also email subscribers (opted in to release emails)</span></label>
-              <label className="maintenance-opt"><input type="checkbox" checked={postSystemHealth} onChange={(event) => setPostSystemHealth(event.target.checked)} /><span>Also post to the system-health channel</span></label>
+              <div className="maintenance-opt maintenance-opt-switch"><span>Also email subscribers (opted in to release emails)</span><Switch checked={emailSubscribers} onChange={setEmailSubscribers} ariaLabel="Also email subscribers" tone="success" /></div>
+              <div className="maintenance-opt maintenance-opt-switch"><span>Also post to the system-health channel</span><Switch checked={postSystemHealth} onChange={setPostSystemHealth} ariaLabel="Also post to the system-health channel" tone="success" /></div>
             </>
           )}
           {(authAction.action === 'unpublish' || authAction.action === 'delete') && (

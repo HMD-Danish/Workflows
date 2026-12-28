@@ -4,6 +4,7 @@ import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
 import { Button, Modal, Spinner } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
+import StatusMark from '../components/ui/StatusMark.jsx';
 import { cx, errorText, formatRelative, prefersReducedMotion } from '../lib/utils.js';
 
 const STATUS_COPY = {
@@ -306,8 +307,13 @@ export default function HomePage({ user, onOpenWhatsNew, onCreateChannel, onRefr
           </div>
           <div className="home-head-side">
             <span className={cx('home-status-chip', `is-${systemStatus || 'unknown'}`)} role="status">
-              <span className="home-status-dot" aria-hidden="true" />
-              {statusLabel}
+              <StatusMark
+                status={systemStatus === 'ok' ? 'done' : systemStatus === 'degraded' ? 'failed' : systemStatus === 'maintenance' ? 'cancelled' : 'pending'}
+                label={statusLabel}
+                size={16}
+                fontSize={13}
+                strike={false}
+              />
             </span>
             <span className="home-updated" aria-live="polite">
               {updatedAt ? `Last updated ${clockTime(updatedAt)}` : 'Waiting for data'}
@@ -388,7 +394,11 @@ export default function HomePage({ user, onOpenWhatsNew, onCreateChannel, onRefr
                   <ul className="home-list">
                     {workflows.recent.map((workflow) => (
                       <li key={workflow.id} className="home-wf-row">
-                        <span className={cx('home-dot is-pulsing', `is-${workflow.status}`)} aria-hidden="true" />
+                        <StatusMark
+                          status={workflow.status === 'failed' ? 'failed' : workflow.status === 'off' ? 'cancelled' : 'done'}
+                          size={16}
+                          strike={false}
+                        />
                         <span className="home-row-title">{workflow.name}<small>{workflow.channelName ? `#${workflow.channelName}` : ''}</small></span>
                         <span className="home-row-meta">{workflow.status === 'failed' ? 'Failed' : workflow.status === 'off' ? 'Off' : 'Active'}</span>
                       </li>

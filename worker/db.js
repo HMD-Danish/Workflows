@@ -14,7 +14,8 @@ const SCHEMA = [
     totp_enabled INTEGER NOT NULL DEFAULT 0,
     totp_recovery TEXT NOT NULL DEFAULT '[]',
     notifications_enabled INTEGER NOT NULL DEFAULT 1,
-    theme_preference TEXT NOT NULL DEFAULT 'system'
+    theme_preference TEXT NOT NULL DEFAULT 'system',
+    onboarded INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -415,7 +416,7 @@ async function migrateAdmin(env) {
   }
 }
 
-const SCHEMA_VERSION = '2026-12-27-social-preferences-v1';
+const SCHEMA_VERSION = '2026-12-28-onboarding-flag-v1';
 const CORE_TABLES = [
   'users', 'sessions', 'teams', 'team_members', 'team_invites', 'channels', 'channel_members',
   'channel_prefs', 'workflows', 'alerts', 'runs', 'card_submissions', 'audits', 'app_config', 'feedback',
@@ -709,7 +710,7 @@ async function migrateFeatureColumns(env) {
   await addCols('teams', [['description', "TEXT NOT NULL DEFAULT ''"], ['privacy', "TEXT NOT NULL DEFAULT 'private'"], ['avatar_color', "TEXT NOT NULL DEFAULT ''"]]);
   await addCols('channels', [['post_permission', "TEXT NOT NULL DEFAULT 'everyone'"], ['archived', 'INTEGER NOT NULL DEFAULT 0']]);
   await addCols('channel_prefs', [['notification_level', "TEXT NOT NULL DEFAULT 'all'"]]);
-  await addCols('users', [['totp_recovery', "TEXT NOT NULL DEFAULT '[]'"], ['notifications_enabled', 'INTEGER NOT NULL DEFAULT 1'], ['theme_preference', "TEXT NOT NULL DEFAULT 'system'"]]);
+  await addCols('users', [['totp_recovery', "TEXT NOT NULL DEFAULT '[]'"], ['notifications_enabled', 'INTEGER NOT NULL DEFAULT 1'], ['theme_preference', "TEXT NOT NULL DEFAULT 'system'"], ['onboarded', 'INTEGER NOT NULL DEFAULT 1']]);
   await addCols('sessions', [
     ['ip', "TEXT NOT NULL DEFAULT ''"], ['user_agent', "TEXT NOT NULL DEFAULT ''"],
     ['city', "TEXT NOT NULL DEFAULT ''"], ['country', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'INTEGER NOT NULL DEFAULT 0'],

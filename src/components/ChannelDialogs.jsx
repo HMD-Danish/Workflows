@@ -6,6 +6,7 @@ import { cx, errorText, pointerOrigin, readCssToken } from '../lib/utils.js';
 import {
   Button, ConfirmDialog, CopyButton, IconButton, Modal, RunSteps, SearchSelect, Segmented, Spinner,
 } from './ui.jsx';
+import Switch from './ui/Switch.jsx';
 import { Icon } from './Icon.jsx';
 
 // ---------------------------------------------------------------------------
@@ -134,7 +135,7 @@ export function CreateTeamDialog({ open, onClose, onCreated, origin = null }) {
               </div>
             </div>
             {members.length > 0 && <ul className="member-list">{members.map((item) => <li key={item.email}><span><strong>{item.email}</strong><small>{item.role}</small></span><IconButton label={`Delete ${item.email}`} onClick={() => setMembers((items) => items.filter((m) => m.email !== item.email))}><Icon name="X" size={15} /></IconButton></li>)}</ul>}
-            <label className="ret-toggle-row"><span><strong>Also create an invite link</strong><small>Share one link so other people can join as Members.</small></span><input type="checkbox" checked={inviteLink} onChange={(event) => setInviteLink(event.target.checked)} className="admin-toggle" /></label>
+            <div className="ret-toggle-row"><span><strong>Also create an invite link</strong><small>Share one link so other people can join as Members.</small></span><Switch checked={inviteLink} onChange={setInviteLink} ariaLabel="Also create an invite link" /></div>
           </>
         )}
         {step === 3 && (
@@ -247,10 +248,10 @@ export function CreateChannelDialog({ open, onClose, onCreated, initialTeamId = 
           <span className="field-label">Who can post</span>
           <Segmented label="Who can post" value={postPermission} onChange={setPostPermission} options={[{ value: 'everyone', label: 'Everyone' }, { value: 'owners', label: 'Owners only' }]} />
         </div>
-        <label className="ret-toggle-row">
+        <div className="ret-toggle-row">
           <span><strong>Create a webhook workflow for this channel</strong><small>Creates “Send webhook alerts to a channel” and shows its private link.</small></span>
-          <input type="checkbox" checked={createWorkflow} onChange={(event) => setCreateWorkflow(event.target.checked)} className="admin-toggle" disabled={saving} />
-        </label>
+          <Switch checked={createWorkflow} onChange={setCreateWorkflow} ariaLabel="Create a webhook workflow for this channel" disabled={saving} />
+        </div>
         {error && <div className="form-error" role="alert"><span>{error}</span></div>}
         <div className="dialog-actions">
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
@@ -441,20 +442,17 @@ export function ManageChannelDialog({ open, onClose, channel, onChanged, onDelet
                           <span>{member.email}</span>
                         </span>
                         <span className="member-role-tag">{member.teamRole}</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={!!member.inChannel}
-                          aria-label={`${member.inChannel ? 'Remove' : 'Add'} ${member.name} ${member.inChannel ? 'from' : 'to'} this private channel`}
-                          className={cx('switch', member.inChannel && 'is-on')}
-                          onClick={() => toggleMember(member)}
-                          disabled={locked || !!togglingId}
+                        <span
                           title={locked ? (member.id === channel.createdBy ? 'The channel creator cannot be removed.' : 'You cannot remove yourself.') : undefined}
                         >
-                          <span className="switch-thumb" aria-hidden="true">
-                            {togglingId === member.id ? <Spinner size={11} /> : member.inChannel ? <Icon name="Check" size={12} /> : <Icon name="Plus" size={12} />}
-                          </span>
-                        </button>
+                          <Switch
+                            checked={!!member.inChannel}
+                            onChange={() => toggleMember(member)}
+                            ariaLabel={`${member.inChannel ? 'Remove' : 'Add'} ${member.name} ${member.inChannel ? 'from' : 'to'} this private channel`}
+                            disabled={locked || !!togglingId}
+                            tone={member.inChannel ? 'success' : 'accent'}
+                          />
+                        </span>
                       </li>
                     );
                   })}

@@ -12,14 +12,21 @@ import {
 } from './ui.jsx';
 import StepFlowPanel from './StepFlow.jsx';
 import AdaptiveCardView from './AdaptiveCardView.jsx';
+import StatusMark from './ui/StatusMark.jsx';
+import HoldButton from './ui/HoldButton.jsx';
 
 const TEMPLATE_NAME = 'Send webhook alerts to a channel';
 
 export function StatusPill({ active, large = false }) {
   return (
     <span className={cx('status-pill', active ? 'is-active' : 'is-off', large && 'is-large')}>
-      <span className="status-dot" aria-hidden="true" />
-      {active ? 'Active' : 'Off'}
+      <StatusMark
+        status={active ? 'done' : 'cancelled'}
+        label={active ? 'Active' : 'Off'}
+        size={large ? 20 : 16}
+        fontSize={large ? 14 : 13}
+        strike={false}
+      />
     </span>
   );
 }
@@ -903,7 +910,7 @@ export function WorkflowDetail({ workflowId, initialWorkflow = null, onBack, onE
           </label>
           <div className="dialog-actions">
             <Button variant="secondary" onClick={() => { setConfirmRegenerate(false); setRegeneratePassword(''); }} disabled={regenerating}>Cancel</Button>
-            <Button variant="primary" loading={regenerating} disabled={!regeneratePassword} onClick={handleRegenerate}>Regenerate link</Button>
+            <HoldButton size="md" holdTime={1000} doneLabel="Regenerated" backgroundColor="var(--glass-strong)" fillColor="var(--red)" textColor="var(--text)" fillTextColor="var(--white)" disabled={!regeneratePassword || regenerating} onHold={() => handleRegenerate()}>Regenerate link</HoldButton>
           </div>
         </div>
       </Modal>

@@ -7,6 +7,7 @@ import { cx, errorText, safeNext } from '../lib/utils.js';
 import { Button, Logo, LogoMark, Modal, ThemeToggle } from '../components/ui.jsx';
 import LoginAd from '../components/LoginAd.jsx';
 import PasswordStrength from '../components/PasswordStrength.jsx';
+import OtpInput from '../components/OtpInput.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { passkeySupported, getPasskeyCredential } from '../lib/passkeys.js';
 import { localPasswordProblem, passwordStrength, PASSWORD_MIN_LENGTH } from '../../shared/password-policy.js';
@@ -54,7 +55,10 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [totp, setTotp] = useState('');
+  const [otpStatus, setOtpStatus] = useState('idle');
+  const [useRecovery, setUseRecovery] = useState(false);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const formRef = useRef(null);
   const [error, setError] = useState(oauthErrorParam || '');
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState({ google: false, github: false, passkeys: true });
@@ -93,6 +97,8 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
     setError('');
     setShowPassword(false);
     setTotp('');
+    setOtpStatus('idle');
+    setUseRecovery(false);
     setTwoFactorRequired(false);
   };
 
@@ -152,9 +158,15 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
       const problem = localPasswordProblem(password, { email: cleanEmail, name: name.trim() });
       if (problem) { setError(problem); return; }
     }
-    if (!isCreate && twoFactorRequired && !/^(\d{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(totp.trim())) {
-      setError('Enter the 6-digit code from your authenticator app or a recovery code.');
-      return;
+    if (!isCreate && twoFactorRequired) {
+      const validCode = useRecovery
+        ? /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(totp.trim())
+        : /^\d{6}$/.test(totp.trim());
+      if (!validCode) {
+        if (!useRecovery) setOtpStatus('error');
+        setError(useRecovery ? 'Enter one of your recovery codes.' : 'Enter the 6-digit code from your authenticator app.');
+        return;
+      }
     }
 
     setBusy(true);
@@ -179,6 +191,10 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
       if (failure?.data?.twoFactorRequired) {
         setTwoFactorRequired(true);
         setTotp('');
+        setUseRecovery(false);
+      }
+      if (twoFactorRequired && !useRecovery) {
+        setOtpStatus('error');
       }
       setError(errorText(failure, 'We could not complete that request. Please try again.'));
     } finally {
@@ -271,7 +287,7 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
             </div>
           )}
 
-          <form id="auth-form" className="auth-form" onSubmit={handleSubmit} noValidate aria-labelledby={isCreate ? 'tab-create' : 'tab-signin'}>
+          <form ref={formRef} id="auth-form" className="auth-form" onSubmit={handleSubmit} noValidate aria-labelledby={isCreate ? 'tab-create' : 'tab-signin'}>
             <div className={cx('field-morph', isCreate && 'is-open')} aria-hidden={!isCreate}>
               <div className="field-morph-inner">
                 <label className="field-label" htmlFor="auth-name">Name</label>
@@ -356,29 +372,66 @@ export default function LoginPage({ joinToken = '', joinInfo = null, adminEntry 
               </div>
             )}
 
-            {!isCreate && twoFactorRequired && (
+            {!isCreate && twoFactorRequired && !useRecovery && (
+              <div className="field auth-code-field">
+                <div className="field-label-row">
+                  <span className="field-label">Authenticator code</span>
+                  <span className="field-hint">6 digits</span>
+                </div>
+                <OtpInput
+                  value={totp}
+                  status={otpStatus}
+                  disabled={busy}
+                  autoFocus
+                  ariaLabel="Authenticator code, 6 digits"
+                  onChange={(next) => { setTotp(next); if (next) { setOtpStatus('idle'); if (error) setError(''); } }}
+                  onComplete={(code) => {
+                    if (busy) return;
+                    setOtpStatus('success');
+                    window.setTimeout(() => formRef.current?.requestSubmit(), 420);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => { setUseRecovery(true); setTotp(''); setOtpStatus('idle'); if (error) setError(''); }}
+                >
+                  Use a recovery code
+                </button>
+              </div>
+            )}
+
+            {!isCreate && twoFactorRequired && useRecovery && (
               <div className="field">
                 <div className="field-label-row">
-                  <label className="field-label" htmlFor="auth-totp">Authenticator or recovery code</label>
-                  <span className="field-hint">6 digits or recovery code</span>
+                  <label className="field-label" htmlFor="auth-totp">Recovery code</label>
+                  <span className="field-hint">One of your saved codes</span>
                 </div>
                 <div className="input-shell">
-                  <Icon name="Lock" size={17} />
+                  <Icon name="KeyRound" size={17} />
                   <input
                     id="auth-totp"
                     name="totp"
                     type="text"
                     inputMode="text"
-                    autoComplete="one-time-code"
-                    placeholder="123456"
+                    autoComplete="off"
+                    placeholder="ABCD-EFGH"
                     value={totp}
                     onChange={(event) => { setTotp(event.target.value.replace(/[^A-Za-z0-9-]/g, '').slice(0, 12)); if (error) setError(''); }}
                     disabled={busy}
                     maxLength={12}
                     autoCapitalize="characters"
                     spellCheck="false"
+                    autoFocus
                  />
                 </div>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => { setUseRecovery(false); setTotp(''); if (error) setError(''); }}
+                >
+                  Use an authenticator code
+                </button>
               </div>
             )}
 

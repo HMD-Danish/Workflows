@@ -5,6 +5,7 @@ import { useToast } from '../lib/context.jsx';
 import { cx } from '../lib/utils.js';
 import { Icon } from './Icon.jsx';
 import StepFlowPanel from './StepFlow.jsx';
+import HoldButton from './ui/HoldButton.jsx';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_COMMENT = 500;
@@ -325,18 +326,21 @@ export default function FeedbackSheet({ open, onClose, defaultEmail = '' }) {
               )}
             </div>
 
-            <button
-              type="button"
-              className={cx('fb-send', !rating && 'is-waiting')}
-              onClick={handleSend}
+            <HoldButton
+              size="lg"
+              holdTime={800}
+              resetAfter={1200}
+              doneLabel="Sent"
+              icon={<Icon name="Send" size={16} />}
+              backgroundColor="var(--glass-strong)"
+              fillColor="var(--green)"
+              textColor="var(--text)"
+              fillTextColor="var(--white)"
+              onHold={() => handleSend()}
+              className="fb-send-hold"
             >
-              <span className="fb-send-label">Send</span>
-              <span className="fb-check" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <path pathLength="1" d="M5 12.5l4.6 4.6L19 7.5" />
-                </svg>
-              </span>
-            </button>
+              Send feedback
+            </HoldButton>
 
             <p className="fb-privacy">Your email is used only to follow up on your feedback.</p>
           </form>

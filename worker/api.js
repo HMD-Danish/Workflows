@@ -154,6 +154,7 @@ function userOut(user) {
     preferences: {
       notifications: user.notificationsEnabled === undefined ? true : Boolean(Number(user.notificationsEnabled)),
       theme: user.themePreference || 'system',
+      onboarded: user.onboarded === undefined ? true : Boolean(Number(user.onboarded)),
     },
   };
 }
@@ -326,7 +327,7 @@ async function signup({ request, env }) {
   const now = Date.now();
   const passwordHash = await hashPassword(password);
   try {
-    await run(env, 'INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)', id, email, name, passwordHash, now);
+    await run(env, 'INSERT INTO users (id, email, name, password_hash, created_at, onboarded) VALUES (?, ?, ?, ?, ?, 0)', id, email, name, passwordHash, now);
   } catch (error) {
     if (/UNIQUE|constraint/i.test(String(error?.message || ''))) {
       throw httpError(409, 'We could not create an account with those details. Try signing in instead.');
@@ -342,7 +343,7 @@ async function signup({ request, env }) {
   } catch (error) {
     console.warn('[flowteams] new-account alert failed:', error?.message || 'error');
   }
-  return json({ user: userOut({ id, email, name, createdAt: now, role: 'user' }) }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+  return json({ user: userOut({ id, email, name, createdAt: now, role: 'user', onboarded: 0 }) }, 201, { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
 }
 
 async function login({ request, env }) {

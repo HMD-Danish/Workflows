@@ -7,6 +7,8 @@ import { cx, errorText, formatDateTime } from '../lib/utils.js';
 import { Button, CopyButton, Modal, Spinner } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
 import PasswordStrength from '../components/PasswordStrength.jsx';
+import OtpInput from '../components/OtpInput.jsx';
+import HoldButton from '../components/ui/HoldButton.jsx';
 import { createPasskeyCredential, passkeySupported } from '../lib/passkeys.js';
 import { localPasswordProblem } from '../../shared/password-policy.js';
 
@@ -47,6 +49,11 @@ export default function SecuritySettingsPage() {
   const [setupPassword, setSetupPassword] = useState('');
   const [setup, setSetup] = useState(null);
   const [setupCode, setSetupCode] = useState('');
+  const [setupStatus, setSetupStatus] = useState('idle');
+  const [regenStatus, setRegenStatus] = useState('idle');
+  const [disableStatus, setDisableStatus] = useState('idle');
+  const [regenRecovery, setRegenRecovery] = useState(false);
+  const [disableRecovery, setDisableRecovery] = useState(false);
   const [setupBusy, setSetupBusy] = useState('');
   const [twoFactorError, setTwoFactorError] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState(null);
@@ -126,48 +133,58 @@ export default function SecuritySettingsPage() {
     } finally { setSetupBusy(''); }
   };
 
-  const enableTwoFactor = async (event) => {
-    event.preventDefault();
-    if (!/^\d{6}$/.test(setupCode.trim())) { setTwoFactorError('Enter the 6-digit code from your authenticator app.'); return; }
+  const enableTwoFactor = async (event, codeOverride) => {
+    event?.preventDefault?.();
+    const code = String(codeOverride ?? setupCode).trim();
+    if (!/^\d{6}$/.test(code)) { setTwoFactorError('Enter the 6-digit code from your authenticator app.'); return; }
+    if (setupBusy === 'enable') return;
     setSetupBusy('enable'); setTwoFactorError('');
     try {
-      const result = await api('/me/2fa/enable', { method: 'POST', body: { code: setupCode.trim() } });
+      const result = await api('/me/2fa/enable', { method: 'POST', body: { code } });
+      setSetupStatus('success');
       setRecoveryCodes(result.recoveryCodes || []);
       setTwoFactor({ enabled: true, recoveryCodesLeft: 10 });
-      setSetup(null); setSetupCode('');
+      setSetup(null); setSetupCode(''); setSetupStatus('idle');
       toast('Two-factor authentication is on.', 'success');
       await refreshBoot();
       await load();
     } catch (failure) {
+      setSetupStatus('error');
       setTwoFactorError(errorText(failure, 'Could not turn on two-factor authentication.'));
     } finally { setSetupBusy(''); }
   };
 
-  const regenerate = async (event) => {
-    event.preventDefault();
+  const regenerate = async (event, codeOverride) => {
+    event?.preventDefault?.();
+    const code = String(codeOverride ?? regenCode).trim();
+    if (!code || regenBusy) return;
     setRegenBusy(true); setTwoFactorError('');
     try {
-      const result = await api('/me/2fa/recovery', { method: 'POST', body: { password: regenPassword, code: regenCode } });
+      const result = await api('/me/2fa/recovery', { method: 'POST', body: { password: regenPassword, code } });
       setRecoveryCodes(result.recoveryCodes || []);
-      setRegenOpen(false); setRegenPassword(''); setRegenCode('');
+      setRegenOpen(false); setRegenPassword(''); setRegenCode(''); setRegenStatus('idle');
       toast('New recovery codes created. Old codes no longer work.', 'success');
       await load();
     } catch (failure) {
+      if (!regenRecovery) setRegenStatus('error');
       setTwoFactorError(errorText(failure, 'Could not create new recovery codes.'));
     } finally { setRegenBusy(false); }
   };
 
-  const disableTwoFactor = async (event) => {
-    event.preventDefault();
+  const disableTwoFactor = async (event, codeOverride) => {
+    event?.preventDefault?.();
+    const code = String(codeOverride ?? disableCode).trim();
+    if (!code || disableBusy) return;
     setDisableBusy(true); setTwoFactorError('');
     try {
-      await api('/me/2fa/disable', { method: 'POST', body: { password: disablePassword, code: disableCode } });
-      setDisableOpen(false); setDisablePassword(''); setDisableCode('');
+      await api('/me/2fa/disable', { method: 'POST', body: { password: disablePassword, code } });
+      setDisableOpen(false); setDisablePassword(''); setDisableCode(''); setDisableStatus('idle');
       setTwoFactor({ enabled: false, recoveryCodesLeft: 0 });
       toast('Two-factor authentication is off.', 'success');
       await refreshBoot();
       await load();
     } catch (failure) {
+      if (!disableRecovery) setDisableStatus('error');
       setTwoFactorError(errorText(failure, 'Could not turn off two-factor authentication.'));
     } finally { setDisableBusy(false); }
   };
@@ -193,7 +210,7 @@ export default function SecuritySettingsPage() {
   };
 
   const removePasskey = async (event) => {
-    event.preventDefault();
+    event?.preventDefault?.();
     if (!removeTarget || removeBusy) return;
     setRemoveBusy(true); setRemoveError('');
     try {
@@ -207,7 +224,7 @@ export default function SecuritySettingsPage() {
   };
 
   const unlink = async (event) => {
-    event.preventDefault();
+    event?.preventDefault?.();
     if (!unlinkTarget || unlinkBusy) return;
     setUnlinkBusy(true); setUnlinkError('');
     try {
@@ -347,7 +364,18 @@ export default function SecuritySettingsPage() {
                 <code className="admin-secret">{setup.secret}</code>
                 <a className="admin-secret-link" href={setup.otpauthUrl}>Open in your authenticator app</a>
               </div>
-              <div className="field"><label className="field-label" htmlFor="sec-2fa-code">6-digit code</label><div className="input-shell"><input id="sec-2fa-code" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={setupCode} onChange={(event) => setSetupCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} maxLength={6} /></div></div>
+              <div className="field">
+                <span className="field-label">6-digit code</span>
+                <OtpInput
+                  value={setupCode}
+                  status={setupStatus}
+                  disabled={setupBusy === 'enable'}
+                  autoFocus
+                  ariaLabel="6-digit authenticator code"
+                  onChange={(next) => { setSetupCode(next); if (next) { setSetupStatus('idle'); if (twoFactorError) setTwoFactorError(''); } }}
+                  onComplete={(code) => enableTwoFactor(null, code)}
+                />
+              </div>
               <div className="admin-sheet-actions">
                 <Button type="button" variant="secondary" onClick={() => { setSetup(null); setSetupCode(''); }} disabled={setupBusy === 'enable'}>Cancel</Button>
                 <Button type="submit" variant="primary" loading={setupBusy === 'enable'}>Turn on 2FA</Button>
@@ -416,7 +444,7 @@ export default function SecuritySettingsPage() {
           <p className="field-note">You cannot remove your last sign-in method. Each change needs your password.</p>
         </Section>
 
-        <Section icon="Monitor" title="Devices and sessions" subtitle="Every device signed in to your account" badge={<Button variant="danger" size="sm" icon="LogOut" loading={sessionBusy === 'all'} onClick={signOutEverywhere}>Sign out everywhere</Button>}>
+        <Section icon="Monitor" title="Devices and sessions" subtitle="Every device signed in to your account" badge={<HoldButton size="sm" holdTime={1000} doneLabel="Signed out" icon={<Icon name="LogOut" size={14} />} backgroundColor="var(--glass-inset)" fillColor="var(--red)" textColor="var(--red-text)" fillTextColor="var(--white)" disabled={sessionBusy === 'all'} onHold={signOutEverywhere}>Sign out everywhere</HoldButton>}>
           <ul className="method-list">
             {sessions.map((item) => (
               <li key={item.id}>
@@ -451,7 +479,7 @@ export default function SecuritySettingsPage() {
           <p className="admin-sheet-copy">Confirm your password to remove this passkey. You cannot remove your last sign-in method.</p>
           <div className="field"><label className="field-label" htmlFor="remove-passkey-pw">Your password</label><div className="input-shell"><input id="remove-passkey-pw" type="password" autoComplete="current-password" value={removePassword} onChange={(event) => setRemovePassword(event.target.value)} autoFocus /></div></div>
           {removeError && <div className="form-error" role="alert"><span>{removeError}</span></div>}
-          <div className="dialog-actions"><Button variant="secondary" onClick={() => setRemoveTarget(null)} disabled={removeBusy}>Cancel</Button><Button type="submit" variant="danger" loading={removeBusy} disabled={!removePassword}>Remove passkey</Button></div>
+          <div className="dialog-actions"><Button variant="secondary" onClick={() => setRemoveTarget(null)} disabled={removeBusy}>Cancel</Button><HoldButton size="md" holdTime={900} doneLabel="Removed" backgroundColor="var(--glass-strong)" fillColor="var(--red)" textColor="var(--text)" fillTextColor="var(--white)" disabled={!removePassword || removeBusy} onHold={() => removePasskey()}>Remove passkey</HoldButton></div>
         </form>
       </Modal>
 
@@ -460,14 +488,33 @@ export default function SecuritySettingsPage() {
           <p className="admin-sheet-copy">Confirm your password. You cannot remove your last sign-in method.</p>
           <div className="field"><label className="field-label" htmlFor="unlink-pw">Your password</label><div className="input-shell"><input id="unlink-pw" type="password" autoComplete="current-password" value={unlinkPassword} onChange={(event) => setUnlinkPassword(event.target.value)} autoFocus /></div></div>
           {unlinkError && <div className="form-error" role="alert"><span>{unlinkError}</span></div>}
-          <div className="dialog-actions"><Button variant="secondary" onClick={() => setUnlinkTarget(null)} disabled={unlinkBusy}>Cancel</Button><Button type="submit" variant="danger" loading={unlinkBusy} disabled={!unlinkPassword}>Unlink</Button></div>
+          <div className="dialog-actions"><Button variant="secondary" onClick={() => setUnlinkTarget(null)} disabled={unlinkBusy}>Cancel</Button><HoldButton size="md" holdTime={900} doneLabel="Unlinked" backgroundColor="var(--glass-strong)" fillColor="var(--red)" textColor="var(--text)" fillTextColor="var(--white)" disabled={!unlinkPassword || unlinkBusy} onHold={() => unlink()}>Unlink</HoldButton></div>
         </form>
       </Modal>
 
       <Modal open={regenOpen} onClose={regenBusy ? undefined : () => setRegenOpen(false)} title="New recovery codes" subtitle="Old recovery codes stop working" size="sm">
         <form className="dialog-form" onSubmit={regenerate} noValidate>
           <div className="field"><label className="field-label" htmlFor="regen-pw">Your password</label><div className="input-shell"><input id="regen-pw" type="password" autoComplete="current-password" value={regenPassword} onChange={(event) => setRegenPassword(event.target.value)} /></div></div>
-          <div className="field"><label className="field-label" htmlFor="regen-code">Authenticator or recovery code</label><div className="input-shell"><input id="regen-code" type="text" autoComplete="one-time-code" value={regenCode} onChange={(event) => setRegenCode(event.target.value)} /></div></div>
+          {!regenRecovery ? (
+            <div className="field">
+              <span className="field-label">Authenticator code</span>
+              <OtpInput
+                value={regenCode}
+                status={regenStatus}
+                disabled={regenBusy}
+                ariaLabel="Authenticator code, 6 digits"
+                onChange={(next) => { setRegenCode(next); if (next) { setRegenStatus('idle'); if (twoFactorError) setTwoFactorError(''); } }}
+                onComplete={(code) => { if (regenPassword) regenerate(null, code); }}
+              />
+              <button type="button" className="link-btn" onClick={() => { setRegenRecovery(true); setRegenCode(''); setRegenStatus('idle'); }}>Use a recovery code</button>
+            </div>
+          ) : (
+            <div className="field">
+              <label className="field-label" htmlFor="regen-code">Recovery code</label>
+              <div className="input-shell"><input id="regen-code" type="text" autoComplete="off" value={regenCode} onChange={(event) => { setRegenCode(event.target.value); if (twoFactorError) setTwoFactorError(''); }} placeholder="ABCD-EFGH" maxLength={12} /></div>
+              <button type="button" className="link-btn" onClick={() => { setRegenRecovery(false); setRegenCode(''); }}>Use an authenticator code</button>
+            </div>
+          )}
           {twoFactorError && <div className="form-error" role="alert"><span>{twoFactorError}</span></div>}
           <div className="dialog-actions"><Button variant="secondary" onClick={() => setRegenOpen(false)} disabled={regenBusy}>Cancel</Button><Button type="submit" variant="primary" loading={regenBusy} disabled={!regenPassword || !regenCode}>Create new codes</Button></div>
         </form>
@@ -477,7 +524,26 @@ export default function SecuritySettingsPage() {
         <form className="dialog-form" onSubmit={disableTwoFactor} noValidate>
           <p className="admin-sheet-copy">Confirm your password and a current code.</p>
           <div className="field"><label className="field-label" htmlFor="disable-pw">Your password</label><div className="input-shell"><input id="disable-pw" type="password" autoComplete="current-password" value={disablePassword} onChange={(event) => setDisablePassword(event.target.value)} /></div></div>
-          <div className="field"><label className="field-label" htmlFor="disable-code">Authenticator or recovery code</label><div className="input-shell"><input id="disable-code" type="text" autoComplete="one-time-code" value={disableCode} onChange={(event) => setDisableCode(event.target.value)} /></div></div>
+          {!disableRecovery ? (
+            <div className="field">
+              <span className="field-label">Authenticator code</span>
+              <OtpInput
+                value={disableCode}
+                status={disableStatus}
+                disabled={disableBusy}
+                ariaLabel="Authenticator code, 6 digits"
+                onChange={(next) => { setDisableCode(next); if (next) { setDisableStatus('idle'); if (twoFactorError) setTwoFactorError(''); } }}
+                onComplete={(code) => { if (disablePassword) disableTwoFactor(null, code); }}
+              />
+              <button type="button" className="link-btn" onClick={() => { setDisableRecovery(true); setDisableCode(''); setDisableStatus('idle'); }}>Use a recovery code</button>
+            </div>
+          ) : (
+            <div className="field">
+              <label className="field-label" htmlFor="disable-code">Recovery code</label>
+              <div className="input-shell"><input id="disable-code" type="text" autoComplete="off" value={disableCode} onChange={(event) => { setDisableCode(event.target.value); if (twoFactorError) setTwoFactorError(''); }} placeholder="ABCD-EFGH" maxLength={12} /></div>
+              <button type="button" className="link-btn" onClick={() => { setDisableRecovery(false); setDisableCode(''); }}>Use an authenticator code</button>
+            </div>
+          )}
           {twoFactorError && <div className="form-error" role="alert"><span>{twoFactorError}</span></div>}
           <div className="dialog-actions"><Button variant="secondary" onClick={() => setDisableOpen(false)} disabled={disableBusy}>Cancel</Button><Button type="submit" variant="danger" loading={disableBusy} disabled={!disablePassword || !disableCode}>Turn off 2FA</Button></div>
         </form>

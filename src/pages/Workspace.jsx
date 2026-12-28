@@ -13,6 +13,8 @@ import { Icon } from '../components/Icon.jsx';
 import { Logo } from '../components/Logo.jsx';
 import { CreateChannelDialog, CreateTeamDialog } from '../components/ChannelDialogs.jsx';
 import AboutSheet from '../components/AboutSheet.jsx';
+import Onboarding from '../components/Onboarding.jsx';
+import Switch from '../components/ui/Switch.jsx';
 import FeedbackSheet from '../components/FeedbackSheet.jsx';
 import ProfileMenu from '../components/ProfileMenu.jsx';
 import MaintenanceScreen from '../components/MaintenanceScreen.jsx';
@@ -241,27 +243,34 @@ function ChannelUnavailable() {
   );
 }
 
-// Apple-style switch for the pinned side menu controls.
+// Pinned side menu controls use the shared SquishSwitch. Collapsed rows are icon buttons with tooltips.
 function SideSwitch({ icon, label, kind, checked, onToggle, collapsed }) {
   const stateText = `${label}: ${checked ? 'On' : 'Off'}`;
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        className={cx('side-switch-icon-btn', checked && 'is-on')}
+        aria-label={stateText}
+        aria-pressed={checked}
+        title={stateText}
+        onClick={onToggle}
+      >
+        <span className="side-switch-icon" aria-hidden="true"><Icon name={icon} size={17} /></span>
+      </button>
+    );
+  }
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={stateText}
-      title={collapsed ? stateText : `${label} — ${checked ? 'On' : 'Off'}`}
-      className={cx('side-switch', `side-switch-${kind}`, checked && 'is-on', collapsed && 'is-collapsed')}
-      onClick={onToggle}
-    >
+    <div className={cx('side-switch-row', checked && 'is-on')}>
       <span className="side-switch-icon" aria-hidden="true"><Icon name={icon} size={17} /></span>
-      {!collapsed && <span className="side-switch-label">{label}</span>}
-      {!collapsed && (
-        <span className="side-switch-track" aria-hidden="true">
-          <span className="side-switch-knob" />
-        </span>
-      )}
-    </button>
+      <span className="side-switch-label">{label}</span>
+      <Switch
+        checked={checked}
+        onChange={onToggle}
+        ariaLabel={stateText}
+        tone={kind === 'notifications' ? 'success' : 'accent'}
+      />
+    </div>
   );
 }
 
@@ -312,6 +321,8 @@ export default function Workspace() {
     try { return localStorage.getItem('ft:notifications') !== '0'; } catch { return true; }
   });
   const [permExplainOpen, setPermExplainOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingMode, setOnboardingMode] = useState('create');
   const navStackRef = useRef([`${location.pathname}${location.search}`]);
 
   useEffect(() => {
@@ -378,6 +389,12 @@ export default function Workspace() {
       toast(errorText(failure, 'Could not mute this channel.'), 'error');
     }
   };
+
+  // New accounts get the setup guide once. Existing accounts, admins and maintenance mode never do.
+  const needsOnboarding = Boolean(
+    user && user.role !== 'admin' && user.preferences?.onboarded === false && !maintenanceLive?.enabled,
+  );
+  const showOnboarding = onboardingOpen || needsOnboarding;
 
   const activeTeam = teams.find((team) => team.id === activeTeamId) || teams[0] || null;
   const allChannels = useMemo(() => teams.flatMap((team) => team.channels.map((channel) => ({ ...channel, teamRole: team.role }))), [teams]);
@@ -829,6 +846,10 @@ export default function Workspace() {
                 setActiveTeamId={setActiveTeamId}
                 refreshBoot={refreshBoot}
                 onCreateTeam={openCreateTeam}
+                onReplayGuide={() => { setOnboardingMode('replay'); setOnboardingOpen(true); }}
+                onFeedback={() => setFeedbackOpen(true)}
+                onAbout={() => setAboutOpen(true)}
+                onSignOut={handleSignOut}
               />
             )}
          />
@@ -862,7 +883,19 @@ export default function Workspace() {
         hasUnseenNews={hasUnseenNews}
      />
       <FeedbackSheet open={feedbackOpen} onClose={() => setFeedbackOpen(false)} defaultEmail={user?.email || ''} />
-      <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} user={user} onFeedback={() => { setAboutOpen(false); setFeedbackOpen(true); }} />
+      {showOnboarding && (
+        <Onboarding
+          user={user}
+          mode={onboardingOpen && onboardingMode === 'replay' || !needsOnboarding ? 'replay' : 'create'}
+          notificationsChecked={notifEnabled}
+          onNotificationsChange={() => toggleNotifications()}
+          onReplayNavigate={(to) => navigate(to)}
+          onDone={() => { refreshBoot({ silent: true }).catch(() => {}); }}
+          onClose={() => { setOnboardingOpen(false); setOnboardingMode('create'); }}
+          onGoHome={() => navigate('/app/home')}
+        />
+      )}
       <WhatsNewSheet
         open={whatsNewOpen}
         onClose={() => setWhatsNewOpen(false)}

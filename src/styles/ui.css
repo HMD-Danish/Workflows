@@ -1,0 +1,252 @@
+/* FlowTeams — shared styles for the React Bits UI components. */
+
+/* Run step lists now render StatusMark glyphs with a label. */
+.run-steps .step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 10px;
+  padding: 7px 0;
+}
+
+.run-steps .step::before,
+.run-steps .step::after,
+.run-steps .step .step-dot {
+  display: none;
+}
+
+.run-steps .status-mark {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.run-steps .step-detail {
+  flex: 1 1 100%;
+  margin-left: 28px;
+}
+
+/* Suspense placeholder while lazy CodeSlots loads. */
+.otp-fallback {
+  display: block;
+  width: 328px;
+  max-width: calc(100% - 24px);
+  height: 66px;
+  border-radius: 17px;
+  background: var(--glass-inset);
+}
+
+/* HoldButton inside confirmation dialogs matches the dialog button height. */
+.hold-button {
+  font-family: var(--font-sans);
+}
+
+.hold-button--sm { height: 34px; padding: 0 14px; font-size: 13px; }
+.hold-button--md { height: 40px; padding: 0 18px; font-size: 14px; }
+.hold-button--lg { height: 48px; padding: 0 24px; font-size: 16px; }
+
+/* Profile card (SpotlightCard) used in the profile menu, Settings and About. */
+.profile-spotlight {
+  padding: 18px;
+  border-radius: 22px;
+}
+
+.profile-spotlight-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.profile-spotlight-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-spotlight-id strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-spotlight-id span {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-status-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.profile-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-bg);
+}
+
+.profile-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.profile-card-actions .menu-item {
+  width: 100%;
+}
+
+/* Settings profile card wrapper. */
+.settings-profile-card {
+  padding: 0;
+  border-radius: 22px;
+}
+
+.settings-profile-card .profile-spotlight {
+  border-radius: inherit;
+}
+
+/* Onboarding overlay: full-screen glass backdrop with the Stepper. */
+.onboarding-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .onboarding-layer {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.onboarding-stepper {
+  width: min(100%, 560px);
+  --stepper-width: 560px;
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.onboarding-step h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.onboarding-step p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.onboarding-step .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onboarding-skip {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.onboarding-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-inset);
+}
+
+.onboarding-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 8px 0;
+}
+
+.onboarding-error {
+  margin: 0;
+}
+
+/* Side switch wrapper: keep the existing row layout with SquishSwitch inside. */
+.side-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.side-switch-row.is-on {
+  color: var(--text);
+}
+
+.side-switch-row .side-switch-icon {
+  color: inherit;
+}
+
+.side-switch-row .side-switch-label {
+  flex: 1 1 auto;
+}
+
+.side-switch-row .squish-switch-root {
+  flex: 0 0 auto;
+  gap: 0;
+}
+
+.side-switch-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.side-switch-icon-btn.is-on {
+  color: var(--text);
+  background: var(--glass-inset);
+}
+
+.side-switch-icon-btn:hover {
+  background: var(--glass-inset);
+  color: var(--text);
+}

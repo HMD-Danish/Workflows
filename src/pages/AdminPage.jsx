@@ -11,6 +11,9 @@ import { useToast } from '../lib/context.jsx';
 import { useDropletTabs } from '../lib/motion.js';
 import { cx, errorText, formatDateTime } from '../lib/utils.js';
 import { Avatar, Button, CopyButton, MenuItem, PopMenu, Segmented, Spinner } from '../components/ui.jsx';
+import Switch from '../components/ui/Switch.jsx';
+import StatusMark from '../components/ui/StatusMark.jsx';
+import HoldButton from '../components/ui/HoldButton.jsx';
 import { Icon } from '../components/Icon.jsx';
 
 const TABS = [
@@ -368,34 +371,25 @@ function LogsCleanupCard() {
               <strong>Run automatically every week</strong>
               <span>Runs the same period and selected log types every week. If the daily write budget stops a run, it continues the next day.</span>
             </div>
-            <button
-              type="button"
-              className={cx('admin-toggle ret-toggle', weeklyAuto && !killSwitch && 'is-on')}
-              role="switch"
-              aria-checked={weeklyAuto && !killSwitch}
-              aria-label="Run log deletion automatically every week"
+            <Switch
+              checked={weeklyAuto && !killSwitch}
+              onChange={() => saveSettings({ weeklyAuto: !weeklyAuto, periodDays, types: activeSelection }, weeklyAuto ? 'Weekly log deletion off' : 'Weekly log deletion on')}
+              ariaLabel="Run log deletion automatically every week"
               disabled={saving || killSwitch}
-              onClick={() => saveSettings({ weeklyAuto: !weeklyAuto, periodDays, types: activeSelection }, weeklyAuto ? 'Weekly log deletion off' : 'Weekly log deletion on')}
-            >
-              <span className="admin-toggle-knob" aria-hidden="true" />
-            </button>
+            />
           </div>
           <div className="ret-toggle-row">
             <div>
               <strong>Kill switch</strong>
               <span>Immediately stops manual and automatic log deletion. Logs and all protected data stay untouched.</span>
             </div>
-            <button
-              type="button"
-              className={cx('admin-toggle ret-toggle ret-toggle-danger', killSwitch && 'is-on')}
-              role="switch"
-              aria-checked={killSwitch}
-              aria-label="Delete logs kill switch"
+            <Switch
+              checked={killSwitch}
+              onChange={() => saveSettings({ killSwitch: !killSwitch }, killSwitch ? 'Delete logs kill switch off' : 'Delete logs kill switch on')}
+              ariaLabel="Delete logs kill switch"
               disabled={saving}
-              onClick={() => saveSettings({ killSwitch: !killSwitch }, killSwitch ? 'Delete logs kill switch off' : 'Delete logs kill switch on')}
-            >
-              <span className="admin-toggle-knob" aria-hidden="true" />
-            </button>
+              tone="danger"
+            />
           </div>
         </div>
         <p className="logs-last-run"><Icon name="History" size={14} /> Last run: <strong>{lastRunAt ? formatDateTime(lastRunAt) : 'Never'}</strong>{lastResult ? ` · ${Number(lastResult.rowsDeleted || 0).toLocaleString()} row(s) deleted for ${lastResult.periodDays}-day period` : ''}</p>
@@ -867,17 +861,12 @@ function SystemPanel() {
               <p className="sys-eyebrow">Usage</p>
               <h3>Storage and cleanup write budget</h3>
             </div>
-            <button
-              type="button"
-              className={cx('admin-toggle ret-toggle', settings.enabled !== false && 'is-on')}
-              role="switch"
-              aria-checked={settings.enabled !== false}
-              aria-label="Automatic cleanup kill switch"
+            <Switch
+              checked={settings.enabled !== false}
+              onChange={() => saveSettings({ enabled: settings.enabled === false }, settings.enabled === false ? 'Cleanup turned on' : 'Cleanup turned off')}
+              ariaLabel="Automatic cleanup kill switch"
               disabled={saving}
-              onClick={() => saveSettings({ enabled: settings.enabled === false }, settings.enabled === false ? 'Cleanup turned on' : 'Cleanup turned off')}
-            >
-              <span className="admin-toggle-knob" aria-hidden="true" />
-            </button>
+            />
           </div>
           <p className="ret-switch-label">Automatic cleanup is <strong>{disabled ? 'off' : 'on'}</strong>. {disabled ? 'The kill switch is active; no rows will be deleted.' : 'The kill switch turns the daily job off immediately.'}</p>
           <div className="ret-rings">
@@ -963,17 +952,13 @@ function SystemPanel() {
                 <strong>Allow deleting alerts newer than 24 hours</strong>
                 <span>Off by default. When on, alerts follow the alert retention period directly, even below 24 hours; the newest 200 per channel and new-account alerts still stay protected.</span>
               </div>
-              <button
-                type="button"
-                className={cx('admin-toggle ret-toggle', settings.allowRecentAlerts && 'is-on')}
-                role="switch"
-                aria-checked={Boolean(settings.allowRecentAlerts)}
-                aria-label="Allow deleting alerts newer than 24 hours"
+              <Switch
+                checked={Boolean(settings.allowRecentAlerts)}
+                onChange={() => saveSettings({ allowRecentAlerts: !settings.allowRecentAlerts }, settings.allowRecentAlerts ? '24-hour alert protection on' : 'Recent alert deletion allowed')}
+                ariaLabel="Allow deleting alerts newer than 24 hours"
                 disabled={saving}
-                onClick={() => saveSettings({ allowRecentAlerts: !settings.allowRecentAlerts }, settings.allowRecentAlerts ? '24-hour alert protection on' : 'Recent alert deletion allowed')}
-              >
-                <span className="admin-toggle-knob" aria-hidden="true" />
-              </button>
+                tone="danger"
+              />
             </div>
             <div className="ret-actions">
               <Button type="submit" variant="primary" size="sm" icon='Check' loading={saving}>Save retention</Button>
@@ -1618,18 +1603,19 @@ function WorkflowsPanel() {
                   </div>
                 </td>
                 <td>
-                  <button
-                    type="button"
-                    className={cx('admin-toggle', workflow.active && 'is-on')}
-                    role="switch"
-                    aria-checked={workflow.active}
-                    aria-label={`Turn ${workflow.name} ${workflow.active ? 'off' : 'on'}`}
-                    onClick={() => toggle(workflow)}
+                  <Switch
+                    checked={workflow.active}
+                    onChange={() => toggle(workflow)}
+                    ariaLabel={`Turn ${workflow.name} ${workflow.active ? 'off' : 'on'}`}
                     disabled={busyId === workflow.id}
-                  >
-                    <span className="admin-toggle-knob" aria-hidden="true" />
-                  </button>
-                  <span className="admin-toggle-label">{workflow.active ? 'On' : 'Off'}</span>
+                  />
+                  <StatusMark
+                    status={workflow.active ? 'done' : 'cancelled'}
+                    label={workflow.active ? 'On' : 'Off'}
+                    size={16}
+                    fontSize={12.5}
+                    strike={false}
+                  />
                 </td>
                 <td><code className="admin-secret-tail">•••• {workflow.secretLast4 || '????'}</code></td>
                 <td>{workflow.alertCount}</td>
@@ -1676,7 +1662,7 @@ function WorkflowsPanel() {
               {done ? <DoneMark label="New URL active" /> : (
                 <>
                   <Button variant="secondary" onClick={() => { setSheet(null); setDone(false); }} disabled={sheetBusy}>Cancel</Button>
-                  <Button variant="danger" loading={sheetBusy} onClick={regenerate}>Regenerate URL</Button>
+                  <HoldButton size="md" holdTime={1000} doneLabel="Regenerated" backgroundColor="var(--glass-strong)" fillColor="var(--red)" textColor="var(--text)" fillTextColor="var(--white)" disabled={!password || sheetBusy} onHold={() => regenerate()}>Regenerate URL</HoldButton>
                 </>
               )}
             </div>

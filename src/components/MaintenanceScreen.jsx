@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { cx } from '../lib/utils.js';
 import { LogoMark, Spinner } from './ui.jsx';
+import Switch from './ui/Switch.jsx';
 import { Icon } from './Icon.jsx';
 import {
   DEFAULT_MAINTENANCE_TITLE, DEFAULT_MAINTENANCE_MESSAGE, SUBSCRIBE_PRIVACY_NOTE,
@@ -124,10 +125,10 @@ export default function MaintenanceScreen({ state = null, onAvailable = null, sh
                 <span className="btn-label">{busy ? 'Sending…' : 'Notify me'}</span>
               </button>
             </div>
-            <label className="maintenance-opt">
-              <input type="checkbox" checked={notifyReleases} onChange={(event) => setNotifyReleases(event.target.checked)} />
+            <div className="maintenance-opt maintenance-opt-switch">
               <span>Also tell me about new releases</span>
-            </label>
+              <Switch checked={notifyReleases} onChange={setNotifyReleases} ariaLabel="Also tell me about new releases" tone="success" />
+            </div>
           </form>
           {feedback.text && (
             <p key={pop} className={cx('maintenance-feedback', feedback.kind === 'ok' && 'is-ok', feedback.kind === 'warn' && 'is-warn', feedback.kind === 'ok' && 'success-pop')} role="status" aria-live="polite">

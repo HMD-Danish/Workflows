@@ -11,6 +11,8 @@ import {
 } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
 import PasswordStrength from '../components/PasswordStrength.jsx';
+import ProfileCard from '../components/ProfileCard.jsx';
+import Switch from '../components/ui/Switch.jsx';
 import { localPasswordProblem } from '../../shared/password-policy.js';
 
 function NoTeamsSettings({ onCreateTeam, user }) {
@@ -48,7 +50,7 @@ function NoTeamsSettings({ onCreateTeam, user }) {
   );
 }
 
-export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refreshBoot, onCreateTeam }) {
+export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refreshBoot, onCreateTeam, onReplayGuide, onFeedback, onAbout, onSignOut }) {
   const { user } = useApp();
   const { toast } = useToast();
   const { pref: themePref, mode: themeMode, setPref: setThemePref } = useTheme();
@@ -271,6 +273,22 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
     }
   };
 
+  const toggleDarkTheme = async (next) => {
+    if (themeBusy) return;
+    const previous = themePref;
+    const value = next ? 'dark' : 'light';
+    setThemeBusy(true);
+    setThemePref(value);
+    try {
+      await api('/me/preferences', { method: 'PATCH', body: { theme: value } });
+    } catch (failure) {
+      setThemePref(previous);
+      toast(errorText(failure, 'Could not save the theme setting.'), 'error');
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
   const useSystemTheme = async () => {
     if (themeBusy) return;
     const previous = themePref;
@@ -326,6 +344,25 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
         </div>
       )}
 
+      <section className="settings-card glass settings-profile-section" aria-labelledby="settings-profile-title">
+        <div className="settings-card-head">
+          <span className="settings-card-icon"><Icon name="User" size={19} /></span>
+          <div>
+            <h2 id="settings-profile-title">Profile</h2>
+            <p>Your profile card and account actions.</p>
+          </div>
+        </div>
+        <ProfileCard
+          user={user}
+          actions={[
+            { key: 'feedback', icon: 'MessageSquareHeart', label: 'Give feedback', onClick: onFeedback },
+            { key: 'linkedin', icon: 'Linkedin', label: 'Connect on LinkedIn', href: 'https://www.linkedin.com/in/hakeem-mohammad-danish/', external: true },
+            { key: 'about', icon: 'Info', label: 'About me', onClick: onAbout },
+            { key: 'signout', icon: 'LogOut', label: 'Sign out', hold: true, danger: true, onHold: onSignOut },
+          ]}
+        />
+      </section>
+
       <div className="settings-grid">
         {user?.role === 'admin' && (
           <section className="settings-card glass admin-entry" aria-labelledby="settings-admin-title">
@@ -354,7 +391,12 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
               </p>
             </div>
           </div>
-          <div className="settings-inline-row">
+          <div className="settings-inline-row settings-theme-row">
+            <div className="side-switch-row">
+              <span className="side-switch-icon" aria-hidden="true"><Icon name={themeMode === 'dark' ? 'Moon' : 'Sun'} size={17} /></span>
+              <span className="side-switch-label">Dark mode</span>
+              <Switch checked={themeMode === 'dark'} onChange={toggleDarkTheme} ariaLabel={`Dark mode: ${themeMode === 'dark' ? 'On' : 'Off'}`} tone="accent" disabled={themeBusy} />
+            </div>
             <Button variant="secondary" icon="Monitor" loading={themeBusy} disabled={themePref === 'system'} onClick={useSystemTheme}>
               Use system setting
             </Button>
@@ -545,6 +587,16 @@ export default function SettingsPage({ teams, activeTeam, setActiveTeamId, refre
               <p>{user?.email}</p>
             </div>
           </div>
+
+          <div className="settings-inline-row settings-replay-row">
+            <div>
+              <strong>Replay setup guide</strong>
+              <p className="field-note">Open the guided steps again. It creates nothing and only links to existing screens.</p>
+            </div>
+            <Button variant="secondary" icon="Sparkles" onClick={() => onReplayGuide?.()}>Replay setup guide</Button>
+          </div>
+
+          <div className="settings-divider" aria-hidden="true" />
 
           <form className="settings-form" onSubmit={saveAccount} noValidate>
             <div className="field">

@@ -13,114 +13,6 @@ html.theme-fade .alert-post {
   transition: background-color 0.36s ease, color 0.36s ease, border-color 0.36s ease, box-shadow 0.36s ease;
 }
 
-/* --------------------------------------------------------------------------
-   Side menu switches
-   -------------------------------------------------------------------------- */
-
-.side-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid transparent;
-  border-radius: 14px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.22s ease, color 0.22s ease, border-color 0.22s ease, transform 0.3s var(--spring);
-}
-
-.side-switch:hover {
-  background: var(--glass-inset);
-  color: var(--text);
-}
-
-.side-switch:active {
-  transform: scale(0.985);
-}
-
-.side-switch:focus-visible {
-  outline: none;
-  border-color: var(--teal-line);
-  box-shadow: 0 0 0 3px var(--teal-soft);
-  color: var(--text);
-}
-
-.side-switch-icon {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  color: var(--text-2);
-  transition: color 0.22s ease;
-}
-
-.side-switch.is-on .side-switch-icon {
-  color: var(--text);
-}
-
-.side-switch-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.side-switch-track {
-  position: relative;
-  flex: 0 0 auto;
-  width: 51px;
-  height: 31px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-3) 38%, transparent);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 14%, transparent), inset 0 0 0 1px var(--stroke-2);
-  transition: background-color 0.32s ease, box-shadow 0.32s ease;
-}
-
-.side-switch.is-on .side-switch-track {
-  background: var(--teal);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--teal-deep) 40%, transparent);
-}
-
-/* Notifications switch turns Apple green when on. */
-.side-switch-notifications.is-on .side-switch-track {
-  background: var(--green);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--green-text) 40%, transparent);
-}
-
-.side-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 27px;
-  height: 27px;
-  border-radius: 999px;
-  background: var(--white);
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--black) 22%, transparent), 0 1px 1px color-mix(in srgb, var(--black) 10%, transparent);
-  transition: transform 0.42s var(--spring), width 0.26s var(--spring);
-  will-change: transform;
-}
-
-.side-switch.is-on .side-switch-knob {
-  transform: translateX(20px);
-}
-
-/* Knob stretches while pressed, then springs across. */
-.side-switch:active .side-switch-knob {
-  width: 33px;
-}
-
-.side-switch.is-on:active .side-switch-knob {
-  transform: translateX(14px);
-}
 
 .rail.is-collapsed .rail-prefs {
   align-items: center;
@@ -752,9 +644,6 @@ html.theme-fade .alert-post {
     transition: none !important;
   }
   .alert-island.is-expanded { padding: 14px 16px; }
-  .side-switch-knob { transition: none !important; }
-  .side-switch:active .side-switch-knob { width: 27px; }
-  .side-switch.is-on:active .side-switch-knob { transform: translateX(20px); }
   html.theme-fade body,
   html.theme-fade .rail,
   html.theme-fade .glass,
@@ -776,8 +665,6 @@ html.theme-fade .alert-post {
     background: var(--surface);
     border-color: var(--text);
   }
-  .side-switch,
-  .island-btn,
   .reaction-pill {
     border-color: var(--text-2);
   }

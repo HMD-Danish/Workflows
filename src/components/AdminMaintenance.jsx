@@ -4,6 +4,8 @@ import { useUnsavedChanges } from '../lib/unsaved.js';
 import { useToast } from '../lib/context.jsx';
 import { cx, errorText } from '../lib/utils.js';
 import { Button, LogoMark, Modal, Spinner } from './ui.jsx';
+import Switch from './ui/Switch.jsx';
+import HoldButton from './ui/HoldButton.jsx';
 import { Icon } from './Icon.jsx';
 import { friendlyCountdown } from './MaintenanceScreen.jsx';
 import { DEFAULT_MAINTENANCE_MESSAGE, DEFAULT_MAINTENANCE_TITLE } from '../../shared/maintenance-policy.js';
@@ -201,27 +203,33 @@ export default function AdminMaintenance() {
               <strong>Maintenance mode</strong>
               <span>When ON, signed-out and normal users see the maintenance page instead of FlowTeams. Turning it off is one click.</span>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={active}
-              aria-label="Maintenance mode"
-              className={cx('admin-toggle maintenance-toggle', active && 'is-on')}
-              onClick={() => (active ? runToggle(false) : openDialog('enable'))}
+            <Switch
+              checked={active}
+              onChange={() => (active ? runToggle(false) : openDialog('enable'))}
+              ariaLabel={`Maintenance mode: ${active ? 'On' : 'Off'}`}
               disabled={saving || toggleBusy}
-            >
-              <span className="admin-toggle-knob" aria-hidden="true" />
-            </button>
+              tone="danger"
+            />
           </div>
           <div className="maintenance-switch-actions">
-            <Button
-              variant={active ? 'primary' : 'secondary'}
-              icon={active ? 'Power' : 'Wrench'}
-              loading={toggleBusy}
-              onClick={() => (active ? runToggle(false) : openDialog('enable'))}
-            >
-              {active ? 'Turn off maintenance' : 'Turn on maintenance'}
-            </Button>
+            {active ? (
+              <Button variant="primary" icon="Power" loading={toggleBusy} onClick={() => runToggle(false)}>Turn off maintenance</Button>
+            ) : (
+              <HoldButton
+                size="md"
+                holdTime={900}
+                doneLabel="Continue"
+                icon={<Icon name="Wrench" size={16} />}
+                backgroundColor="var(--glass-strong)"
+                fillColor="var(--teal)"
+                textColor="var(--text)"
+                fillTextColor="var(--white)"
+                disabled={saving || toggleBusy}
+                onHold={() => openDialog('enable')}
+              >
+                Turn on maintenance
+              </HoldButton>
+            )}
             <span className="maintenance-admin-note"><Icon name="Lock" size={14} /> Only signed-in admins can change this. Every change is logged.</span>
           </div>
         </div>
@@ -314,7 +322,7 @@ export default function AdminMaintenance() {
         footer={(
           <>
             <Button variant="secondary" onClick={() => { setDialog(null); setDialogError(''); }} disabled={dialogBusy}>Cancel</Button>
-            <Button variant="primary" icon="Wrench" loading={dialogBusy} onClick={() => runToggle(true, true)}>Turn on</Button>
+            <HoldButton size="md" holdTime={900} doneLabel="On" backgroundColor="var(--glass-strong)" fillColor="var(--teal)" textColor="var(--text)" fillTextColor="var(--white)" disabled={dialogBusy} onHold={() => runToggle(true, true)}>Turn on</HoldButton>
           </>
         )}
       >

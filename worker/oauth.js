@@ -285,7 +285,7 @@ export async function finishOAuth({ request, env, url, user = null }) {
     const id = `usr_${crypto.randomUUID()}`;
     const unusableHash = `oauth$${newToken(24)}`;
     try {
-      await run(env, 'INSERT INTO users (id, email, name, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?)',
+      await run(env, 'INSERT INTO users (id, email, name, password_hash, created_at, role, onboarded) VALUES (?, ?, ?, ?, ?, ?, 0)',
         id, identity.email, identity.name, unusableHash, now, 'user');
     } catch (error) {
       if (/UNIQUE|constraint/i.test(String(error?.message || ''))) {

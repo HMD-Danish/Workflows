@@ -2,6 +2,34 @@
 
 All changes to FlowTeams, in order. Dates are 19 December 2026 – 28 December 2026.
 
+## v1.5.0 — draft (28 December 2026)
+
+Status: **draft in code, preview only**. Not published and not deployed to production; waiting for approval. Preview tested with ZZ-TEST data in light and dark (ZZ-TEST data deleted afterwards).
+
+### User-facing release notes (draft, not yet published)
+
+#### New
+
+- A redesigned profile card
+- A guided setup when you create an account
+
+#### Improved
+
+- Clearer status icons, smoother switches, a new sign-out animation, and a new code entry for two-factor sign-in
+
+### Internal changes (not shown in user-facing release notes)
+
+- Added React Bits components as local files in `src/components/ui/` (SpotlightCard, Stepper, StatusMark, SquishSwitch, HoldButton, CodeSlots) with the `motion` dependency; HugeIcons were not added and arrows/ticks use the app's Icon set. Notice added in `docs/THIRD_PARTY.md`.
+- Added `useThemeTokens()` adapter; colours come from theme tokens and follow live theme changes.
+- Profile card rebuilt with SpotlightCard for the profile menu, Settings > Profile and About me.
+- Onboarding Stepper for new accounts: team, channel, optional webhook workflow with test alert, notifications and done; progress in `localStorage`, one `onboarded` flag write on completion or skip; Replay setup guide in Settings creates nothing. Worker adds `users.onboarded` (fresh default 0, existing accounts default 1) and exposes `preferences.onboarded`; `PATCH /api/me/preferences { onboarded: true }` is one-way. Schema version `2026-12-28-onboarding-flag-v1`.
+- StatusMark used for step flows, workflow rows, run history, admin status checks and Home health lists.
+- Every toggle replaced with SquishSwitch via one `Switch` wrapper; optimistic updates with rollback and error message.
+- HoldButton adapted to click-to-confirm with second-click/Escape cancel; used for Sign out, destructive confirmations, Regenerate URL, Remove passkey, Unlink, maintenance, publish/unpublish and Send feedback. Existing safeguards still run first.
+- CodeSlots used for all 6-digit code entry (sign-in 2FA, 2FA setup, re-authentication, 2FA off, code regeneration); recovery codes keep a normal input with a toggle link.
+- Removed old toggles, old step icons and old OTP inputs and their dead CSS; new shared styles in `src/styles/ui.css`.
+- CSP and Trusted Types unchanged; data-URL SVGs replaced by local files in `public/`.
+
 ## v1.4.0 — release (28 December 2026)
 
 Status: **published** on 28 December 2026 and deployed to production and preview as a clean build (temporary test route removed). Production live checks passed 22/22 (see [TESTING.md](TESTING.md#v140-release-results-28-december-2026)). The approved release note has the three user-facing lines below.

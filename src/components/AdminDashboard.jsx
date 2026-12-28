@@ -4,6 +4,7 @@ import { api } from '../lib/api.js';
 import { useToast } from '../lib/context.jsx';
 import { Button, Spinner } from './ui.jsx';
 import { Icon } from './Icon.jsx';
+import Switch from './ui/Switch.jsx';
 
 export const SYSTEM_TABS = [
   ['overview', 'Overview', 'Activity'],
@@ -419,10 +420,10 @@ function AlertsSection({ data, setData, toast, checking, setChecking, health, se
             const valueText = rule.value == null ? 'Not available' : `${rule.value}${rule.unit === '%' ? '%' : ` ${rule.unit}`}`;
             return (
               <div className={`admin-rule-row is-${rule.status}`} key={rule.key}>
-                <label className="admin-rule-enable">
-                  <input type="checkbox" checked={Boolean(value.enabled)} onChange={(event) => updateRule(rule.key, 'enabled', event.target.checked)} />
+                <div className="admin-rule-enable">
                   <span><strong>{rule.label}</strong><small>{rule.description}</small></span>
-                </label>
+                  <Switch checked={Boolean(value.enabled)} onChange={(next) => updateRule(rule.key, 'enabled', next)} ariaLabel={`Enable ${rule.label}`} tone="success" />
+                </div>
                 <div className="admin-rule-fields">
                   <label>Threshold
                     <span className="admin-rule-input">

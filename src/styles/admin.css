@@ -113,7 +113,6 @@
 }
 .admin-tab:focus-visible,
 .admin-action-btn:focus-visible,
-.admin-toggle:focus-visible,
 .admin-chip:focus-visible,
 .admin-role-option:focus-visible,
 .admin-sheet-close:focus-visible,
@@ -422,47 +421,6 @@
   white-space: nowrap;
 }
 
-/* ------------------------------------------------------- stretch toggle */
-
-.admin-toggle {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 50px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: var(--glass-inset);
-  box-shadow: inset 0 0 0 1px var(--stroke-2);
-  cursor: pointer;
-  vertical-align: middle;
-  transition: background 0.28s ease, transform 0.42s var(--spring), box-shadow 0.28s ease;
-}
-.admin-toggle:hover { transform: scaleX(1.06); }
-.admin-toggle:active { transform: scaleX(1.16); }
-.admin-toggle.is-on { background: var(--green); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent); }
-.admin-toggle-knob {
-  position: absolute;
-  left: 2px;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--white);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--black) 22%, transparent);
-  transition: transform 0.46s var(--spring), width 0.3s var(--spring);
-}
-.admin-toggle:active .admin-toggle-knob { width: 30px; }
-.admin-toggle.is-on .admin-toggle-knob { transform: translateX(20px); }
-.admin-toggle.is-on:active .admin-toggle-knob { transform: translateX(16px); }
-.admin-toggle:disabled { opacity: 0.6; cursor: wait; }
-.admin-toggle-label {
-  margin-left: 8px;
-  font-size: 0.78rem;
-  font-weight: 620;
-  color: var(--text-2);
-  vertical-align: middle;
-}
 
 .admin-secret-tail {
   font-family: var(--font-mono);
@@ -790,9 +748,6 @@
   .admin-table tbody tr:hover,
   .admin-stat:hover,
   .admin-tab.is-active,
-  .admin-toggle:hover,
-  .admin-toggle:active,
-  .admin-toggle:active .admin-toggle-knob,
   .admin-action-btn:hover,
   .admin-entry-btn:hover {
     transform: none !important;
@@ -1040,10 +995,6 @@
   transition: transform 0.42s cubic-bezier(0.22, 1.5, 0.36, 1), background 0.25s ease, box-shadow 0.35s var(--spring);
   transform-origin: right center;
 }
-.ret-toggle:hover { transform: scaleX(1.1) scaleY(1.04); }
-.ret-toggle:active { transform: scaleX(1.22) scaleY(0.94); }
-.ret-toggle:active .admin-toggle-knob { width: 32px; transition: width 0.22s var(--spring); }
-.ret-toggle .admin-toggle-knob { transition: transform 0.42s cubic-bezier(0.22, 1.55, 0.36, 1), width 0.22s var(--spring); }
 
 .ret-rings { display: flex; flex-direction: column; gap: 14px; }
 .ret-ring-item {
@@ -1325,8 +1276,6 @@
 
 
 @media (prefers-reduced-motion: reduce) {
-  .ret-toggle,
-  .ret-toggle .admin-toggle-knob,
   .ret-link-btn,
   .ret-ring-fill,
   .ret-success,
@@ -1335,10 +1284,6 @@
   .ret-card {
     animation: none !important;
     transition: none !important;
-  }
-  .ret-toggle:hover,
-  .ret-toggle:active {
-    transform: none !important;
   }
 }
 
@@ -1688,10 +1633,6 @@
 
 .logs-toggles .ret-toggle-row { padding: 8px 0; }
 
-.ret-toggle.ret-toggle-danger.is-on {
-  background: var(--red-text);
-  border-color: var(--red-text);
-}
 
 .logs-card .admin-loading { padding: 12px 4px; }
 

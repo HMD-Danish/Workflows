@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cx } from '../lib/utils.js';
-import { Avatar, MenuItem, PopMenu } from './ui.jsx';
-import { Icon } from './Icon.jsx';
+import { Avatar, PopMenu } from './ui.jsx';
+import ProfileCard from './ProfileCard.jsx';
 import { LINKEDIN_PROFILE_URL } from '../lib/site.js';
 
 /**
  * Fixed bottom-right profile button (44 px avatar) with an upward, frosted
- * Apple-style menu. It hides while any sheet or modal is open and returns focus
- * to the button when a sheet opened from the menu closes.
+ * Apple-style card. The card itself is a React Bits SpotlightCard.
+ * It hides while any sheet or modal is open and returns focus to the button
+ * when a sheet opened from the card closes.
  */
 export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, signingOut = false, onWhatsNew, hasUnseenNews = false }) {
   const navigate = useNavigate();
@@ -61,7 +62,7 @@ export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, sign
         ref={buttonRef}
         type="button"
         className={cx('profile-fab', open && 'is-open')}
-        aria-label={`Open profile menu for ${user?.name || 'your account'}`}
+        aria-label={`Open profile card for ${user?.name || 'your account'}`}
         aria-haspopup="menu"
         aria-expanded={open}
         title="Profile and account"
@@ -74,43 +75,66 @@ export default function ProfileMenu({ user, onFeedback, onAbout, onSignOut, sign
         anchorEl={buttonRef.current}
         onClose={() => setOpen(false)}
         align="end"
-        width={286}
+        width={300}
         label="Profile and account"
       >
-        {({ close }) => (
-          <>
-            <div className="profile-menu-head" role="presentation">
-              <Avatar name={user?.name || ''} size="lg" />
-              <div className="profile-menu-id">
-                <strong>{user?.name}</strong>
-                <span>{user?.email}</span>
-              </div>
-            </div>
-            <MenuItem icon="Megaphone" className={hasUnseenNews ? 'has-news' : ''} onClick={() => select(() => onWhatsNew?.())}>
-              What&apos;s new
-              {hasUnseenNews && <span className="profile-news-dot" aria-label="New release" role="status" />}
-            </MenuItem>
-            <MenuItem icon="ShieldCheck" onClick={() => select(() => navigate('/app/settings/security'))}>Security</MenuItem>
-            <MenuItem icon="Lock" onClick={() => select(() => navigate('/app/settings/privacy'))}>Privacy and data</MenuItem>
-            <div className="menu-sep" role="separator" />
-            <MenuItem icon="MessageSquareHeart" onClick={() => { returnFocus.current = true; close(); onFeedback?.(); }}>Give feedback</MenuItem>
-            <a
-              role="menuitem"
-              className="menu-item profile-menu-link"
-              href={LINKEDIN_PROFILE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => close()}
-            >
-              <Icon name="Linkedin" size="sm" />
-              <span className="menu-item-label">Connect on LinkedIn</span>
-            </a>
-            <MenuItem icon="Info" onClick={() => { returnFocus.current = true; close(); onAbout?.(); }}>About me</MenuItem>
-            <div className="menu-sep" role="separator" />
-            <MenuItem icon="LogOut" danger disabled={signingOut} onClick={() => select(onSignOut)}>
-              {signingOut ? 'Signing out…' : 'Sign out'}
-            </MenuItem>
-          </>
+        {() => (
+          <ProfileCard
+            user={user}
+            actions={[
+              {
+                key: 'whatsnew',
+                icon: 'Megaphone',
+                label: "What's new",
+                onClick: () => select(() => onWhatsNew?.()),
+              },
+              {
+                key: 'feedback',
+                icon: 'MessageSquareHeart',
+                label: 'Give feedback',
+                onClick: () => { returnFocus.current = true; setOpen(false); onFeedback?.(); },
+              },
+              {
+                key: 'linkedin',
+                icon: 'Linkedin',
+                label: 'Connect on LinkedIn',
+                href: LINKEDIN_PROFILE_URL,
+                external: true,
+              },
+              {
+                key: 'about',
+                icon: 'Info',
+                label: 'About me',
+                onClick: () => { returnFocus.current = true; setOpen(false); onAbout?.(); },
+              },
+              {
+                key: 'security',
+                icon: 'ShieldCheck',
+                label: 'Security',
+                onClick: () => select(() => navigate('/app/settings/security')),
+              },
+              {
+                key: 'privacy',
+                icon: 'Lock',
+                label: 'Privacy and data',
+                onClick: () => select(() => navigate('/app/settings/privacy')),
+              },
+              {
+                key: 'signout',
+                icon: 'LogOut',
+                label: 'Sign out',
+                doneLabel: 'Signed out',
+                hold: true,
+                danger: true,
+                disabled: signingOut,
+                onHold: () => {
+                  returnFocus.current = true;
+                  setOpen(false);
+                  onSignOut?.();
+                },
+              },
+            ]}
+          />
         )}
       </PopMenu>
     </>

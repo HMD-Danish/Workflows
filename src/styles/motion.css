@@ -215,39 +215,6 @@
   position: relative;
 }
 
-.switch::before {
-  content: "";
-  position: absolute;
-  inset: -10px;
-}
-
-.switch-thumb {
-  transition: transform 0.45s var(--spring), width 0.25s var(--ease-out),
-    background 0.25s ease, color 0.25s ease;
-}
-
-.switch:active:not(:disabled) .switch-thumb {
-  width: 26px;
-}
-
-.switch.is-on:active:not(:disabled) .switch-thumb {
-  transform: translateX(8px);
-}
-
-.admin-toggle::before {
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
-
-.admin-toggle {
-  position: relative;
-}
-
-.admin-toggle-knob {
-  transition: transform 0.46s var(--spring), width 0.25s var(--ease-out);
-}
-
 /* --------------------------------------------------------------------------
    4. Liquid glass tilt + pointer-following edge light
    -------------------------------------------------------------------------- */

@@ -3,6 +3,8 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon.jsx';
+import StatusMark from './ui/StatusMark.jsx';
+import HoldButton from './ui/HoldButton.jsx';
 import { useTheme, useToast } from '../lib/context.jsx';
 import { copyText, cx, hueForName, initials, prefersReducedMotion } from '../lib/utils.js';
 
@@ -92,22 +94,30 @@ export function AmbientBlobs({ className = '' }) {
   );
 }
 
+const STEP_STATUS = { wait: 'pending', run: 'running', ok: 'done', fail: 'failed' };
+
 export function RunSteps({ steps = [], className = '', label = 'Run steps' }) {
   return (
     <ol className={cx('run-steps', className)} aria-label={label}>
-      {steps.map((step) => (
-        <li key={step.key || step.label} className={cx('step', `is-${step.state || 'wait'}`)}>
-          <span className="step-dot" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" />
-            </svg>
-          </span>
-          <span className="step-copy">
-            <span className="step-label">{step.label}</span>
+      {steps.map((step) => {
+        const state = step.state || 'wait';
+        return (
+          <li key={step.key || step.label} className={cx('step', `is-${state}`)}>
+            <StatusMark
+              status={STEP_STATUS[state] || 'pending'}
+              progress={Number.isFinite(step.progress) ? step.progress : undefined}
+              label={step.label}
+              color="var(--text-2)"
+              doneColor="var(--green)"
+              errorColor="var(--red)"
+              size={20}
+              fontSize={13.5}
+              strike
+            />
             {step.detail && <span className="step-detail">{step.detail}</span>}
-          </span>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -220,7 +230,23 @@ export function ConfirmDialog({
       footer={(
         <>
           <Button variant="secondary" onClick={onCancel} disabled={loading}>{cancelLabel}</Button>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>{confirmLabel}</Button>
+          {tone === 'danger' ? (
+            <HoldButton
+              size="md"
+              holdTime={900}
+              doneLabel={confirmLabel}
+              backgroundColor="var(--glass-strong)"
+              fillColor="var(--red)"
+              textColor="var(--text)"
+              fillTextColor="var(--white)"
+              disabled={loading}
+              onHold={onConfirm}
+            >
+              {confirmLabel}
+            </HoldButton>
+          ) : (
+            <Button variant="primary" onClick={onConfirm} loading={loading}>{confirmLabel}</Button>
+          )}
         </>
       )}
     >
